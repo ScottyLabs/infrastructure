@@ -88,9 +88,9 @@ fn validate_repo_names(data: &GovernanceData, errors: &mut Vec<ValidationError>)
 
 fn validate_groups(data: &GovernanceData, errors: &mut Vec<ValidationError>) {
     for team in &data.teams {
-        validate_leads_not_members(&team.team.group, errors);
-        for project in &team.team.projects {
-            validate_leads_not_members(&project.group, errors);
+        for group in team.team.groups() {
+            validate_leads_not_members(group, errors);
+            validate_oidc_groups(group, errors);
         }
     }
 }
@@ -103,6 +103,39 @@ fn validate_leads_not_members(group: &GroupFields, errors: &mut Vec<ValidationEr
                 team: group.slug.clone(),
                 lead: member.clone(),
             });
+        }
+    }
+}
+
+fn validate_oidc_groups(group: &GroupFields, errors: &mut Vec<ValidationError>) {
+    let mut seen = HashSet::new();
+    for repo in &group.repos {
+        let Some(oidc) = &repo.features.oidc_client else {
+            continue;
+        };
+
+        for name in &oidc.groups {
+            let valid = !name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+
+            if !valid {
+                errors.push(ValidationError::InvalidOidcGroup {
+                    repo: repo.name.clone(),
+                    name: name.clone(),
+                });
+            } else if name == "admins" {
+                errors.push(ValidationError::ReservedOidcGroup {
+                    repo: repo.name.clone(),
+                    name: name.clone(),
+                });
+            } else if !seen.insert(name.as_str()) {
+                errors.push(ValidationError::DuplicateOidcGroup {
+                    group: group.slug.clone(),
+                    name: name.clone(),
+                });
+            }
         }
     }
 }

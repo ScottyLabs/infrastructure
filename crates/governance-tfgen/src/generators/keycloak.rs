@@ -1,5 +1,6 @@
 use governance_core::loader::GovernanceData;
 use governance_schema::org::KeycloakConnection;
+use governance_schema::team::GroupFields;
 use serde_json::json;
 
 use crate::tf_json::TfJsonFile;
@@ -25,55 +26,68 @@ pub fn generate_groups(data: &GovernanceData) -> TfJsonFile {
         let slug = &team.team.group.slug;
 
         if team.team.has_own_group() {
-            let group_key = format!("project_{slug}");
-            tf.add_resource(
-                "keycloak_group",
-                &group_key,
-                json!({
-                    "realm_id": realm_id,
-                    "parent_id": projects_id,
-                    "name": slug,
-                }),
-            );
-
-            tf.add_resource(
-                "keycloak_group",
-                &format!("project_{slug}_admins"),
-                json!({
-                    "realm_id": realm_id,
-                    "parent_id": format!("${{keycloak_group.{group_key}.id}}"),
-                    "name": "admins",
-                }),
+            add_group(
+                &mut tf,
+                realm_id,
+                &projects_id,
+                &format!("project_{slug}"),
+                &team.team.group,
             );
         }
 
         for project in &team.team.projects {
             let project_slug = &project.group.slug;
-            let group_key = format!("project_{slug}_{project_slug}");
-
-            tf.add_resource(
-                "keycloak_group",
-                &group_key,
-                json!({
-                    "realm_id": realm_id,
-                    "parent_id": projects_id,
-                    "name": project_slug,
-                }),
-            );
-
-            tf.add_resource(
-                "keycloak_group",
-                &format!("{group_key}_admins"),
-                json!({
-                    "realm_id": realm_id,
-                    "parent_id": format!("${{keycloak_group.{group_key}.id}}"),
-                    "name": "admins",
-                }),
+            add_group(
+                &mut tf,
+                realm_id,
+                &projects_id,
+                &format!("project_{slug}_{project_slug}"),
+                &project.group,
             );
         }
     }
 
     tf
+}
+
+fn add_group(
+    tf: &mut TfJsonFile,
+    realm_id: &str,
+    parent_id: &str,
+    group_key: &str,
+    group: &GroupFields,
+) {
+    tf.add_resource(
+        "keycloak_group",
+        group_key,
+        json!({
+            "realm_id": realm_id,
+            "parent_id": parent_id,
+            "name": group.slug,
+        }),
+    );
+
+    tf.add_resource(
+        "keycloak_group",
+        &format!("{group_key}_admins"),
+        json!({
+            "realm_id": realm_id,
+            "parent_id": format!("${{keycloak_group.{group_key}.id}}"),
+            "name": "admins",
+        }),
+    );
+
+    for name in group.oidc_groups() {
+        tf.add_resource(
+            "keycloak_group",
+            &format!("{group_key}_group_{name}"),
+            json!({
+                "realm_id": realm_id,
+                "parent_id": format!("${{keycloak_group.{group_key}.id}}"),
+                "name": name,
+            }),
+        );
+    }
 }
 
 pub fn generate_group_memberships(data: &GovernanceData) -> TfJsonFile {

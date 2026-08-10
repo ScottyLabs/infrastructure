@@ -33,6 +33,14 @@ impl GroupFields {
             .chain(self.members.iter())
             .map(String::as_str)
     }
+
+    pub fn oidc_groups(&self) -> impl Iterator<Item = &str> {
+        self.repos
+            .iter()
+            .filter_map(|r| r.features.oidc_client.as_ref())
+            .flat_map(|o| o.groups.iter())
+            .map(String::as_str)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
@@ -117,6 +125,8 @@ pub struct CdnFeature {}
 pub struct OidcClientFeature {
     /// Also provision a Keycloak admin client with realm-management access
     pub admin: bool,
+    /// Extra Keycloak groups to create under the project group, e.g. for the app's own roles.
+    pub groups: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]

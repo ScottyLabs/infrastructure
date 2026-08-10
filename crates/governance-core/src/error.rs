@@ -38,6 +38,15 @@ pub enum ValidationError {
     #[error("team {team}: lead {lead} also listed as member")]
     LeadAlsoMember { team: String, lead: String },
 
+    #[error("repo {repo}: invalid oidc group {name:?} (use lowercase letters, digits, and dashes)")]
+    InvalidOidcGroup { repo: String, name: String },
+
+    #[error("repo {repo}: oidc group {name} is reserved by governance")]
+    ReservedOidcGroup { repo: String, name: String },
+
+    #[error("group {group}: duplicate oidc group {name}")]
+    DuplicateOidcGroup { group: String, name: String },
+
     #[error("repo {repo}: secrets at secretspec/{repo} but policy grants secretspec/{policy}")]
     SecretNamespaceMismatch { repo: String, policy: String },
 
