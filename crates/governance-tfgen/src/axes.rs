@@ -31,12 +31,12 @@ fn required_provider(name: &str) -> Value {
         }
         "discord" => json!({ "source": "Lucky3028/discord", "version": "~> 2.0" }),
         "google" => json!({ "source": "hashicorp/google", "version": "~> 5.0" }),
-        "bitwarden" => {
-            json!({ "source": "registry.terraform.io/maxlaverse/bitwarden", "version": "~> 0.8" })
-        }
         "sentry" => json!({ "source": "jianyuan/sentry", "version": "~> 0.14.0" }),
         "posthog" => json!({ "source": "PostHog/posthog", "version": "~> 1.0" }),
         "synapse" => json!({ "source": "thesuperrl/synapse", "version": "0.2.0" }),
+        "googleplay" => {
+            json!({ "source": "registry.terraform.io/Oliver-Binns/googleplay", "version": "~> 0.6" })
+        }
         "garage" => {
             json!({ "source": "registry.terraform.io/jkossis/garage", "version": "~> 1.0" })
         }
@@ -89,13 +89,6 @@ fn provider_config(name: &str) -> Option<Value> {
             "user_project_override": true,
             "billing_project": "${var.google_project_id}",
         }),
-        "bitwarden" => json!({
-            "server": "${var.vaultwarden_url}",
-            "email": "${var.vaultwarden_email}",
-            "master_password": "${var.vaultwarden_master_password}",
-            "client_implementation": "embedded",
-            "experimental": { "disable_sync_after_write_verification": true },
-        }),
         "sentry" => json!({
             "token": "${var.sentry_token}",
             "base_url": "${var.sentry_base_url}",
@@ -112,6 +105,10 @@ fn provider_config(name: &str) -> Option<Value> {
             "bridge_command_room_id": "${var.matrix_bridge_command_room_id}",
             "slack_team_id": "${try(local.matrix_slack_team_id, \"\")}",
             "slack_relay_login_id": "${var.matrix_slack_relay_login_id}",
+        }),
+        "googleplay" => json!({
+            "developer_id": "${var.googleplay_developer_id}",
+            "service_account_json_base64": "${var.googleplay_service_account_json_base64}",
         }),
         "garage" => json!({
             "endpoint": "${var.garage_admin_endpoint}",
@@ -141,11 +138,6 @@ fn provider_vars(name: &str) -> &'static [&'static str] {
         "litellm" => &["litellm_url"],
         "discord" => &["discord_token"],
         "google" => &["google_credentials_json", "google_project_id"],
-        "bitwarden" => &[
-            "vaultwarden_url",
-            "vaultwarden_email",
-            "vaultwarden_master_password",
-        ],
         "sentry" => &["sentry_token", "sentry_base_url"],
         "posthog" => &["posthog_token", "posthog_host", "posthog_organization_id"],
         "synapse" => &[
@@ -154,6 +146,10 @@ fn provider_vars(name: &str) -> &'static [&'static str] {
             "matrix_admin_token",
             "matrix_bridge_command_room_id",
             "matrix_slack_relay_login_id",
+        ],
+        "googleplay" => &[
+            "googleplay_developer_id",
+            "googleplay_service_account_json_base64",
         ],
         "garage" => &["garage_admin_endpoint", "garage_admin_token"],
         "random" | "null" | "external" => &[],
@@ -174,9 +170,6 @@ fn variable_decl(name: &str) -> Value {
         "keycloak_client_id" => sensitive,
         "keycloak_client_secret" => sensitive,
         "discord_token" => sensitive,
-        "vaultwarden_url" => string_default("https://vault.scottylabs.org"),
-        "vaultwarden_email" => sensitive,
-        "vaultwarden_master_password" => sensitive,
         "google_credentials_json" => sensitive,
         "google_project_id" => string_default("sl-governance"),
         "vault_addr" => string_default("https://secrets.scottylabs.org"),
@@ -203,6 +196,8 @@ fn variable_decl(name: &str) -> Value {
             "default": "",
             "description": "mautrix-slack relay login ID from `list-logins` after `login app` in @slack",
         }),
+        "googleplay_developer_id" => json!({ "type": "string" }),
+        "googleplay_service_account_json_base64" => sensitive,
         "garage_admin_endpoint" => string_default("http://127.0.0.1:3903"),
         "garage_admin_token" => sensitive,
         "garage_s3_endpoint" => string_default("https://s3.scottylabs.org"),

@@ -87,6 +87,7 @@ pub struct Features {
     pub oidc_client: Option<OidcClientFeature>,
     pub ai_gateway: Option<AiGatewayFeature>,
     pub docs: Option<DocsFeature>,
+    pub google_play: Option<GooglePlayFeature>,
 }
 
 impl Features {
@@ -168,6 +169,12 @@ impl Default for AiGatewayFeature {
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DocsFeature {}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GooglePlayFeature {
+    pub app_id: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 pub struct Repo {

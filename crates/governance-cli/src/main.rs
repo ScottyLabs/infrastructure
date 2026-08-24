@@ -8,8 +8,8 @@ use governance_core::validator;
 use governance_tfgen::axes;
 use governance_tfgen::codeowners;
 use governance_tfgen::generators::{
-    cdn, discord, forgejo, github, google_groups, identities, keycloak, litellm, matrix_bridges,
-    openbao, posthog, sentry, slack, vaultwarden,
+    cdn, discord, forgejo, github, google_groups, google_play, identities, keycloak, litellm,
+    matrix_bridges, openbao, posthog, sentry, slack,
 };
 use governance_tfgen::projects;
 use governance_tfgen::tf_json::TfJsonFile;
@@ -183,6 +183,24 @@ fn cmd_generate(data_dir: &Path, output_dir: &Path) -> anyhow::Result<()> {
     identities::generate_identity_data_sources(&data).write_to(&dir.join("identities.tf.json"))?;
     google_groups::generate(&data).write_to(&dir.join("google_groups.tf.json"))?;
 
+    let dir = output_dir.join("google_play");
+    std::fs::create_dir_all(&dir)?;
+    let developer_id = data
+        .org
+        .org
+        .google_play
+        .as_ref()
+        .map_or("", |gp| gp.developer_id.as_str());
+    let mut framework =
+        axes::framework("google_play", &["googleplay", "external"], &[], forgejo_url);
+    framework.add_variable(
+        "googleplay_developer_id",
+        serde_json::json!({ "type": "string", "default": developer_id }),
+    );
+    framework.write_to(&dir.join("providers.tf.json"))?;
+    identities::generate_identity_data_sources(&data).write_to(&dir.join("identities.tf.json"))?;
+    google_play::generate(&data).write_to(&dir.join("google_play.tf.json"))?;
+
     let dir = output_dir.join("discord");
     std::fs::create_dir_all(&dir)?;
     axes::framework("discord", &["discord", "external"], &[], forgejo_url)
@@ -221,13 +239,6 @@ fn cmd_generate(data_dir: &Path, output_dir: &Path) -> anyhow::Result<()> {
     shared("litellm_master_key").write_to(&dir.join("data.tf.json"))?;
     litellm::generate(&data).write_to(&dir.join("litellm.tf.json"))?;
 
-    let dir = output_dir.join("vaultwarden");
-    std::fs::create_dir_all(&dir)?;
-    axes::framework("vaultwarden", &["bitwarden", "external"], &[], forgejo_url)
-        .write_to(&dir.join("providers.tf.json"))?;
-    identities::generate_identity_data_sources(&data).write_to(&dir.join("identities.tf.json"))?;
-    vaultwarden::generate(&data).write_to(&dir.join("vaultwarden.tf.json"))?;
-
     let dir = output_dir.join("cdn");
     std::fs::create_dir_all(&dir)?;
     axes::framework(
@@ -250,12 +261,12 @@ fn cmd_generate(data_dir: &Path, output_dir: &Path) -> anyhow::Result<()> {
         "git",
         "openbao",
         "google_groups",
+        "google_play",
         "discord",
         "slack",
         "posthog",
         "sentry",
         "litellm",
-        "vaultwarden",
         "cdn",
         "matrix_bridges",
     ];

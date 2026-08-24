@@ -16,7 +16,7 @@ pub struct OrgConfig {
 
     pub keycloak: Option<KeycloakConnection>,
     pub google_groups: Option<GoogleGroupsConnection>,
-    pub vaultwarden: Option<VaultwardenConnection>,
+    pub google_play: Option<GooglePlayConnection>,
     pub figma: Option<FigmaConnection>,
 
     #[serde(default)]
@@ -74,9 +74,8 @@ pub struct GoogleGroupsConnection {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-pub struct VaultwardenConnection {
-    pub url: String,
-    pub org_id: String,
+pub struct GooglePlayConnection {
+    pub developer_id: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
