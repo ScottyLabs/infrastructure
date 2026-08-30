@@ -350,7 +350,7 @@ pub fn generate_team_repos(data: &GovernanceData) -> TfJsonFile {
                     "owner": forgejo.org,
                     "repository": repo.name,
                     "depends_on": [
-                        format!("forgejo_repository.{repo_key}"),
+                        format!("forgejo_team_repository.{repo_key}"),
                         format!("forgejo_team.{}", scope.key),
                     ],
                 }),
