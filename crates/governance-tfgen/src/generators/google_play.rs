@@ -41,7 +41,14 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
         return tf;
     }
 
-    let admins = BTreeSet::from([data.org.org.tech_director.as_str()]);
+    let tech_director = data.org.org.tech_director.as_str();
+
+    let member_perms: BTreeSet<&str> = MEMBER_PERMISSIONS.iter().copied().collect();
+    let lead_perms: BTreeSet<&str> = member_perms
+        .iter()
+        .copied()
+        .chain(LEAD_EXTRA_PERMISSIONS.iter().copied())
+        .collect();
 
     // (username, repo) -> (app id, holds lead tier)
     let mut grants: BTreeMap<(&str, &str), (&str, bool)> = BTreeMap::new();
@@ -55,12 +62,16 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
             };
 
             for lead in &t.group.leads {
-                grants.insert((lead, &repo.name), (&app.app_id, true));
+                if lead.as_str() != tech_director {
+                    grants.insert((lead, &repo.name), (&app.app_id, true));
+                }
             }
             for member in &t.group.members {
-                grants
-                    .entry((member, &repo.name))
-                    .or_insert((&app.app_id, false));
+                if member.as_str() != tech_director {
+                    grants
+                        .entry((member, &repo.name))
+                        .or_insert((&app.app_id, false));
+                }
             }
         }
 
@@ -71,27 +82,28 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
                 };
 
                 for lead in t.group.leads.iter().chain(project.group.leads.iter()) {
-                    grants.insert((lead, &repo.name), (&app.app_id, true));
+                    if lead.as_str() != tech_director {
+                        grants.insert((lead, &repo.name), (&app.app_id, true));
+                    }
                 }
                 for member in t.group.members.iter().chain(project.group.members.iter()) {
-                    grants
-                        .entry((member, &repo.name))
-                        .or_insert((&app.app_id, false));
+                    if member.as_str() != tech_director {
+                        grants
+                            .entry((member, &repo.name))
+                            .or_insert((&app.app_id, false));
+                    }
                 }
             }
         }
     }
 
-    // CAN_MANAGE_PERMISSIONS_GLOBAL already carries every app-level permission
-    grants.retain(|(username, _), _| !admins.contains(username));
-
     let mut users: Vec<&str> = grants.keys().map(|(username, _)| *username).collect();
-    users.extend(admins.iter().copied());
+    users.push(tech_director);
     users.sort_unstable();
     users.dedup();
 
     for &username in &users {
-        let global = if admins.contains(username) {
+        let global = if username == tech_director {
             ADMIN_GLOBAL_PERMISSIONS
         } else {
             BASELINE_GLOBAL_PERMISSIONS
@@ -108,10 +120,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
     }
 
     for (&(username, repo), &(app_id, is_lead)) in &grants {
-        let mut permissions: BTreeSet<&str> = MEMBER_PERMISSIONS.iter().copied().collect();
-        if is_lead {
-            permissions.extend(LEAD_EXTRA_PERMISSIONS.iter().copied());
-        }
+        let permissions = if is_lead { &lead_perms } else { &member_perms };
 
         tf.add_resource(
             "googleplay_app_iam",

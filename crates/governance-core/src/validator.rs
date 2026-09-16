@@ -107,6 +107,13 @@ fn validate_leads_not_members(group: &GroupFields, errors: &mut Vec<ValidationEr
     }
 }
 
+fn oidc_group_name_valid(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
 fn validate_oidc_groups(group: &GroupFields, errors: &mut Vec<ValidationError>) {
     let mut seen = HashSet::new();
     for repo in &group.repos {
@@ -115,22 +122,21 @@ fn validate_oidc_groups(group: &GroupFields, errors: &mut Vec<ValidationError>) 
         };
 
         for name in &oidc.groups {
-            let valid = !name.is_empty()
-                && name
-                    .chars()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-
-            if !valid {
+            if !oidc_group_name_valid(name) {
                 errors.push(ValidationError::InvalidOidcGroup {
                     repo: repo.name.clone(),
                     name: name.clone(),
                 });
-            } else if name == "admins" {
+                continue;
+            }
+            if name == "admins" {
                 errors.push(ValidationError::ReservedOidcGroup {
                     repo: repo.name.clone(),
                     name: name.clone(),
                 });
-            } else if !seen.insert(name.as_str()) {
+                continue;
+            }
+            if !seen.insert(name.as_str()) {
                 errors.push(ValidationError::DuplicateOidcGroup {
                     group: group.slug.clone(),
                     name: name.clone(),
