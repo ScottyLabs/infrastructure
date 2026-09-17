@@ -41,7 +41,7 @@ pub fn generate_project_policies(data: &GovernanceData) -> TfJsonFile {
 }
 
 fn add_project_policies(tf: &mut TfJsonFile, slug: &str) {
-    // Dev policy: project members can manage secrets for dev and preview profiles
+    // Members can manage dev and preview profiles
     tf.add_resource(
         "vault_policy",
         &format!("{slug}_dev"),
@@ -51,8 +51,7 @@ fn add_project_policies(tf: &mut TfJsonFile, slug: &str) {
         }),
     );
 
-    // Prod policy: project admins can manage secrets for prod, staging, and ci profiles
-    // (ci is leads-only: members cannot set what the CI runner reads)
+    // Admins can also manage prod, staging, and ci profiles
     tf.add_resource(
         "vault_policy",
         &format!("{slug}_prod"),
@@ -83,15 +82,14 @@ fn add_project_policies(tf: &mut TfJsonFile, slug: &str) {
         }),
     );
 
-    // Identity group for project admins, linked to both dev and prod policies
-    // (admins have a strict superset of member capabilities)
+    // Identity group for project admins, linked to prod policy
     tf.add_resource(
         "vault_identity_group",
         &format!("{slug}_admins"),
         json!({
             "name": format!("{slug}-admins"),
             "type": "external",
-            "policies": [format!("{slug}-dev"), format!("{slug}-prod")],
+            "policies": [format!("{slug}-prod")],
         }),
     );
 
