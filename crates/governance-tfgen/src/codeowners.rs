@@ -21,9 +21,7 @@ pub fn generate_codeowners(data: &GovernanceData) -> String {
         )
     });
 
-    let all_leads = all_lead_handles(data, &td_handle);
     let trailer = [
-        format!("/tofu/ {}", all_leads.join(" ")),
         format!("/crates/ @{td}"),
         format!("/.forgejo/ @{td}"),
         String::new(),
@@ -47,7 +45,6 @@ fn team_owners(data: &GovernanceData, slug: &str, td_handle: &str) -> Vec<String
         )
 }
 
-// Returns team leads first, then any global owners not already present.
 fn team_lead_handles_with_global(group: &GroupFields, global: &[String]) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
     let mut owners: Vec<String> = group.leads.iter().map(|l| format!("@{l}")).collect();
@@ -68,20 +65,4 @@ fn team_lead_handles(group: &GroupFields, td_handle: &str) -> Vec<String> {
         owners.push(td_handle.to_string());
     }
     owners
-}
-
-// Collects all tech lead Forgejo handles (deduped, sorted, TD always included).
-// Used both by CODEOWNERS (/tofu/ line) and atlantis.yaml allowed_owners.
-pub fn all_lead_handles(data: &GovernanceData, td_handle: &str) -> Vec<String> {
-    use std::collections::BTreeSet;
-    let mut seen: BTreeSet<String> = BTreeSet::new();
-    for team in &data.teams {
-        for lead in &team.team.group.leads {
-            seen.insert(format!("@{lead}"));
-        }
-    }
-    if !seen.contains(td_handle) {
-        seen.insert(td_handle.to_string());
-    }
-    seen.into_iter().collect()
 }
