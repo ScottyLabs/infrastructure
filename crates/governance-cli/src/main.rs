@@ -344,7 +344,7 @@ fn cmd_resolve_identity(data_dir: &Path) -> anyhow::Result<()> {
         .unwrap_or_default();
 
     let result = kc
-        .lookup_identity_links(forgejo_user, &forgejo_url)
+        .lookup_identity_links(forgejo_user, &forgejo_url, None)
         .map_err(|e| anyhow::anyhow!(e))?;
 
     println!("{}", serde_json::to_string(&result)?);

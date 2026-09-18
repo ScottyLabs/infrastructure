@@ -43,8 +43,9 @@ impl KeycloakClient {
         &self,
         forgejo_user: &str,
         forgejo_url: &str,
+        forgejo_token: Option<&str>,
     ) -> Result<HashMap<String, String>, String> {
-        let forgejo_id = resolve_forgejo_user_id(forgejo_url, forgejo_user)?;
+        let forgejo_id = resolve_forgejo_user_id(forgejo_url, forgejo_user, forgejo_token)?;
         let users_url = format!(
             "{}/admin/realms/{}/users?idpAlias=cmu-dev&idpUserId={forgejo_id}",
             self.url, self.realm
@@ -99,9 +100,18 @@ impl KeycloakClient {
     }
 }
 
-fn resolve_forgejo_user_id(forgejo_url: &str, username: &str) -> Result<String, String> {
+fn resolve_forgejo_user_id(
+    forgejo_url: &str,
+    username: &str,
+    forgejo_token: Option<&str>,
+) -> Result<String, String> {
     let api_url = format!("{forgejo_url}/api/v1/users/{username}");
-    let mut resp = ureq::get(&api_url)
+    let req = ureq::get(&api_url);
+    let req = match forgejo_token {
+        Some(tok) => req.header("Authorization", &format!("token {tok}")),
+        None => req,
+    };
+    let mut resp = req
         .call()
         .map_err(|e| format!("forgejo user lookup for {username}: {e}"))?;
 

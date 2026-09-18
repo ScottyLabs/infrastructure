@@ -288,6 +288,8 @@ fn validate_identities(data: &GovernanceData, errors: &mut Vec<ValidationError>)
         return;
     }
 
+    let forgejo_token = std::env::var("BOT_TOKEN").ok();
+    let forgejo_token = forgejo_token.as_deref();
     let members = data.all_members();
     let collected_errors: Mutex<Vec<ValidationError>> = Mutex::new(Vec::new());
 
@@ -303,7 +305,7 @@ fn validate_identities(data: &GovernanceData, errors: &mut Vec<ValidationError>)
                 .map(|f| f.url.to_string())
                 .unwrap_or_default();
             s.spawn(
-                move || match kc.lookup_identity_links(username, &forgejo_url) {
+                move || match kc.lookup_identity_links(username, &forgejo_url, forgejo_token) {
                     Ok(links) => {
                         for provider in required {
                             if !links.contains_key(*provider) {

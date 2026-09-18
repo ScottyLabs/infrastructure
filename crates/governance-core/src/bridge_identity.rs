@@ -54,7 +54,7 @@ pub fn generate_bridge_identity_map(data: &GovernanceData) -> Result<BridgeIdent
 
     let mut links = Vec::new();
     for username in data.all_members() {
-        let result = kc.lookup_identity_links(username, &forgejo_url)?;
+        let result = kc.lookup_identity_links(username, &forgejo_url, None)?;
         let discord_id = result.get("discord_id").or_else(|| result.get("discord"));
         let slack_id = result.get("slack_id").or_else(|| result.get("slack"));
 
