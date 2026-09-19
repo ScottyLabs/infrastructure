@@ -343,8 +343,11 @@ fn cmd_resolve_identity(data_dir: &Path) -> anyhow::Result<()> {
         .map(|f| f.url.to_string())
         .unwrap_or_default();
 
+    let forgejo_token = std::env::var("BOT_TOKEN")
+        .or_else(|_| std::env::var("ATLANTIS_GITEA_TOKEN"))
+        .ok();
     let result = kc
-        .lookup_identity_links(forgejo_user, &forgejo_url, None)
+        .lookup_identity_links(forgejo_user, &forgejo_url, forgejo_token.as_deref())
         .map_err(|e| anyhow::anyhow!(e))?;
 
     println!("{}", serde_json::to_string(&result)?);
