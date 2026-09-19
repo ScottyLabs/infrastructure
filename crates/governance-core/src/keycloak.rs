@@ -106,14 +106,20 @@ fn resolve_forgejo_user_id(
     forgejo_token: Option<&str>,
 ) -> Result<String, String> {
     let api_url = format!("{forgejo_url}/api/v1/users/{username}");
-    let req = ureq::get(&api_url);
-    let req = match forgejo_token {
-        Some(tok) => req.header("Authorization", &format!("token {tok}")),
-        None => req,
+    let mut resp = match ureq::get(&api_url).call() {
+        Ok(r) => r,
+        Err(ureq::Error::StatusCode(404)) => {
+            if let Some(tok) = forgejo_token {
+                ureq::get(&api_url)
+                    .header("Authorization", &format!("token {tok}"))
+                    .call()
+                    .map_err(|e| format!("forgejo user lookup for {username}: {e}"))?
+            } else {
+                return Err(format!("forgejo user lookup for {username}: http status: 404"));
+            }
+        }
+        Err(e) => return Err(format!("forgejo user lookup for {username}: {e}")),
     };
-    let mut resp = req
-        .call()
-        .map_err(|e| format!("forgejo user lookup for {username}: {e}"))?;
 
     let body: serde_json::Value = resp
         .body_mut()
