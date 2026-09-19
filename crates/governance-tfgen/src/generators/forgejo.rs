@@ -109,6 +109,24 @@ pub fn generate_teams(data: &GovernanceData) -> TfJsonFile {
         );
     }
 
+    tf.add_resource(
+        "forgejo_team",
+        "tech_leads",
+        json!({
+            "name": "tech-leads",
+            "description": "All tech leads (write access to governance)",
+            "organization_id": "${data.forgejo_organization.this.id}",
+            "includes_all_repositories": false,
+            "can_create_org_repo": false,
+            "permission": "write",
+            "units_map": {
+                "repo.code": "write",
+                "repo.issues": "write",
+                "repo.pulls": "write",
+            },
+        }),
+    );
+
     tf
 }
 
@@ -151,6 +169,26 @@ pub fn generate_team_memberships(data: &GovernanceData) -> TfJsonFile {
                 &format!("{}_{key}", scope.key),
                 json!({
                     "team_id": leads_id,
+                    "user": format!("${{data.external.identity_{key}.result[\"cmu-dev\"]}}"),
+                }),
+            );
+        }
+    }
+
+    {
+        use std::collections::BTreeSet;
+        let all_leads: BTreeSet<&str> = data
+            .teams
+            .iter()
+            .flat_map(|t| t.team.group.leads.iter().map(String::as_str))
+            .collect();
+        for username in all_leads {
+            let key = username.replace('-', "_");
+            tf.add_resource(
+                "forgejo_team_member",
+                &format!("tech_leads_{key}"),
+                json!({
+                    "team_id": "${forgejo_team.tech_leads.id}",
                     "user": format!("${{data.external.identity_{key}.result[\"cmu-dev\"]}}"),
                 }),
             );
@@ -357,6 +395,20 @@ pub fn generate_team_repos(data: &GovernanceData) -> TfJsonFile {
             );
         }
     }
+
+    tf.add_resource(
+        "forgejo_team_repository",
+        "tech_leads_governance",
+        json!({
+            "team_id": "${forgejo_team.tech_leads.id}",
+            "owner": forgejo.org,
+            "repository": "governance",
+            "depends_on": [
+                "forgejo_repository.devops_governance",
+                "forgejo_team.tech_leads",
+            ],
+        }),
+    );
 
     tf
 }
