@@ -22,6 +22,7 @@ pub fn generate_codeowners(data: &GovernanceData) -> String {
     });
 
     let trailer = [
+        "/tofu/".to_string(),
         format!("/crates/ @{td}"),
         format!("/.forgejo/ @{td}"),
         String::new(),
