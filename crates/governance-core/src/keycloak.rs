@@ -115,7 +115,9 @@ fn resolve_forgejo_user_id(
                     .call()
                     .map_err(|e| format!("forgejo user lookup for {username}: {e}"))?
             } else {
-                return Err(format!("forgejo user lookup for {username}: http status: 404"));
+                return Err(format!(
+                    "forgejo user lookup for {username}: http status: 404"
+                ));
             }
         }
         Err(e) => return Err(format!("forgejo user lookup for {username}: {e}")),

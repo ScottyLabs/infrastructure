@@ -304,8 +304,8 @@ fn validate_identities(data: &GovernanceData, errors: &mut Vec<ValidationError>)
                 .as_ref()
                 .map(|f| f.url.to_string())
                 .unwrap_or_default();
-            s.spawn(
-                move || match kc.lookup_identity_links(username, &forgejo_url, forgejo_token) {
+            s.spawn(move || {
+                match kc.lookup_identity_links(username, &forgejo_url, forgejo_token) {
                     Ok(links) => {
                         for provider in required {
                             if !links.contains_key(*provider) {
@@ -331,8 +331,8 @@ fn validate_identities(data: &GovernanceData, errors: &mut Vec<ValidationError>)
                                 .push(ValidationError::KeycloakApiError(e));
                         }
                     }
-                },
-            );
+                }
+            });
         }
     });
 
