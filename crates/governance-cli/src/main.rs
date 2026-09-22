@@ -35,7 +35,7 @@ enum Command {
         #[arg(long, default_value = "schemas")]
         output_dir: PathBuf,
     },
-    ResolveIdentity,
+    ResolveIdentities,
     GenerateBridgeIdentityMap {
         #[arg(
             long,
@@ -81,7 +81,7 @@ fn main() -> anyhow::Result<()> {
         Command::GenerateBridgeIdentityMap { output } => {
             cmd_bridge_identity_map(&cli.data_dir, &output)
         }
-        Command::ResolveIdentity => cmd_resolve_identity(&cli.data_dir),
+        Command::ResolveIdentities => cmd_resolve_identities(&cli.data_dir),
         Command::Projects => cmd_projects(&cli.data_dir),
         Command::PosthogInvite { dry_run } => cmd_posthog_invite(&cli.data_dir, dry_run),
         Command::SlackInvite { channel, user } => cmd_slack_invite(&channel, &user),
@@ -166,8 +166,6 @@ fn cmd_generate(data_dir: &Path, output_dir: &Path) -> anyhow::Result<()> {
     forgejo::generate_docs_webhooks(&data).write_to(&dir.join("forgejo_docs_webhooks.tf.json"))?;
     forgejo::generate_team_repos(&data).write_to(&dir.join("forgejo_team_repos.tf.json"))?;
     github::generate_repos(&data).write_to(&dir.join("github_repos.tf.json"))?;
-    github::generate_teams(&data).write_to(&dir.join("github_teams.tf.json"))?;
-    github::generate_team_memberships(&data).write_to(&dir.join("github_memberships.tf.json"))?;
 
     let dir = output_dir.join("openbao");
     std::fs::create_dir_all(&dir)?;
@@ -308,11 +306,9 @@ fn cmd_bridge_identity_map(data_dir: &Path, output: &Path) -> anyhow::Result<()>
     Ok(())
 }
 
-fn cmd_resolve_identity(data_dir: &Path) -> anyhow::Result<()> {
-    let query: serde_json::Value = serde_json::from_reader(std::io::stdin())?;
-    let forgejo_user = query["forgejo_user"]
-        .as_str()
-        .ok_or_else(|| anyhow::anyhow!("missing forgejo_user in query"))?;
+fn cmd_resolve_identities(data_dir: &Path) -> anyhow::Result<()> {
+    // drain and ignore the provider's stdin query
+    let _ = serde_json::from_reader::<_, serde_json::Value>(std::io::stdin());
 
     let data = GovernanceData::load(data_dir)?;
     let keycloak_conf = data
@@ -346,11 +342,29 @@ fn cmd_resolve_identity(data_dir: &Path) -> anyhow::Result<()> {
     let forgejo_token = std::env::var("BOT_TOKEN")
         .or_else(|_| std::env::var("ATLANTIS_GITEA_TOKEN"))
         .ok();
-    let result = kc
-        .lookup_identity_links(forgejo_user, &forgejo_url, forgejo_token.as_deref())
-        .map_err(|e| anyhow::anyhow!(e))?;
 
-    println!("{}", serde_json::to_string(&result)?);
+    let mut usernames = data.all_members();
+    usernames.push(data.org.org.tech_director.as_str());
+    usernames.sort_unstable();
+    usernames.dedup();
+
+    let mut out = serde_json::Map::new();
+    for username in usernames {
+        let links = kc
+            .lookup_identity_links(username, &forgejo_url, forgejo_token.as_deref())
+            .map_err(|e| anyhow::anyhow!(e))?;
+        let key = username.replace('-', "_");
+        out.insert(
+            key,
+            serde_json::Value::String(serde_json::to_string(&links)?),
+        );
+    }
+
+    println!(
+        "{}",
+        serde_json::to_string(&serde_json::Value::Object(out))?
+    );
+
     Ok(())
 }
 

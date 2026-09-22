@@ -266,9 +266,6 @@ fn validate_identities(data: &GovernanceData, errors: &mut Vec<ValidationError>)
     if org.forgejo.is_some() {
         required_providers.push("cmu-dev");
     }
-    if org.github.is_some() {
-        required_providers.push("github");
-    }
     if org
         .communication
         .as_ref()

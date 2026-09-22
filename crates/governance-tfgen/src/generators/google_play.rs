@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use governance_core::loader::GovernanceData;
 use serde_json::json;
 
+use super::identities;
 use crate::tf_json::TfJsonFile;
 
 const MEMBER_PERMISSIONS: &[&str] = &[
@@ -30,8 +31,8 @@ fn user_key(username: &str) -> String {
 
 fn email(username: &str) -> String {
     format!(
-        "${{data.external.identity_{}.result.cmu-saml}}@andrew.cmu.edu",
-        user_key(username)
+        "{}@andrew.cmu.edu",
+        identities::identity_link(&user_key(username), "cmu-saml")
     )
 }
 

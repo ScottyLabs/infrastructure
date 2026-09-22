@@ -4,6 +4,7 @@ use governance_core::loader::GovernanceData;
 use governance_schema::team::TeamFile;
 use serde_json::json;
 
+use super::identities;
 use crate::tf_json::TfJsonFile;
 
 pub fn generate(data: &GovernanceData) -> TfJsonFile {
@@ -118,7 +119,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
             &user_key,
             json!({
                 "server_id": guild,
-                "user_id": format!("${{data.external.identity_{user_key}.result.discord_id}}"),
+                "user_id": identities::identity_link(&user_key, "discord_id"),
                 "role": role_blocks,
             }),
         );

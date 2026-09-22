@@ -2,6 +2,7 @@ use governance_core::loader::GovernanceData;
 use governance_schema::team::{GroupFields, TeamFile};
 use serde_json::json;
 
+use super::identities;
 use crate::tf_json::TfJsonFile;
 
 pub fn generate_repos(data: &GovernanceData) -> TfJsonFile {
@@ -154,7 +155,7 @@ pub fn generate_team_memberships(data: &GovernanceData) -> TfJsonFile {
                 &format!("{slug}_{key}"),
                 json!({
                     "team_id": team_id,
-                    "user": format!("${{data.external.identity_{key}.result[\"cmu-dev\"]}}"),
+                    "user": identities::identity_link(&key, "cmu-dev"),
                 }),
             );
         }
@@ -169,7 +170,7 @@ pub fn generate_team_memberships(data: &GovernanceData) -> TfJsonFile {
                 &format!("{}_{key}", scope.key),
                 json!({
                     "team_id": leads_id,
-                    "user": format!("${{data.external.identity_{key}.result[\"cmu-dev\"]}}"),
+                    "user": identities::identity_link(&key, "cmu-dev"),
                 }),
             );
         }
@@ -189,7 +190,7 @@ pub fn generate_team_memberships(data: &GovernanceData) -> TfJsonFile {
                 &format!("tech_leads_{key}"),
                 json!({
                     "team_id": "${forgejo_team.tech_leads.id}",
-                    "user": format!("${{data.external.identity_{key}.result[\"cmu-dev\"]}}"),
+                    "user": identities::identity_link(&key, "cmu-dev"),
                 }),
             );
         }

@@ -3,6 +3,7 @@ use governance_schema::org::KeycloakConnection;
 use governance_schema::team::GroupFields;
 use serde_json::json;
 
+use super::identities;
 use crate::tf_json::TfJsonFile;
 
 pub fn generate_groups(data: &GovernanceData) -> TfJsonFile {
@@ -99,7 +100,7 @@ pub fn generate_group_memberships(data: &GovernanceData) -> TfJsonFile {
 
     let user_id = |username: &str| {
         let user_key = username.replace('-', "_");
-        format!("${{data.external.identity_{user_key}.result.cmu-saml}}")
+        identities::identity_link(&user_key, "cmu-saml")
     };
 
     let mut emit = |group_key: &str, members: Vec<String>, leads: Vec<String>| {
