@@ -9,7 +9,7 @@ fn secretspec_policy(project: &str, profiles: &[&str]) -> String {
         .flat_map(|profile| {
             [
                 format!(
-                    "path \"secret/data/secretspec/{project}/{profile}/*\" {{\n  capabilities = [\"create\", \"read\", \"update\", \"delete\", \"list\"]\n}}"
+                    "path \"secret/data/secretspec/{project}/{profile}/*\" {{\n  capabilities = [\"create\", \"read\", \"update\", \"patch\", \"delete\", \"list\"]\n}}"
                 ),
                 format!(
                     "path \"secret/metadata/secretspec/{project}/{profile}/*\" {{\n  capabilities = [\"list\", \"read\", \"delete\"]\n}}"
