@@ -87,11 +87,14 @@ pub fn reconcile_invites(data: &GovernanceData, dry_run: bool) -> Result<(), Str
     for (username, is_owner) in &roster {
         let level = if *is_owner { LEVEL_OWNER } else { LEVEL_MEMBER };
         let links = kc.lookup_identity_links(username, &forgejo_url, None)?;
-        let Some(saml) = links.get("cmu-saml").filter(|s| !s.is_empty()) else {
-            eprintln!("warning: {username} has no cmu-saml link, skipping");
+        let Some(andrew_id) = links
+            .get(crate::keycloak::CMU_PROVIDER)
+            .filter(|s| !s.is_empty())
+        else {
+            eprintln!("warning: {username} has no cmu link, skipping");
             continue;
         };
-        let email = format!("{saml}@andrew.cmu.edu");
+        let email = format!("{andrew_id}@andrew.cmu.edu");
         let key = email.to_lowercase();
 
         if let Some(current) = members.get(&key) {

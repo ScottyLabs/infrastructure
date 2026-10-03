@@ -32,7 +32,7 @@ fn user_key(username: &str) -> String {
 fn email(username: &str) -> String {
     format!(
         "{}@andrew.cmu.edu",
-        identities::identity_link(&user_key(username), "cmu-saml")
+        identities::identity_link(&user_key(username), governance_core::keycloak::CMU_PROVIDER)
     )
 }
 

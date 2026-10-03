@@ -1,5 +1,10 @@
 use std::collections::HashMap;
 
+pub const CMU_PROVIDER: &str = "cmu";
+
+/// Former SAML provider
+const CMU_PROVIDER_LEGACY: &str = "cmu-saml";
+
 pub struct KeycloakClient {
     url: String,
     realm: String,
@@ -91,6 +96,16 @@ impl KeycloakClient {
                 if let Some(user_id_val) = l["userId"].as_str() {
                     result.insert(format!("{provider}_id"), user_id_val.to_string());
                 }
+            }
+        }
+
+        // Some people are still on SAML, some are on entra
+        if !result.contains_key(CMU_PROVIDER) {
+            if let Some(andrew_id) = result.get(CMU_PROVIDER_LEGACY).cloned() {
+                result.insert(CMU_PROVIDER.to_string(), andrew_id);
+            }
+            if let Some(nameid) = result.get(&format!("{CMU_PROVIDER_LEGACY}_id")).cloned() {
+                result.insert(format!("{CMU_PROVIDER}_id"), nameid);
             }
         }
 

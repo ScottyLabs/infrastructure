@@ -71,7 +71,7 @@ fn emit_group(tf: &mut TfJsonFile, key: &str, email: &str, members: &[&str], td:
             json!({
                 "group": format!("${{data.google_cloud_identity_group_lookup.{key}.name}}"),
                 "preferred_member_key": {
-                    "id": format!("{}@andrew.cmu.edu", identities::identity_link(&user_key, "cmu-saml")),
+                    "id": format!("{}@andrew.cmu.edu", identities::identity_link(&user_key, governance_core::keycloak::CMU_PROVIDER)),
                 },
                 "roles": roles,
             }),
