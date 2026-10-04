@@ -78,6 +78,7 @@ pub fn generate_teams(data: &GovernanceData) -> TfJsonFile {
                     "repo.code": "write",
                     "repo.issues": "write",
                     "repo.pulls": "write",
+                    "repo.projects": "write",
                 },
             }),
         );
