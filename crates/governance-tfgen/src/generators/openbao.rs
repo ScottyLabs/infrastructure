@@ -4,20 +4,28 @@ use serde_json::json;
 use crate::tf_json::TfJsonFile;
 
 fn secretspec_policy(project: &str, profiles: &[&str]) -> String {
-    profiles
-        .iter()
-        .flat_map(|profile| {
-            [
-                format!(
-                    "path \"secret/data/secretspec/{project}/{profile}/*\" {{\n  capabilities = [\"create\", \"read\", \"update\", \"patch\", \"delete\", \"list\"]\n}}"
-                ),
-                format!(
-                    "path \"secret/metadata/secretspec/{project}/{profile}/*\" {{\n  capabilities = [\"list\", \"read\", \"delete\"]\n}}"
-                ),
-            ]
-        })
-        .collect::<Vec<_>>()
-        .join("\n\n")
+    [
+        r#"path "secret/metadata/secretspec" {
+  capabilities = ["list"]
+}"#
+        .to_string(),
+        format!(
+            "path \"secret/metadata/secretspec/{project}\" {{\n  capabilities = [\"list\"]\n}}"
+        ),
+    ]
+    .into_iter()
+    .chain(profiles.iter().flat_map(|profile| {
+        [
+            format!(
+                "path \"secret/data/secretspec/{project}/{profile}/*\" {{\n  capabilities = [\"create\", \"read\", \"update\", \"patch\", \"delete\", \"list\"]\n}}"
+            ),
+            format!(
+                "path \"secret/metadata/secretspec/{project}/{profile}/*\" {{\n  capabilities = [\"list\", \"read\", \"delete\"]\n}}"
+            ),
+        ]
+    }))
+    .collect::<Vec<_>>()
+    .join("\n\n")
 }
 
 pub fn generate_project_policies(data: &GovernanceData) -> TfJsonFile {
