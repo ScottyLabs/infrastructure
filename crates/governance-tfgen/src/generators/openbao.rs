@@ -5,10 +5,7 @@ use crate::tf_json::TfJsonFile;
 
 fn secretspec_policy(project: &str, profiles: &[&str]) -> String {
     [
-        r#"path "secret/metadata/secretspec" {
-  capabilities = ["list"]
-}"#
-        .to_string(),
+        "path \"secret/metadata/secretspec\" {\n  capabilities = [\"list\"]\n}".to_string(),
         format!(
             "path \"secret/metadata/secretspec/{project}\" {{\n  capabilities = [\"list\"]\n}}"
         ),
