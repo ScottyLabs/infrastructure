@@ -62,14 +62,22 @@ fn validate_secret_namespaces(data: &GovernanceData, errors: &mut Vec<Validation
 fn validate_team_slugs(data: &GovernanceData, errors: &mut Vec<ValidationError>) {
     let mut seen = HashSet::new();
     for team in &data.teams {
-        if !seen.insert(&team.team.group.slug) {
-            errors.push(ValidationError::DuplicateTeamSlug(
-                team.team.group.slug.clone(),
-            ));
+        let team_slug = &team.team.group.slug;
+        if !seen.insert(team_slug) {
+            errors.push(ValidationError::DuplicateTeamSlug(team_slug.clone()));
         }
+
+        // A team with no direct repos may share its slug with one primary project
+        let mut team_slug_taken = team.team.has_own_group();
         for project in &team.team.projects {
-            if !seen.insert(&project.group.slug) {
-                errors.push(ValidationError::DuplicateSlug(project.group.slug.clone()));
+            let slug = &project.group.slug;
+            if slug == team_slug && !team_slug_taken {
+                team_slug_taken = true;
+                continue;
+            }
+
+            if !seen.insert(slug) {
+                errors.push(ValidationError::DuplicateSlug(slug.clone()));
             }
         }
     }

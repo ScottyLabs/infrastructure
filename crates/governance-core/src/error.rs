@@ -29,7 +29,7 @@ pub enum ValidationError {
     #[error("duplicate team slug: {0}")]
     DuplicateTeamSlug(String),
 
-    #[error("duplicate slug: {0} (team and project slugs must be globally unique)")]
+    #[error("duplicate slug: {0} (only a team's primary project may reuse the team slug)")]
     DuplicateSlug(String),
 
     #[error("duplicate repo name: {0}")]

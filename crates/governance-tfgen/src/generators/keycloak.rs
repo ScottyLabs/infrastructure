@@ -42,13 +42,21 @@ pub fn generate_groups(data: &GovernanceData) -> TfJsonFile {
                 &mut tf,
                 realm_id,
                 &projects_id,
-                &format!("project_{slug}_{project_slug}"),
+                &project_group_key(slug, project_slug),
                 &project.group,
             );
         }
     }
 
     tf
+}
+
+fn project_group_key(team_slug: &str, project_slug: &str) -> String {
+    if project_slug == team_slug {
+        format!("project_{team_slug}")
+    } else {
+        format!("project_{team_slug}_{project_slug}")
+    }
 }
 
 fn add_group(
@@ -154,7 +162,7 @@ pub fn generate_group_memberships(data: &GovernanceData) -> TfJsonFile {
                 .chain(project.group.leads.iter())
                 .map(|s| user_id(s))
                 .collect();
-            emit(&format!("project_{slug}_{project_slug}"), members, leads);
+            emit(&project_group_key(slug, project_slug), members, leads);
         }
     }
 
