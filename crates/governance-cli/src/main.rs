@@ -215,8 +215,13 @@ fn cmd_generate(data_dir: &Path, output_dir: &Path) -> anyhow::Result<()> {
 
     let dir = output_dir.join("posthog");
     std::fs::create_dir_all(&dir)?;
-    axes::framework("posthog", &["posthog", "vault"], &[], forgejo_url)
-        .write_to(&dir.join("providers.tf.json"))?;
+    axes::framework(
+        "posthog",
+        &["posthog", "vault"],
+        &["posthog_host"],
+        forgejo_url,
+    )
+    .write_to(&dir.join("providers.tf.json"))?;
     posthog::generate(&data).write_to(&dir.join("posthog.tf.json"))?;
 
     let dir = output_dir.join("sentry");

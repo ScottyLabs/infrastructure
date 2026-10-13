@@ -39,6 +39,41 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
                     "data_json": "${jsonencode({ value = var.posthog_host })}",
                 }),
             );
+
+            if repo
+                .features
+                .posthog
+                .as_ref()
+                .is_some_and(|p| p.server_side)
+            {
+                tf.add_resource(
+                    "posthog_hog_function",
+                    &format!("{key}_user_agent"),
+                    json!({
+                        "project_id": format!("${{posthog_project.{key}.id}}"),
+                        "type": "transformation",
+                        "template_id": "template-user-agent",
+                        "name": "User Agent Populator",
+                        // the provider stores null but reads back the template's description
+                        "description": "Reads the user agent from the event and sets $browser, $browser_version, $os, $device and $device_type from it.",
+                        "inputs_json": json!({ "overrideExisting": { "value": true } }).to_string(),
+                        // leave posthog-js (client) events alone, they set their own $browser and $os
+                        "filters_json": json!({
+                            "properties": [{ "key": "$is_server", "type": "event", "operator": "is_set" }],
+                        })
+                        .to_string(),
+                    }),
+                );
+
+                tf.add_resource(
+                    "posthog_project_settings",
+                    &key,
+                    json!({
+                        "project_id": format!("${{posthog_project.{key}.id}}"),
+                        "anonymize_ips": false,
+                    }),
+                );
+            }
         }
     }
 

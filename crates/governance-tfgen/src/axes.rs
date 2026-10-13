@@ -95,7 +95,7 @@ fn provider_config(name: &str) -> Option<Value> {
         }),
         "posthog" => json!({
             "api_key": "${var.posthog_token}",
-            "host": "${var.posthog_host}",
+            "host": "https://us.posthog.com",
             "organization_id": "${var.posthog_organization_id}",
         }),
         "synapse" => json!({
@@ -139,7 +139,7 @@ fn provider_vars(name: &str) -> &'static [&'static str] {
         "discord" => &["discord_token"],
         "google" => &["google_credentials_json", "google_project_id"],
         "sentry" => &["sentry_token", "sentry_base_url"],
-        "posthog" => &["posthog_token", "posthog_host", "posthog_organization_id"],
+        "posthog" => &["posthog_token", "posthog_organization_id"],
         "synapse" => &[
             "matrix_homeserver_url",
             "matrix_domain",
@@ -181,7 +181,7 @@ fn variable_decl(name: &str) -> Value {
         "sentry_token" => sensitive,
         "sentry_base_url" => string_default("https://sentry.io/api/"),
         "posthog_token" => sensitive,
-        "posthog_host" => string_default("https://us.posthog.com"),
+        "posthog_host" => string_default("https://v.scottylabs.org"),
         "posthog_organization_id" => json!({ "type": "string" }),
         "matrix_homeserver_url" => string_default("https://matrix.doggylabs.org"),
         "matrix_domain" => string_default("doggylabs.org"),
