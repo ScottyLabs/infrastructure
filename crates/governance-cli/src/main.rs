@@ -171,8 +171,12 @@ fn cmd_generate(data_dir: &Path, output_dir: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(&dir)?;
     axes::framework("openbao", &["vault"], &[], forgejo_url)
         .write_to(&dir.join("providers.tf.json"))?;
-    shared("vault_auth_backend_oidc").write_to(&dir.join("data.tf.json"))?;
+
+    let mut openbao_data = shared("vault_auth_backend_oidc");
+    axes::add_shared_data(&mut openbao_data, "vault_auth_backend_jwt");
+    openbao_data.write_to(&dir.join("data.tf.json"))?;
     openbao::generate_project_policies(&data).write_to(&dir.join("openbao.tf.json"))?;
+    openbao::generate_ci_identities(&data).write_to(&dir.join("openbao_ci.tf.json"))?;
 
     let dir = output_dir.join("google_groups");
     std::fs::create_dir_all(&dir)?;

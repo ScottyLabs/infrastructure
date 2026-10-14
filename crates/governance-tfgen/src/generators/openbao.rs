@@ -108,3 +108,51 @@ fn add_project_policies(tf: &mut TfJsonFile, slug: &str) {
         }),
     );
 }
+
+// Aliases match the `repository` claim the ci JWT role keys on
+pub fn generate_ci_identities(data: &GovernanceData) -> TfJsonFile {
+    let mut tf = TfJsonFile::default();
+    let org = &data
+        .org
+        .org
+        .forgejo
+        .as_ref()
+        .expect("[org.forgejo] must be set in org.toml")
+        .org;
+
+    for repo in data.teams.iter().flat_map(|t| t.team.repos()) {
+        let name = &repo.name;
+
+        tf.add_resource(
+            "vault_policy",
+            &format!("{name}_ci"),
+            json!({
+                "name": format!("ci-{name}"),
+                "policy": format!(
+                    "path \"secret/data/secretspec/{name}/ci/*\" {{\n  capabilities = [\"read\"]\n}}"
+                ),
+            }),
+        );
+
+        tf.add_resource(
+            "vault_identity_entity",
+            &format!("{name}_ci"),
+            json!({
+                "name": format!("ci-{name}"),
+                "policies": [format!("${{vault_policy.{name}_ci.name}}")],
+            }),
+        );
+
+        tf.add_resource(
+            "vault_identity_entity_alias",
+            &format!("{name}_ci"),
+            json!({
+                "name": format!("{org}/{name}"),
+                "mount_accessor": "${data.vault_auth_backend.jwt.accessor}",
+                "canonical_id": format!("${{vault_identity_entity.{name}_ci.id}}"),
+            }),
+        );
+    }
+
+    tf
+}

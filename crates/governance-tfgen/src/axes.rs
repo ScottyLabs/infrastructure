@@ -274,6 +274,9 @@ pub fn add_shared_data(tf: &mut TfJsonFile, name: &str) {
         "vault_auth_backend_oidc" => {
             tf.add_data("vault_auth_backend", "oidc", json!({ "path": "oidc" }))
         }
+        "vault_auth_backend_jwt" => {
+            tf.add_data("vault_auth_backend", "jwt", json!({ "path": "jwt" }))
+        }
         "litellm_master_key" => tf.add_data(
             "vault_kv_secret_v2",
             "litellm_master_key",

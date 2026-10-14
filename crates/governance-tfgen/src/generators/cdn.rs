@@ -52,7 +52,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
                     format!("\"${{var.cdn_base_url}}/{}/\"", repo.name),
                 ),
             ] {
-                for profile in ["prod", "staging", "preview", "dev"] {
+                for profile in ["prod", "staging", "preview", "dev", "ci"] {
                     tf.add_resource(
                         "vault_kv_secret_v2",
                         &format!("{key}_{profile}_{}", name.to_lowercase()),
