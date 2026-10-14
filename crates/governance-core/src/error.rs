@@ -83,6 +83,9 @@ pub enum ValidationError {
     #[error("user {user} has not linked their {provider} account in keycloak")]
     MissingIdentityLink { user: String, provider: String },
 
+    #[error("user {user}'s keycloak account is not backed by CMU LDAP")]
+    NotInCmuLdap { user: String },
+
     #[error("keycloak API error: {0}")]
     KeycloakApiError(String),
 }

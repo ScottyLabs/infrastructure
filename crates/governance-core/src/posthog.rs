@@ -88,10 +88,10 @@ pub fn reconcile_invites(data: &GovernanceData, dry_run: bool) -> Result<(), Str
         let level = if *is_owner { LEVEL_OWNER } else { LEVEL_MEMBER };
         let links = kc.lookup_identity_links(username, &forgejo_url, None)?;
         let Some(andrew_id) = links
-            .get(crate::keycloak::CMU_PROVIDER)
+            .get(crate::keycloak::ANDREW_ID)
             .filter(|s| !s.is_empty())
         else {
-            eprintln!("warning: {username} has no cmu link, skipping");
+            eprintln!("warning: {username} is not backed by CMU LDAP, skipping");
             continue;
         };
         let email = format!("{andrew_id}@andrew.cmu.edu");

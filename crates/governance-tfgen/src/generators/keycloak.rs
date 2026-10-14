@@ -108,7 +108,7 @@ pub fn generate_group_memberships(data: &GovernanceData) -> TfJsonFile {
 
     let user_id = |username: &str| {
         let user_key = username.replace('-', "_");
-        identities::identity_link(&user_key, governance_core::keycloak::CMU_PROVIDER)
+        identities::identity_link(&user_key, governance_core::keycloak::ANDREW_ID)
     };
 
     let mut emit = |group_key: &str, members: Vec<String>, leads: Vec<String>| {

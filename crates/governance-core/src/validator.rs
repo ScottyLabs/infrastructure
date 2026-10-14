@@ -270,7 +270,7 @@ fn validate_identities(data: &GovernanceData, errors: &mut Vec<ValidationError>)
     };
 
     let org = &data.org.org;
-    let mut required_providers: Vec<&str> = vec![crate::keycloak::CMU_PROVIDER];
+    let mut required_providers: Vec<&str> = Vec::new();
     if org.forgejo.is_some() {
         required_providers.push("cmu-dev");
     }
@@ -287,10 +287,6 @@ fn validate_identities(data: &GovernanceData, errors: &mut Vec<ValidationError>)
         .is_some_and(|c| !c.slack_workspace.is_empty())
     {
         required_providers.push("slack");
-    }
-
-    if required_providers.is_empty() {
-        return;
     }
 
     let forgejo_token = std::env::var("BOT_TOKEN").ok();
@@ -321,6 +317,11 @@ fn validate_identities(data: &GovernanceData, errors: &mut Vec<ValidationError>)
                                         provider: provider.to_string(),
                                     });
                             }
+                        }
+                        if !links.contains_key(crate::keycloak::ANDREW_ID) {
+                            errs.lock().unwrap().push(ValidationError::NotInCmuLdap {
+                                user: username.to_string(),
+                            });
                         }
                     }
                     Err(e) => {

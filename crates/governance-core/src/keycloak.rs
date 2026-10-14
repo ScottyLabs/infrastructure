@@ -1,9 +1,7 @@
 use std::collections::HashMap;
 
-pub const CMU_PROVIDER: &str = "cmu";
-
-/// Former SAML provider
-const CMU_PROVIDER_LEGACY: &str = "cmu-saml";
+/// Identity key holding the Andrew ID, which is the username of the LDAP-backed Keycloak user
+pub const ANDREW_ID: &str = "andrew_id";
 
 pub struct KeycloakClient {
     url: String,
@@ -99,14 +97,10 @@ impl KeycloakClient {
             }
         }
 
-        // Some people are still on SAML, some are on entra
-        if !result.contains_key(CMU_PROVIDER) {
-            if let Some(andrew_id) = result.get(CMU_PROVIDER_LEGACY).cloned() {
-                result.insert(CMU_PROVIDER.to_string(), andrew_id);
-            }
-            if let Some(nameid) = result.get(&format!("{CMU_PROVIDER_LEGACY}_id")).cloned() {
-                result.insert(format!("{CMU_PROVIDER}_id"), nameid);
-            }
+        if user["federationLink"].is_string()
+            && let Some(andrew_id) = user["username"].as_str()
+        {
+            result.insert(ANDREW_ID.to_string(), andrew_id.to_string());
         }
 
         result.insert("keycloak_user_id".to_string(), user_id.to_string());
