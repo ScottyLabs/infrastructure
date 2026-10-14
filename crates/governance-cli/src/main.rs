@@ -8,8 +8,8 @@ use governance_core::validator;
 use governance_tfgen::axes;
 use governance_tfgen::codeowners;
 use governance_tfgen::generators::{
-    cdn, discord, forgejo, github, google_groups, google_play, identities, keycloak, litellm,
-    matrix_bridges, openbao, posthog, sentry, slack,
+    app_store, cdn, discord, forgejo, github, google_groups, google_play, identities, keycloak,
+    litellm, matrix_bridges, openbao, posthog, sentry, slack,
 };
 use governance_tfgen::projects;
 use governance_tfgen::tf_json::TfJsonFile;
@@ -199,6 +199,13 @@ fn cmd_generate(data_dir: &Path, output_dir: &Path) -> anyhow::Result<()> {
     identities::generate_identity_data_sources(&data).write_to(&dir.join("identities.tf.json"))?;
     google_play::generate(&data).write_to(&dir.join("google_play.tf.json"))?;
 
+    let dir = output_dir.join("app_store");
+    std::fs::create_dir_all(&dir)?;
+    axes::framework("app_store", &["apple", "external"], &[], forgejo_url)
+        .write_to(&dir.join("providers.tf.json"))?;
+    identities::generate_identity_data_sources(&data).write_to(&dir.join("identities.tf.json"))?;
+    app_store::generate(&data).write_to(&dir.join("app_store.tf.json"))?;
+
     let dir = output_dir.join("discord");
     std::fs::create_dir_all(&dir)?;
     axes::framework("discord", &["discord", "external"], &[], forgejo_url)
@@ -265,6 +272,7 @@ fn cmd_generate(data_dir: &Path, output_dir: &Path) -> anyhow::Result<()> {
         "openbao",
         "google_groups",
         "google_play",
+        "app_store",
         "discord",
         "slack",
         "posthog",

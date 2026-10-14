@@ -103,6 +103,15 @@ impl KeycloakClient {
             result.insert(ANDREW_ID.to_string(), andrew_id.to_string());
         }
 
+        if let Some(apple_email) = user["attributes"]["apple_email"][0].as_str() {
+            result.insert("apple_email".to_string(), apple_email.to_string());
+        }
+        for (field, key) in [("firstName", "first_name"), ("lastName", "last_name")] {
+            if let Some(name) = user[field].as_str() {
+                result.insert(key.to_string(), name.to_string());
+            }
+        }
+
         result.insert("keycloak_user_id".to_string(), user_id.to_string());
 
         Ok(result)

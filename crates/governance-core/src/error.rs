@@ -86,6 +86,9 @@ pub enum ValidationError {
     #[error("user {user}'s keycloak account is not backed by CMU LDAP")]
     NotInCmuLdap { user: String },
 
+    #[error("user {user} linked Apple with Hide My Email")]
+    PrivateRelayAppleEmail { user: String },
+
     #[error("keycloak API error: {0}")]
     KeycloakApiError(String),
 }

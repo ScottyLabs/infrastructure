@@ -37,6 +37,9 @@ fn required_provider(name: &str) -> Value {
         "googleplay" => {
             json!({ "source": "registry.terraform.io/Oliver-Binns/googleplay", "version": "~> 0.6" })
         }
+        "apple" => {
+            json!({ "source": "registry.terraform.io/AhmedOsman00/apple", "version": "~> 0.4" })
+        }
         "garage" => {
             json!({ "source": "registry.terraform.io/jkossis/garage", "version": "~> 1.0" })
         }
@@ -110,6 +113,11 @@ fn provider_config(name: &str) -> Option<Value> {
             "developer_id": "${var.googleplay_developer_id}",
             "service_account_json_base64": "${var.googleplay_service_account_json_base64}",
         }),
+        "apple" => json!({
+            "issuer_id": "${var.appstore_issuer_id}",
+            "api_key": "${var.appstore_key_id}",
+            "private_key": "${base64decode(var.appstore_private_key_base64)}",
+        }),
         "garage" => json!({
             "endpoint": "${var.garage_admin_endpoint}",
             "token": "${var.garage_admin_token}",
@@ -150,6 +158,11 @@ fn provider_vars(name: &str) -> &'static [&'static str] {
         "googleplay" => &[
             "googleplay_developer_id",
             "googleplay_service_account_json_base64",
+        ],
+        "apple" => &[
+            "appstore_issuer_id",
+            "appstore_key_id",
+            "appstore_private_key_base64",
         ],
         "garage" => &["garage_admin_endpoint", "garage_admin_token"],
         "random" | "null" | "external" => &[],
@@ -198,6 +211,9 @@ fn variable_decl(name: &str) -> Value {
         }),
         "googleplay_developer_id" => json!({ "type": "string" }),
         "googleplay_service_account_json_base64" => sensitive,
+        "appstore_issuer_id" => sensitive,
+        "appstore_key_id" => sensitive,
+        "appstore_private_key_base64" => sensitive,
         "garage_admin_endpoint" => string_default("http://127.0.0.1:3903"),
         "garage_admin_token" => sensitive,
         "garage_s3_endpoint" => string_default("https://s3.scottylabs.org"),

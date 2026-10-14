@@ -58,40 +58,40 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
         let t = &team.team;
 
         for repo in &t.group.repos {
-            let Some(app) = &repo.features.google_play else {
+            let Some(app) = &repo.features.mobile_app else {
                 continue;
             };
 
             for lead in &t.group.leads {
                 if lead.as_str() != tech_director {
-                    grants.insert((lead, &repo.name), (&app.app_id, true));
+                    grants.insert((lead, &repo.name), (&app.google_play, true));
                 }
             }
             for member in &t.group.members {
                 if member.as_str() != tech_director {
                     grants
                         .entry((member, &repo.name))
-                        .or_insert((&app.app_id, false));
+                        .or_insert((&app.google_play, false));
                 }
             }
         }
 
         for project in &t.projects {
             for repo in &project.group.repos {
-                let Some(app) = &repo.features.google_play else {
+                let Some(app) = &repo.features.mobile_app else {
                     continue;
                 };
 
                 for lead in t.group.leads.iter().chain(project.group.leads.iter()) {
                     if lead.as_str() != tech_director {
-                        grants.insert((lead, &repo.name), (&app.app_id, true));
+                        grants.insert((lead, &repo.name), (&app.google_play, true));
                     }
                 }
                 for member in t.group.members.iter().chain(project.group.members.iter()) {
                     if member.as_str() != tech_director {
                         grants
                             .entry((member, &repo.name))
-                            .or_insert((&app.app_id, false));
+                            .or_insert((&app.google_play, false));
                     }
                 }
             }

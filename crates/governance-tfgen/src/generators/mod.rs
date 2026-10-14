@@ -1,3 +1,4 @@
+pub mod app_store;
 pub mod cdn;
 pub mod discord;
 pub mod forgejo;

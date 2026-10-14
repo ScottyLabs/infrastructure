@@ -1,6 +1,7 @@
 use std::collections::HashSet;
-use std::sync::Mutex;
 use std::thread;
+
+use parking_lot::Mutex;
 
 use governance_schema::team::{Channel, GroupFields};
 
@@ -186,7 +187,7 @@ fn validate_channels(data: &GovernanceData, errors: &mut Vec<ValidationError>) {
                 let errs = &collected_errors;
                 s.spawn(move || {
                     if let Err(e) = check_discord_channel(&id, &token) {
-                        errs.lock().unwrap().push(e);
+                        errs.lock().push(e);
                     }
                 });
             }
@@ -196,14 +197,14 @@ fn validate_channels(data: &GovernanceData, errors: &mut Vec<ValidationError>) {
                 let errs = &collected_errors;
                 s.spawn(move || {
                     if let Err(e) = check_slack_channel(&id, &token) {
-                        errs.lock().unwrap().push(e);
+                        errs.lock().push(e);
                     }
                 });
             }
         }
     });
 
-    errors.extend(collected_errors.into_inner().unwrap());
+    errors.extend(collected_errors.into_inner());
 }
 
 fn check_discord_channel(channel_id: &str, token: &str) -> Result<(), ValidationError> {
@@ -291,7 +292,13 @@ fn validate_identities(data: &GovernanceData, errors: &mut Vec<ValidationError>)
 
     let forgejo_token = std::env::var("BOT_TOKEN").ok();
     let forgejo_token = forgejo_token.as_deref();
-    let members = data.all_members();
+
+    let apple_users = crate::app_store::grants(data);
+    let mut members = data.all_members();
+    members.extend(apple_users.keys().copied());
+    members.sort_unstable();
+    members.dedup();
+
     let collected_errors: Mutex<Vec<ValidationError>> = Mutex::new(Vec::new());
 
     thread::scope(|s| {
@@ -299,42 +306,55 @@ fn validate_identities(data: &GovernanceData, errors: &mut Vec<ValidationError>)
             let kc = &kc;
             let required = &required_providers;
             let errs = &collected_errors;
+            let needs_apple = apple_users.contains_key(username);
 
             let forgejo_url = org
                 .forgejo
                 .as_ref()
                 .map(|f| f.url.to_string())
                 .unwrap_or_default();
+
             s.spawn(move || {
                 match kc.lookup_identity_links(username, &forgejo_url, forgejo_token) {
                     Ok(links) => {
                         for provider in required {
                             if !links.contains_key(*provider) {
-                                errs.lock()
-                                    .unwrap()
-                                    .push(ValidationError::MissingIdentityLink {
-                                        user: username.to_string(),
-                                        provider: provider.to_string(),
-                                    });
+                                errs.lock().push(ValidationError::MissingIdentityLink {
+                                    user: username.to_string(),
+                                    provider: provider.to_string(),
+                                });
                             }
                         }
+
                         if !links.contains_key(crate::keycloak::ANDREW_ID) {
-                            errs.lock().unwrap().push(ValidationError::NotInCmuLdap {
+                            errs.lock().push(ValidationError::NotInCmuLdap {
                                 user: username.to_string(),
                             });
+                        }
+
+                        if needs_apple {
+                            let error = match links.get("apple_email") {
+                                None => Some(ValidationError::MissingIdentityLink {
+                                    user: username.to_string(),
+                                    provider: "apple".to_string(),
+                                }),
+                                Some(email) if email.ends_with("@privaterelay.appleid.com") => {
+                                    Some(ValidationError::PrivateRelayAppleEmail {
+                                        user: username.to_string(),
+                                    })
+                                }
+                                Some(_) => None,
+                            };
+                            errs.lock().extend(error);
                         }
                     }
                     Err(e) => {
                         if e.contains("no keycloak user found") {
-                            errs.lock()
-                                .unwrap()
-                                .push(ValidationError::KeycloakUserNotFound {
-                                    user: username.to_string(),
-                                });
+                            errs.lock().push(ValidationError::KeycloakUserNotFound {
+                                user: username.to_string(),
+                            });
                         } else {
-                            errs.lock()
-                                .unwrap()
-                                .push(ValidationError::KeycloakApiError(e));
+                            errs.lock().push(ValidationError::KeycloakApiError(e));
                         }
                     }
                 }
@@ -342,5 +362,5 @@ fn validate_identities(data: &GovernanceData, errors: &mut Vec<ValidationError>)
         }
     });
 
-    errors.extend(collected_errors.into_inner().unwrap());
+    errors.extend(collected_errors.into_inner());
 }

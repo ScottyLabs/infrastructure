@@ -1,3 +1,4 @@
+pub mod app_store;
 pub mod bridge_identity;
 pub mod error;
 pub mod keycloak;
