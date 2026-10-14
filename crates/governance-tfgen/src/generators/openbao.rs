@@ -124,23 +124,25 @@ pub fn generate_ci_identities(data: &GovernanceData) -> TfJsonFile {
             }),
         );
 
-        tf.add_resource(
-            "vault_identity_entity",
-            &format!("{slug}_ci"),
-            json!({
-                "name": format!("ci-{slug}"),
-                "policies": [format!("${{vault_policy.{slug}_ci.name}}")],
-            }),
-        );
-
         for repo in repos {
+            let name = &repo.name;
+
+            tf.add_resource(
+                "vault_identity_entity",
+                &format!("{name}_ci"),
+                json!({
+                    "name": format!("ci-{name}"),
+                    "policies": [format!("${{vault_policy.{slug}_ci.name}}")],
+                }),
+            );
+
             tf.add_resource(
                 "vault_identity_entity_alias",
-                &format!("{}_ci", repo.name),
+                &format!("{name}_ci"),
                 json!({
-                    "name": format!("{org}/{}", repo.name),
+                    "name": format!("{org}/{name}"),
                     "mount_accessor": "${data.vault_auth_backend.jwt.accessor}",
-                    "canonical_id": format!("${{vault_identity_entity.{slug}_ci.id}}"),
+                    "canonical_id": format!("${{vault_identity_entity.{name}_ci.id}}"),
                 }),
             );
         }
