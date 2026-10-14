@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use governance_schema::org::OrgFile;
-use governance_schema::team::{GroupFields, TeamFile};
+use governance_schema::team::{GroupFields, Repo, TeamFile};
 
 use crate::error::GovernanceError;
 
@@ -40,6 +40,27 @@ impl GovernanceData {
         leads.sort_unstable();
         leads.dedup();
         leads
+    }
+
+    /// Project slugs, or the team slug for a team without projects
+    pub fn secret_namespaces(&self) -> impl Iterator<Item = (&str, &[Repo])> {
+        self.teams.iter().flat_map(|team| {
+            let groups: Vec<&GroupFields> = if team.team.projects.is_empty() {
+                vec![&team.team.group]
+            } else {
+                team.team.projects.iter().map(|p| &p.group).collect()
+            };
+
+            groups
+                .into_iter()
+                .map(|g| (g.slug.as_str(), g.repos.as_slice()))
+        })
+    }
+
+    pub fn secret_namespace_of(&self, repo: &str) -> Option<&str> {
+        self.secret_namespaces()
+            .find(|(_, repos)| repos.iter().any(|r| r.name == repo))
+            .map(|(slug, _)| slug)
     }
 }
 

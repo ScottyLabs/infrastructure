@@ -266,6 +266,10 @@ pub fn generate_kennel_webhooks(data: &GovernanceData) -> TfJsonFile {
 
             let key = format!("{}_{}", team.team.group.slug, repo.name.replace('-', "_"));
             let local_name = format!("{key}_kennel_webhook_data");
+            let url = match data.secret_namespace_of(&repo.name) {
+                Some(ns) => format!("${{var.kennel_webhook_url}}?namespace={ns}"),
+                None => "${var.kennel_webhook_url}".to_string(),
+            };
 
             tf.add_local(
                 &local_name,
@@ -273,7 +277,7 @@ pub fn generate_kennel_webhooks(data: &GovernanceData) -> TfJsonFile {
                     "type": "forgejo",
                     "active": true,
                     "config": {
-                        "url": "${var.kennel_webhook_url}",
+                        "url": url,
                         "content_type": "json",
                         "secret": "${random_password.kennel_webhook_secret.result}",
                     },

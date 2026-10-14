@@ -22,39 +22,24 @@ pub fn validate(data: &GovernanceData) -> Vec<ValidationError> {
 }
 
 fn validate_secret_namespaces(data: &GovernanceData, errors: &mut Vec<ValidationError>) {
-    for team in &data.teams {
-        if team.team.group.slug == "devops" {
-            continue;
+    for (ns, repos) in data.secret_namespaces() {
+        for repo in repos {
+            if repo.features.writes_secrets() && repo.name != ns {
+                errors.push(ValidationError::SecretNamespaceMismatch {
+                    repo: repo.name.clone(),
+                    policy: ns.to_string(),
+                });
+            }
         }
-        if team.team.projects.is_empty() {
-            let ns = team.team.group.slug.as_str();
-            for repo in &team.team.group.repos {
-                if repo.features.writes_secrets() && repo.name != ns {
-                    errors.push(ValidationError::SecretNamespaceMismatch {
-                        repo: repo.name.clone(),
-                        policy: ns.to_string(),
-                    });
-                }
-            }
-        } else {
-            for repo in &team.team.group.repos {
-                if repo.features.writes_secrets() {
-                    errors.push(ValidationError::SecretHasNoPolicy {
-                        repo: repo.name.clone(),
-                        team: team.team.group.slug.clone(),
-                    });
-                }
-            }
-            for project in &team.team.projects {
-                let ns = project.group.slug.as_str();
-                for repo in &project.group.repos {
-                    if repo.features.writes_secrets() && repo.name != ns {
-                        errors.push(ValidationError::SecretNamespaceMismatch {
-                            repo: repo.name.clone(),
-                            policy: ns.to_string(),
-                        });
-                    }
-                }
+    }
+
+    for team in data.teams.iter().filter(|t| !t.team.projects.is_empty()) {
+        for repo in &team.team.group.repos {
+            if repo.features.writes_secrets() || repo.features.kennel.is_some() {
+                errors.push(ValidationError::SecretHasNoPolicy {
+                    repo: repo.name.clone(),
+                    team: team.team.group.slug.clone(),
+                });
             }
         }
     }

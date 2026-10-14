@@ -27,19 +27,8 @@ fn secretspec_policy(project: &str, profiles: &[&str]) -> String {
 
 pub fn generate_project_policies(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-
-    for team in &data.teams {
-        if team.team.projects.is_empty() {
-            // devops manages its own vault access by hand in openbao.tf
-            if team.team.group.slug == "devops" {
-                continue;
-            }
-            add_project_policies(&mut tf, &team.team.group.slug);
-        } else {
-            for project in &team.team.projects {
-                add_project_policies(&mut tf, &project.group.slug);
-            }
-        }
+    for (slug, _) in data.secret_namespaces() {
+        add_project_policies(&mut tf, slug);
     }
 
     tf
@@ -120,38 +109,41 @@ pub fn generate_ci_identities(data: &GovernanceData) -> TfJsonFile {
         .expect("[org.forgejo] must be set in org.toml")
         .org;
 
-    for repo in data.teams.iter().flat_map(|t| t.team.repos()) {
-        let name = &repo.name;
-
+    for (slug, repos) in data
+        .secret_namespaces()
+        .filter(|(_, repos)| !repos.is_empty())
+    {
         tf.add_resource(
             "vault_policy",
-            &format!("{name}_ci"),
+            &format!("{slug}_ci"),
             json!({
-                "name": format!("ci-{name}"),
+                "name": format!("ci-{slug}"),
                 "policy": format!(
-                    "path \"secret/data/secretspec/{name}/ci/*\" {{\n  capabilities = [\"read\"]\n}}"
+                    "path \"secret/data/secretspec/{slug}/ci/*\" {{\n  capabilities = [\"read\"]\n}}"
                 ),
             }),
         );
 
         tf.add_resource(
             "vault_identity_entity",
-            &format!("{name}_ci"),
+            &format!("{slug}_ci"),
             json!({
-                "name": format!("ci-{name}"),
-                "policies": [format!("${{vault_policy.{name}_ci.name}}")],
+                "name": format!("ci-{slug}"),
+                "policies": [format!("${{vault_policy.{slug}_ci.name}}")],
             }),
         );
 
-        tf.add_resource(
-            "vault_identity_entity_alias",
-            &format!("{name}_ci"),
-            json!({
-                "name": format!("{org}/{name}"),
-                "mount_accessor": "${data.vault_auth_backend.jwt.accessor}",
-                "canonical_id": format!("${{vault_identity_entity.{name}_ci.id}}"),
-            }),
-        );
+        for repo in repos {
+            tf.add_resource(
+                "vault_identity_entity_alias",
+                &format!("{}_ci", repo.name),
+                json!({
+                    "name": format!("{org}/{}", repo.name),
+                    "mount_accessor": "${data.vault_auth_backend.jwt.accessor}",
+                    "canonical_id": format!("${{vault_identity_entity.{slug}_ci.id}}"),
+                }),
+            );
+        }
     }
 
     tf

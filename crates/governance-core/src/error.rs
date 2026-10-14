@@ -50,7 +50,7 @@ pub enum ValidationError {
     #[error("repo {repo}: secrets at secretspec/{repo} but policy grants secretspec/{policy}")]
     SecretNamespaceMismatch { repo: String, policy: String },
 
-    #[error("repo {repo} in team {team} writes secrets but has no policy")]
+    #[error("repo {repo} in team {team} uses secrets but is not in a project")]
     SecretHasNoPolicy { repo: String, team: String },
 
     #[error("forge not configured: {0}")]
