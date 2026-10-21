@@ -1,8 +1,6 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::org::RepoVisibility;
-
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 pub struct TeamFile {
     pub team: Team,
@@ -22,8 +20,6 @@ pub struct GroupFields {
     pub repos: Vec<Repo>,
     #[serde(default)]
     pub channels: Vec<Channel>,
-    #[serde(default)]
-    pub figma_projects: Vec<String>,
 }
 
 impl GroupFields {
@@ -187,7 +183,6 @@ pub struct Repo {
     pub name: String,
     pub description: Option<String>,
     pub url: Option<String>,
-    pub visibility: Option<RepoVisibility>,
     #[serde(default)]
     pub topics: Vec<String>,
     #[serde(default)]

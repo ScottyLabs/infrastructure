@@ -1,9 +1,13 @@
+use std::collections::BTreeSet;
+
 use governance_core::loader::GovernanceData;
 use governance_schema::team::{GroupFields, TeamFile};
 use serde_json::json;
 
 use super::identities;
 use crate::tf_json::TfJsonFile;
+
+const NIXBOT_TOPIC: &str = "nixbot";
 
 pub fn generate_repos(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
@@ -17,11 +21,6 @@ pub fn generate_repos(data: &GovernanceData) -> TfJsonFile {
             for repo in &group.repos {
                 let resource_name =
                     format!("{}_{}", team.team.group.slug, repo.name.replace('-', "_"));
-                let is_private = repo
-                    .visibility
-                    .as_ref()
-                    .unwrap_or(&org.defaults.repo_visibility)
-                    == &governance_schema::org::RepoVisibility::Private;
                 let description = repo
                     .description
                     .as_deref()
@@ -32,6 +31,12 @@ pub fn generate_repos(data: &GovernanceData) -> TfJsonFile {
                     .as_deref()
                     .or(group.public_url.as_deref())
                     .unwrap_or("");
+                let topics: BTreeSet<&str> = repo
+                    .topics
+                    .iter()
+                    .map(String::as_str)
+                    .chain([NIXBOT_TOPIC])
+                    .collect();
 
                 tf.add_resource(
                     "forgejo_repository",
@@ -42,8 +47,19 @@ pub fn generate_repos(data: &GovernanceData) -> TfJsonFile {
                         "website": website,
                         "owner": forgejo.org,
                         "auto_init": true,
-                        "default_branch": org.defaults.default_branch,
-                        "private": is_private,
+                        "default_branch": "main",
+                        "private": false,
+                        "topics": topics,
+                        "allow_merge_commits": false,
+                        "allow_rebase_explicit": false,
+                        "allow_rebase": true,
+                        "allow_squash_merge": true,
+                        "allow_fast_forward_only_merge": true,
+                        "default_merge_style": "fast-forward-only",
+                        "allow_rebase_update": true,
+                        "default_update_style": "rebase",
+                        "default_allow_maintainer_edit": true,
+                        "default_delete_branch_after_merge": true,
                         "lifecycle": {
                             "ignore_changes": ["clone_addr"],
                         },
@@ -354,10 +370,9 @@ pub fn generate_docs_webhooks(data: &GovernanceData) -> TfJsonFile {
 
 pub fn generate_team_repos(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    let org = &data.org.org;
-    let Some(forgejo) = &org.forgejo else {
+    if data.org.org.forgejo.is_none() {
         return tf;
-    };
+    }
 
     for team in &data.teams {
         let slug = &team.team.group.slug;
@@ -371,8 +386,7 @@ pub fn generate_team_repos(data: &GovernanceData) -> TfJsonFile {
                 &key,
                 json!({
                     "team_id": team_ref,
-                    "owner": forgejo.org,
-                    "repository": repo.name,
+                    "repository_id": format!("${{forgejo_repository.{key}.id}}"),
                     "depends_on": [
                         format!("forgejo_repository.{key}"),
                         format!("forgejo_team.{slug}"),
@@ -391,8 +405,7 @@ pub fn generate_team_repos(data: &GovernanceData) -> TfJsonFile {
                 &format!("{}_{}", scope.key, repo.name.replace('-', "_")),
                 json!({
                     "team_id": leads_ref,
-                    "owner": forgejo.org,
-                    "repository": repo.name,
+                    "repository_id": format!("${{forgejo_repository.{repo_key}.id}}"),
                     "depends_on": [
                         format!("forgejo_team_repository.{repo_key}"),
                         format!("forgejo_team.{}", scope.key),
@@ -407,8 +420,7 @@ pub fn generate_team_repos(data: &GovernanceData) -> TfJsonFile {
         "tech_leads_governance",
         json!({
             "team_id": "${forgejo_team.tech_leads.id}",
-            "owner": forgejo.org,
-            "repository": "governance",
+            "repository_id": "${forgejo_repository.devops_governance.id}",
             "depends_on": [
                 "forgejo_repository.devops_governance",
                 "forgejo_team.tech_leads",
