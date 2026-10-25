@@ -42,28 +42,20 @@ fn team_owners(data: &GovernanceData, slug: &str, td_handle: &str) -> Vec<String
         .find(|t| t.team.group.slug == slug)
         .map_or_else(
             || vec![td_handle.to_string()],
-            |t| team_lead_handles(&t.team.group, td_handle),
+            |t| lead_handles(&t.team.group),
         )
 }
 
 fn team_lead_handles_with_global(group: &GroupFields, global: &[String]) -> Vec<String> {
-    let mut seen = std::collections::HashSet::new();
-    let mut owners: Vec<String> = group.leads.iter().map(|l| format!("@{l}")).collect();
-    for o in &owners {
-        seen.insert(o.clone());
-    }
+    let mut owners = lead_handles(group);
     for g in global {
-        if seen.insert(g.clone()) {
+        if !owners.contains(g) {
             owners.push(g.clone());
         }
     }
     owners
 }
 
-fn team_lead_handles(group: &GroupFields, td_handle: &str) -> Vec<String> {
-    let mut owners: Vec<String> = group.leads.iter().map(|l| format!("@{l}")).collect();
-    if !owners.iter().any(|o| o == td_handle) {
-        owners.push(td_handle.to_string());
-    }
-    owners
+fn lead_handles(group: &GroupFields) -> Vec<String> {
+    group.leads.iter().map(|l| format!("@{l}")).collect()
 }

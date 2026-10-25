@@ -31,14 +31,8 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
     }
     emit_group(&mut tf, "admin", &gg.admin, &admin_members, td);
 
-    // sl-ops (tech director + all leads)
-    let mut ops_members: Vec<&str> = vec![td.as_str()];
-    for lead in &all_leads {
-        if *lead != td.as_str() {
-            ops_members.push(lead);
-        }
-    }
-    emit_group(&mut tf, "ops", &gg.ops, &ops_members, td);
+    // sl-ops (tech director + leads)
+    emit_group(&mut tf, "ops", &gg.ops, &all_leads, td);
 
     // sl-tech (everyone)
     emit_group(&mut tf, "tech", &gg.tech, &all_members, td);

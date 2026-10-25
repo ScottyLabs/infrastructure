@@ -8,6 +8,18 @@ use super::identities;
 use crate::tf_json::TfJsonFile;
 
 const NIXBOT_TOPIC: &str = "nixbot";
+const DEFAULT_BRANCH: &str = "main";
+const TUNABLE_PROTECTION_FIELDS: [&str; 9] = [
+    "block_on_official_review_requests",
+    "dismiss_stale_approvals",
+    "enable_push_whitelist",
+    "enable_status_check",
+    "push_whitelist_deploy_keys",
+    "push_whitelist_teams",
+    "push_whitelist_usernames",
+    "require_signed_commits",
+    "status_check_contexts",
+];
 
 pub fn generate_repos(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
@@ -47,7 +59,7 @@ pub fn generate_repos(data: &GovernanceData) -> TfJsonFile {
                         "website": website,
                         "owner": forgejo.org,
                         "auto_init": true,
-                        "default_branch": "main",
+                        "default_branch": DEFAULT_BRANCH,
                         "private": false,
                         "topics": topics,
                         "allow_merge_commits": false,
@@ -193,24 +205,21 @@ pub fn generate_team_memberships(data: &GovernanceData) -> TfJsonFile {
         }
     }
 
-    {
-        use std::collections::BTreeSet;
-        let all_leads: BTreeSet<&str> = data
-            .teams
-            .iter()
-            .flat_map(|t| t.team.group.leads.iter().map(String::as_str))
-            .collect();
-        for username in all_leads {
-            let key = username.replace('-', "_");
-            tf.add_resource(
-                "forgejo_team_member",
-                &format!("tech_leads_{key}"),
-                json!({
-                    "team_id": "${forgejo_team.tech_leads.id}",
-                    "user": identities::identity_link(&key, "cmu-dev"),
-                }),
-            );
-        }
+    let all_leads: BTreeSet<&str> = data
+        .teams
+        .iter()
+        .flat_map(|t| t.team.group.leads.iter().map(String::as_str))
+        .collect();
+    for username in all_leads {
+        let key = username.replace('-', "_");
+        tf.add_resource(
+            "forgejo_team_member",
+            &format!("tech_leads_{key}"),
+            json!({
+                "team_id": "${forgejo_team.tech_leads.id}",
+                "user": identities::identity_link(&key, "cmu-dev"),
+            }),
+        );
     }
 
     tf
@@ -431,30 +440,64 @@ pub fn generate_team_repos(data: &GovernanceData) -> TfJsonFile {
     tf
 }
 
+pub fn generate_branch_protections(data: &GovernanceData) -> TfJsonFile {
+    let mut tf = TfJsonFile::default();
+    if data.org.org.forgejo.is_none() {
+        return tf;
+    }
+
+    for team in &data.teams {
+        for group in team.team.groups() {
+            // every group with repos has a leads team, the tech director at minimum
+            let leads = format!("${{forgejo_team.{}_leads.name}}", group.slug);
+
+            for repo in &group.repos {
+                let key = format!("{}_{}", team.team.group.slug, repo.name.replace('-', "_"));
+
+                tf.add_resource(
+                    "forgejo_branch_protection",
+                    &format!("{key}_default_branch"),
+                    json!({
+                        "repository_id": format!("${{forgejo_repository.{key}.id}}"),
+                        "branch_name": DEFAULT_BRANCH,
+                        "enable_push": false,
+                        "required_approvals": 1,
+                        "block_on_rejected_reviews": true,
+                        "enable_merge_whitelist": true,
+                        "merge_whitelist_teams": [leads],
+                        "merge_whitelist_usernames": [],
+                        "enable_approvals_whitelist": true,
+                        "approvals_whitelist_teams": [leads],
+                        "approvals_whitelist_usernames": [],
+                        "enable_status_check": false,
+                        "dismiss_stale_approvals": false,
+                        "block_on_official_review_requests": false,
+                        "block_on_outdated_branch": true,
+                        "require_signed_commits": false,
+                        "lifecycle": {
+                            "ignore_changes": TUNABLE_PROTECTION_FIELDS,
+                        },
+                    }),
+                );
+            }
+        }
+    }
+
+    tf
+}
+
 struct LeadScope<'a> {
     key: String,
     name: String,
     description: String,
     team_slug: &'a str,
     group: &'a GroupFields,
-    extra_leads: &'a [String],
+    team_leads: &'a BTreeSet<String>,
 }
 
-impl<'a> LeadScope<'a> {
-    // team leads (extra_leads) plus this group's leads, deduped case-insensitively
+impl LeadScope<'_> {
     fn leads(&self) -> impl Iterator<Item = &str> {
-        self.extra_leads.iter().map(String::as_str).chain(
-            self.group
-                .leads
-                .iter()
-                .map(String::as_str)
-                .filter(move |pl| {
-                    !self
-                        .extra_leads
-                        .iter()
-                        .any(|tl| tl.eq_ignore_ascii_case(pl))
-                }),
-        )
+        self.team_leads.union(&self.group.leads).map(String::as_str)
     }
 }
 
@@ -467,7 +510,7 @@ fn lead_scopes(team: &TeamFile) -> impl Iterator<Item = LeadScope<'_>> {
         description: format!("{} leads", t.group.name),
         team_slug: slug,
         group: &t.group,
-        extra_leads: &[],
+        team_leads: &t.group.leads,
     })
     .chain(t.projects.iter().map(move |p| LeadScope {
         key: format!("{}_leads", p.group.slug),
@@ -475,7 +518,7 @@ fn lead_scopes(team: &TeamFile) -> impl Iterator<Item = LeadScope<'_>> {
         description: format!("{} leads", p.group.name),
         team_slug: slug,
         group: &p.group,
-        extra_leads: &t.group.leads,
+        team_leads: &t.group.leads,
     }))
-    .filter(|s| s.leads().next().is_some() && !s.group.repos.is_empty())
+    .filter(|s| !s.group.repos.is_empty())
 }

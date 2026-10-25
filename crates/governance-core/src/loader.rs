@@ -15,6 +15,11 @@ impl GovernanceData {
         let mut org = load_org(data_dir)?;
         let mut teams = load_teams(data_dir)?;
         normalize_usernames(&mut org, &mut teams);
+
+        for team in &mut teams {
+            team.team.group.leads.insert(org.org.tech_director.clone());
+        }
+
         Ok(Self { org, teams })
     }
 
@@ -126,7 +131,10 @@ fn normalize_usernames(org: &mut OrgFile, teams: &mut [TeamFile]) {
 }
 
 fn normalize_group(group: &mut GroupFields) {
-    for user in group.leads.iter_mut().chain(group.members.iter_mut()) {
-        *user = user.to_lowercase();
+    for users in [&mut group.leads, &mut group.members] {
+        *users = std::mem::take(users)
+            .into_iter()
+            .map(|u| u.to_lowercase())
+            .collect();
     }
 }

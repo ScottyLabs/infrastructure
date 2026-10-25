@@ -165,6 +165,8 @@ fn cmd_generate(data_dir: &Path, output_dir: &Path) -> anyhow::Result<()> {
         .write_to(&dir.join("forgejo_kennel_webhooks.tf.json"))?;
     forgejo::generate_docs_webhooks(&data).write_to(&dir.join("forgejo_docs_webhooks.tf.json"))?;
     forgejo::generate_team_repos(&data).write_to(&dir.join("forgejo_team_repos.tf.json"))?;
+    forgejo::generate_branch_protections(&data)
+        .write_to(&dir.join("forgejo_branch_protections.tf.json"))?;
     github::generate_repos(&data).write_to(&dir.join("github_repos.tf.json"))?;
 
     let dir = output_dir.join("openbao");

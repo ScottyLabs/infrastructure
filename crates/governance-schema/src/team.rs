@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -13,9 +15,9 @@ pub struct GroupFields {
     pub description: Option<String>,
     pub public_url: Option<String>,
     #[serde(default)]
-    pub leads: Vec<String>,
+    pub leads: BTreeSet<String>,
     #[serde(default)]
-    pub members: Vec<String>,
+    pub members: BTreeSet<String>,
     #[serde(default)]
     pub repos: Vec<Repo>,
     #[serde(default)]
