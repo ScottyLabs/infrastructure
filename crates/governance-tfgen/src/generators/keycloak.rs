@@ -26,7 +26,7 @@ pub fn generate_groups(data: &GovernanceData) -> TfJsonFile {
     for team in &data.teams {
         let slug = &team.team.group.slug;
 
-        if team.team.has_own_group() {
+        if team.team.has_team_group() {
             add_group(
                 &mut tf,
                 realm_id,
@@ -139,7 +139,7 @@ pub fn generate_group_memberships(data: &GovernanceData) -> TfJsonFile {
     for team in &data.teams {
         let slug = &team.team.group.slug;
 
-        if team.team.has_own_group() {
+        if team.team.has_team_group() {
             let members = team.team.group.all_members().map(user_id).collect();
             let leads = team.team.group.leads.iter().map(|s| user_id(s)).collect();
             emit(&format!("project_{slug}"), members, leads);

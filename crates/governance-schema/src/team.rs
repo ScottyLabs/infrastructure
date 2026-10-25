@@ -57,6 +57,15 @@ impl Team {
         self.projects.is_empty() || !self.group.repos.is_empty()
     }
 
+    // A project sharing the team's slug already provides the team's Keycloak group
+    pub fn has_team_group(&self) -> bool {
+        self.has_own_group()
+            || !self
+                .projects
+                .iter()
+                .any(|p| p.group.slug == self.group.slug)
+    }
+
     pub fn repos(&self) -> impl Iterator<Item = &Repo> {
         self.groups().flat_map(|g| g.repos.iter())
     }
