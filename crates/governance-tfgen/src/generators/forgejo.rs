@@ -9,14 +9,10 @@ use crate::tf_json::TfJsonFile;
 
 const NIXBOT_TOPIC: &str = "nixbot";
 const DEFAULT_BRANCH: &str = "main";
-const TUNABLE_PROTECTION_FIELDS: [&str; 9] = [
+const TUNABLE_PROTECTION_FIELDS: [&str; 5] = [
     "block_on_official_review_requests",
     "dismiss_stale_approvals",
-    "enable_push_whitelist",
     "enable_status_check",
-    "push_whitelist_deploy_keys",
-    "push_whitelist_teams",
-    "push_whitelist_usernames",
     "require_signed_commits",
     "status_check_contexts",
 ];
@@ -460,7 +456,11 @@ pub fn generate_branch_protections(data: &GovernanceData) -> TfJsonFile {
                     json!({
                         "repository_id": format!("${{forgejo_repository.{key}.id}}"),
                         "branch_name": DEFAULT_BRANCH,
-                        "enable_push": false,
+                        "enable_push": true,
+                        "enable_push_whitelist": true,
+                        "push_whitelist_teams": [leads],
+                        "push_whitelist_usernames": [],
+                        "push_whitelist_deploy_keys": false,
                         "required_approvals": 1,
                         "block_on_rejected_reviews": true,
                         "enable_merge_whitelist": true,
