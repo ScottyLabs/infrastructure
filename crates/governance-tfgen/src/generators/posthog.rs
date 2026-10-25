@@ -1,6 +1,7 @@
 use governance_core::loader::GovernanceData;
 use serde_json::json;
 
+use super::add_secret;
 use crate::tf_json::TfJsonFile;
 
 pub fn generate(data: &GovernanceData) -> TfJsonFile {
@@ -18,26 +19,21 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
                 }),
             );
 
-            tf.add_resource(
-                "vault_kv_secret_v2",
+            add_secret(
+                &mut tf,
                 &format!("{key}_posthog_key"),
-                json!({
-                    "mount": "secret",
-                    "name": format!("secretspec/{}/prod/POSTHOG_KEY", repo.name),
-                    "data_json": format!(
-                        "${{jsonencode({{ value = posthog_project.{key}.api_token }})}}"
-                    ),
-                }),
+                &repo.name,
+                "prod",
+                "POSTHOG_KEY",
+                &format!("posthog_project.{key}.api_token"),
             );
-
-            tf.add_resource(
-                "vault_kv_secret_v2",
+            add_secret(
+                &mut tf,
                 &format!("{key}_posthog_host"),
-                json!({
-                    "mount": "secret",
-                    "name": format!("secretspec/{}/prod/POSTHOG_HOST", repo.name),
-                    "data_json": "${jsonencode({ value = var.posthog_host })}",
-                }),
+                &repo.name,
+                "prod",
+                "POSTHOG_HOST",
+                "var.posthog_host",
             );
 
             if repo

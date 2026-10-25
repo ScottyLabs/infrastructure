@@ -1,9 +1,8 @@
-use governance_core::loader::GovernanceData;
 use serde_json::json;
 
 use crate::tf_json::TfJsonFile;
 
-pub fn generate_identity_data_sources(_data: &GovernanceData) -> TfJsonFile {
+pub fn generate_identity_data_sources() -> TfJsonFile {
     let mut tf = TfJsonFile::default();
 
     tf.add_data(

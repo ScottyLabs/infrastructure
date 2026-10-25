@@ -17,6 +17,8 @@ pub struct TfJsonFile {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub data: BTreeMap<String, BTreeMap<String, Value>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub ephemeral: BTreeMap<String, BTreeMap<String, Value>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub resource: BTreeMap<String, BTreeMap<String, Value>>,
 }
 
@@ -35,6 +37,13 @@ impl TfJsonFile {
     pub fn add_data(&mut self, data_type: &str, name: &str, body: Value) {
         self.data
             .entry(data_type.to_string())
+            .or_default()
+            .insert(name.to_string(), body);
+    }
+
+    pub fn add_ephemeral(&mut self, ephemeral_type: &str, name: &str, body: Value) {
+        self.ephemeral
+            .entry(ephemeral_type.to_string())
             .or_default()
             .insert(name.to_string(), body);
     }

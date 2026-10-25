@@ -1,9 +1,8 @@
 use governance_core::loader::GovernanceData;
-use governance_schema::org::KeycloakConnection;
 use governance_schema::team::GroupFields;
 use serde_json::json;
 
-use super::identities;
+use super::{add_secret, identities};
 use crate::tf_json::TfJsonFile;
 
 pub fn generate_groups(data: &GovernanceData) -> TfJsonFile {
@@ -201,55 +200,91 @@ pub fn generate_clients(data: &GovernanceData) -> TfJsonFile {
         );
 
         for (group, group_path) in groups {
-            for repo in group
+            for (repo, oidc) in group
                 .repos
                 .iter()
-                .filter(|r| r.features.oidc_client.is_some())
+                .filter_map(|r| Some((r, r.features.oidc_client.as_ref()?)))
             {
                 let name = repo.name.as_str();
                 let key = name.replace('-', "_");
+                let staging_key = format!("{key}_staging");
+                let dev_key = format!("{key}_dev");
+                let staging_id = format!("{name}-staging");
+                let dev_id = format!("{name}-dev");
+                let admin_key = format!("{key}_admin");
 
-                if repo.features.oidc_client.is_some() {
-                    let staging_key = format!("{key}_staging");
-                    let dev_key = format!("{key}_dev");
-                    let staging_id = format!("{name}-staging");
-                    let dev_id = format!("{name}-dev");
-
-                    let clients = [
-                        (&key, name, &keycloak.redirect_uri),
-                        (&staging_key, staging_id.as_str(), &keycloak.redirect_uri),
-                        (&dev_key, dev_id.as_str(), &keycloak.dev_redirect_uri),
-                    ];
-                    for (client_key, client_id, redirect) in clients {
-                        add_client(&mut tf, realm_id, client_key, client_id, redirect);
-                    }
-
-                    // Preview reuses the staging client
-                    let profiles = [
-                        ("prod", &key, &keycloak.redirect_uri),
-                        ("staging", &staging_key, &keycloak.redirect_uri),
-                        ("preview", &staging_key, &keycloak.redirect_uri),
-                        ("dev", &dev_key, &keycloak.dev_redirect_uri),
-                    ];
-                    for (profile, client_key, relay) in profiles {
-                        add_oidc_secrets(&mut tf, name, &key, profile, client_key, keycloak, relay);
-                    }
-
-                    // Hand the app its own group path to match against the OIDC groups claim
-                    if let Some(group_path) = group_path.as_deref() {
-                        for profile in ["prod", "staging", "preview", "dev"] {
-                            add_group_secrets(&mut tf, name, &key, profile, group_path);
-                        }
-                    }
+                let clients = [
+                    (&key, name, &keycloak.redirect_uri),
+                    (&staging_key, staging_id.as_str(), &keycloak.redirect_uri),
+                    (&dev_key, dev_id.as_str(), &keycloak.dev_redirect_uri),
+                ];
+                for (client_key, client_id, redirect) in clients {
+                    add_client(
+                        &mut tf,
+                        realm_id,
+                        client_key,
+                        client_id,
+                        redirect,
+                        oidc.public,
+                    );
                 }
 
-                if repo.features.oidc_client.as_ref().is_some_and(|o| o.admin) {
+                if oidc.admin {
                     needs_realm_management = true;
-                    let admin_key = format!("{key}_admin");
                     add_admin_client(&mut tf, realm_id, &admin_key, &format!("{name}-admin"));
+                }
 
-                    for profile in ["prod", "staging", "preview", "dev"] {
-                        add_admin_secrets(&mut tf, name, &key, profile, &admin_key);
+                // Preview reuses the staging client
+                let profiles = [
+                    ("prod", &key, &keycloak.redirect_uri),
+                    ("staging", &staging_key, &keycloak.redirect_uri),
+                    ("preview", &staging_key, &keycloak.redirect_uri),
+                    ("dev", &dev_key, &keycloak.dev_redirect_uri),
+                ];
+                for (profile, client_key, relay) in profiles {
+                    let client = format!("keycloak_openid_client.{client_key}");
+                    let secrets = [
+                        ("OIDC_CLIENT_ID", format!("{client}.client_id")),
+                        ("KEYCLOAK_URL", format!("{:?}", keycloak.url)),
+                        ("KEYCLOAK_REALM", format!("{:?}", keycloak.realm)),
+                        ("OAUTH_RELAY_URL", format!("{relay:?}")),
+                    ];
+                    let client_secret = (!oidc.public)
+                        .then(|| ("OIDC_CLIENT_SECRET", format!("{client}.client_secret")));
+                    // Group paths the app can check against the OIDC groups claim
+                    let group_secrets = group_path.as_deref().map(|path| {
+                        [
+                            ("PROJECT_GROUP", format!("{path:?}")),
+                            (
+                                "PROJECT_ADMIN_GROUP",
+                                format!("{:?}", format!("{path}/admins")),
+                            ),
+                        ]
+                    });
+
+                    let all = secrets
+                        .into_iter()
+                        .chain(client_secret)
+                        .chain(group_secrets.into_iter().flatten());
+                    for (var, value) in all {
+                        let secret_key = format!("{key}_{profile}_{}", var.to_lowercase());
+                        add_secret(&mut tf, &secret_key, name, profile, var, &value);
+                    }
+
+                    if oidc.admin {
+                        let admin = format!("keycloak_openid_client.{admin_key}");
+                        for (suffix, var, field) in [
+                            ("admin_client_id", "KEYCLOAK_ADMIN_CLIENT_ID", "client_id"),
+                            (
+                                "admin_client_secret",
+                                "KEYCLOAK_ADMIN_CLIENT_SECRET",
+                                "client_secret",
+                            ),
+                        ] {
+                            let secret_key = format!("{key}_{profile}_{suffix}");
+                            let value = format!("{admin}.{field}");
+                            add_secret(&mut tf, &secret_key, name, profile, var, &value);
+                        }
                     }
                 }
             }
@@ -270,7 +305,14 @@ pub fn generate_clients(data: &GovernanceData) -> TfJsonFile {
     tf
 }
 
-fn add_client(tf: &mut TfJsonFile, realm_id: &str, key: &str, client_id: &str, redirect_uri: &str) {
+fn add_client(
+    tf: &mut TfJsonFile,
+    realm_id: &str,
+    key: &str,
+    client_id: &str,
+    redirect_uri: &str,
+    public: bool,
+) {
     tf.add_resource(
         "keycloak_openid_client",
         key,
@@ -278,9 +320,10 @@ fn add_client(tf: &mut TfJsonFile, realm_id: &str, key: &str, client_id: &str, r
             "realm_id": realm_id,
             "client_id": client_id,
             "name": client_id,
-            "access_type": "CONFIDENTIAL",
+            "access_type": if public { "PUBLIC" } else { "CONFIDENTIAL" },
             "standard_flow_enabled": true,
             "direct_access_grants_enabled": false,
+            "pkce_code_challenge_method": "S256",
             "valid_redirect_uris": [redirect_uri],
             "web_origins": ["+"],
         }),
@@ -333,85 +376,4 @@ fn add_admin_client(tf: &mut TfJsonFile, realm_id: &str, key: &str, client_id: &
             }),
         );
     }
-}
-
-fn add_oidc_secrets(
-    tf: &mut TfJsonFile,
-    repo: &str,
-    key: &str,
-    profile: &str,
-    client_key: &str,
-    keycloak: &KeycloakConnection,
-    relay_url: &str,
-) {
-    let secrets = [
-        (
-            "OIDC_CLIENT_ID",
-            format!("keycloak_openid_client.{client_key}.client_id"),
-        ),
-        (
-            "OIDC_CLIENT_SECRET",
-            format!("keycloak_openid_client.{client_key}.client_secret"),
-        ),
-        ("KEYCLOAK_URL", format!("{:?}", keycloak.url)),
-        ("KEYCLOAK_REALM", format!("{:?}", keycloak.realm)),
-        ("OAUTH_RELAY_URL", format!("{:?}", relay_url)),
-    ];
-
-    for (var, value) in secrets {
-        add_secret(
-            tf,
-            &format!("{key}_{profile}_{}", var.to_lowercase()),
-            &format!("secretspec/{repo}/{profile}/{var}"),
-            &value,
-        );
-    }
-}
-
-fn add_admin_secrets(tf: &mut TfJsonFile, repo: &str, key: &str, profile: &str, admin_key: &str) {
-    add_secret(
-        tf,
-        &format!("{key}_{profile}_admin_client_id"),
-        &format!("secretspec/{repo}/{profile}/KEYCLOAK_ADMIN_CLIENT_ID"),
-        &format!("keycloak_openid_client.{admin_key}.client_id"),
-    );
-    add_secret(
-        tf,
-        &format!("{key}_{profile}_admin_client_secret"),
-        &format!("secretspec/{repo}/{profile}/KEYCLOAK_ADMIN_CLIENT_SECRET"),
-        &format!("keycloak_openid_client.{admin_key}.client_secret"),
-    );
-}
-
-fn add_group_secrets(tf: &mut TfJsonFile, repo: &str, key: &str, profile: &str, group_path: &str) {
-    let secrets = [
-        ("PROJECT_GROUP", format!("{group_path:?}")),
-        (
-            "PROJECT_ADMIN_GROUP",
-            format!("{:?}", format!("{group_path}/admins")),
-        ),
-    ];
-
-    for (var, value) in secrets {
-        add_secret(
-            tf,
-            &format!("{key}_{profile}_{}", var.to_lowercase()),
-            &format!("secretspec/{repo}/{profile}/{var}"),
-            &value,
-        );
-    }
-}
-
-// A new secret name must also be added to `governance_project_secrets` in the infrastructure
-// repo (tofu/identity/governance.tf), or the governance Vault policy denies this write with 403
-fn add_secret(tf: &mut TfJsonFile, key: &str, name: &str, value: &str) {
-    tf.add_resource(
-        "vault_kv_secret_v2",
-        key,
-        json!({
-            "mount": "secret",
-            "name": name,
-            "data_json": format!("${{jsonencode({{ value = {value} }})}}"),
-        }),
-    );
 }

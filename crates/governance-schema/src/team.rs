@@ -136,6 +136,8 @@ pub struct CdnFeature {}
 pub struct OidcClientFeature {
     /// Also provision a Keycloak admin client with realm-management access
     pub admin: bool,
+    /// Provision public clients without a client secret, e.g. for SPAs and mobile apps
+    pub public: bool,
     /// Extra Keycloak groups to create under the project group, e.g. for the app's own roles.
     pub groups: Vec<String>,
 }

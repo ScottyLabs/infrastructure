@@ -13,3 +13,20 @@ pub mod openbao;
 pub mod posthog;
 pub mod sentry;
 pub mod slack;
+
+use serde_json::json;
+
+use crate::tf_json::TfJsonFile;
+
+// New vars must be allowed in infrastructure's `governance_project_secrets`
+fn add_secret(tf: &mut TfJsonFile, key: &str, repo: &str, profile: &str, var: &str, value: &str) {
+    tf.add_resource(
+        "vault_kv_secret_v2",
+        key,
+        json!({
+            "mount": "secret",
+            "name": format!("secretspec/{repo}/{profile}/{var}"),
+            "data_json": format!("${{jsonencode({{ value = {value} }})}}"),
+        }),
+    );
+}

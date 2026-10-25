@@ -1,6 +1,7 @@
 use governance_core::loader::GovernanceData;
 use serde_json::json;
 
+use super::add_secret;
 use crate::tf_json::TfJsonFile;
 
 pub fn generate(data: &GovernanceData) -> TfJsonFile {
@@ -65,26 +66,21 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
             for profile in ["prod", "staging", "preview", "dev"] {
                 let source = if profile == "prod" { "prod" } else { "dev" };
 
-                tf.add_resource(
-                    "vault_kv_secret_v2",
+                add_secret(
+                    &mut tf,
                     &format!("{key}_{profile}_litellm_api_key"),
-                    json!({
-                        "mount": "secret",
-                        "name": format!("secretspec/{}/{profile}/LITELLM_API_KEY", repo.name),
-                        "data_json": format!(
-                            "${{jsonencode({{ value = litellm_key.{key}_{source}.key }})}}"
-                        ),
-                    }),
+                    &repo.name,
+                    profile,
+                    "LITELLM_API_KEY",
+                    &format!("litellm_key.{key}_{source}.key"),
                 );
-
-                tf.add_resource(
-                    "vault_kv_secret_v2",
+                add_secret(
+                    &mut tf,
                     &format!("{key}_{profile}_litellm_base_url"),
-                    json!({
-                        "mount": "secret",
-                        "name": format!("secretspec/{}/{profile}/LITELLM_BASE_URL", repo.name),
-                        "data_json": "${jsonencode({ value = var.litellm_url })}",
-                    }),
+                    &repo.name,
+                    profile,
+                    "LITELLM_BASE_URL",
+                    "var.litellm_url",
                 );
             }
         }

@@ -2,6 +2,7 @@ use governance_core::loader::GovernanceData;
 use governance_schema::team::Repo;
 use serde_json::json;
 
+use super::add_secret;
 use crate::tf_json::TfJsonFile;
 
 pub fn generate(data: &GovernanceData) -> TfJsonFile {
@@ -60,16 +61,13 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
                 }),
             );
 
-            tf.add_resource(
-                "vault_kv_secret_v2",
+            add_secret(
+                &mut tf,
                 &format!("{key}_sentry_dsn"),
-                json!({
-                    "mount": "secret",
-                    "name": format!("secretspec/{}/prod/SENTRY_DSN", repo.name),
-                    "data_json": format!(
-                        "${{jsonencode({{ value = sentry_key.{key}.dsn }})}}"
-                    ),
-                }),
+                &repo.name,
+                "prod",
+                "SENTRY_DSN",
+                &format!("sentry_key.{key}.dsn"),
             );
         }
     }

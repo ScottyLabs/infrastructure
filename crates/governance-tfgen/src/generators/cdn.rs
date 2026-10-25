@@ -1,6 +1,7 @@
 use governance_core::loader::GovernanceData;
 use serde_json::json;
 
+use super::add_secret;
 use crate::tf_json::TfJsonFile;
 
 pub fn generate(data: &GovernanceData) -> TfJsonFile {
@@ -53,15 +54,8 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
                 ),
             ] {
                 for profile in ["prod", "staging", "preview", "dev", "ci"] {
-                    tf.add_resource(
-                        "vault_kv_secret_v2",
-                        &format!("{key}_{profile}_{}", name.to_lowercase()),
-                        json!({
-                            "mount": "secret",
-                            "name": format!("secretspec/{}/{profile}/{name}", repo.name),
-                            "data_json": format!("${{jsonencode({{ value = {value} }})}}"),
-                        }),
-                    );
+                    let key = format!("{key}_{profile}_{}", name.to_lowercase());
+                    add_secret(&mut tf, &key, &repo.name, profile, name, &value);
                 }
             }
         }

@@ -83,7 +83,7 @@ fn provider_config(name: &str) -> Option<Value> {
         }),
         "litellm" => json!({
             "api_base": "${var.litellm_url}",
-            "api_key": "${data.vault_kv_secret_v2.litellm_master_key.data[\"MASTER_KEY\"]}",
+            "api_key": "${ephemeral.vault_kv_secret_v2.litellm_master_key.data[\"MASTER_KEY\"]}",
         }),
         "discord" => json!({ "token": "${var.discord_token}" }),
         "google" => json!({
@@ -277,7 +277,7 @@ pub fn add_shared_data(tf: &mut TfJsonFile, name: &str) {
         "vault_auth_backend_jwt" => {
             tf.add_data("vault_auth_backend", "jwt", json!({ "path": "jwt" }))
         }
-        "litellm_master_key" => tf.add_data(
+        "litellm_master_key" => tf.add_ephemeral(
             "vault_kv_secret_v2",
             "litellm_master_key",
             json!({ "mount": "secret", "name": "infra/litellm-master-key" }),

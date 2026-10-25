@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process;
 
+use anyhow::Context;
 use clap::{Parser, Subcommand};
 
 use governance_core::loader::GovernanceData;
@@ -112,9 +113,10 @@ fn cmd_generate(data_dir: &Path, output_dir: &Path) -> anyhow::Result<()> {
         .org
         .forgejo
         .as_ref()
-        .expect("[org.forgejo] must be set in org.toml")
+        .context("[org.forgejo] must be set in org.toml")?
         .url
         .as_str();
+    let identity_data = identities::generate_identity_data_sources();
     std::fs::create_dir_all(output_dir)?;
 
     std::fs::create_dir_all(".forgejo")?;
@@ -140,7 +142,7 @@ fn cmd_generate(data_dir: &Path, output_dir: &Path) -> anyhow::Result<()> {
     )
     .write_to(&dir.join("providers.tf.json"))?;
     shared("keycloak_realm").write_to(&dir.join("data.tf.json"))?;
-    identities::generate_identity_data_sources(&data).write_to(&dir.join("identities.tf.json"))?;
+    identity_data.write_to(&dir.join("identities.tf.json"))?;
     keycloak::generate_groups(&data).write_to(&dir.join("keycloak_groups.tf.json"))?;
     keycloak::generate_group_memberships(&data)
         .write_to(&dir.join("keycloak_memberships.tf.json"))?;
@@ -156,7 +158,7 @@ fn cmd_generate(data_dir: &Path, output_dir: &Path) -> anyhow::Result<()> {
     )
     .write_to(&dir.join("providers.tf.json"))?;
     shared("forgejo_organization").write_to(&dir.join("data.tf.json"))?;
-    identities::generate_identity_data_sources(&data).write_to(&dir.join("identities.tf.json"))?;
+    identity_data.write_to(&dir.join("identities.tf.json"))?;
     forgejo::generate_repos(&data).write_to(&dir.join("forgejo_repos.tf.json"))?;
     forgejo::generate_teams(&data).write_to(&dir.join("forgejo_teams.tf.json"))?;
     forgejo::generate_team_memberships(&data).write_to(&dir.join("forgejo_memberships.tf.json"))?;
@@ -184,7 +186,7 @@ fn cmd_generate(data_dir: &Path, output_dir: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(&dir)?;
     axes::framework("google_groups", &["google", "external"], &[], forgejo_url)
         .write_to(&dir.join("providers.tf.json"))?;
-    identities::generate_identity_data_sources(&data).write_to(&dir.join("identities.tf.json"))?;
+    identity_data.write_to(&dir.join("identities.tf.json"))?;
     google_groups::generate(&data).write_to(&dir.join("google_groups.tf.json"))?;
 
     let dir = output_dir.join("google_play");
@@ -202,28 +204,28 @@ fn cmd_generate(data_dir: &Path, output_dir: &Path) -> anyhow::Result<()> {
         serde_json::json!({ "type": "string", "default": developer_id }),
     );
     framework.write_to(&dir.join("providers.tf.json"))?;
-    identities::generate_identity_data_sources(&data).write_to(&dir.join("identities.tf.json"))?;
+    identity_data.write_to(&dir.join("identities.tf.json"))?;
     google_play::generate(&data).write_to(&dir.join("google_play.tf.json"))?;
 
     let dir = output_dir.join("app_store");
     std::fs::create_dir_all(&dir)?;
     axes::framework("app_store", &["apple", "external"], &[], forgejo_url)
         .write_to(&dir.join("providers.tf.json"))?;
-    identities::generate_identity_data_sources(&data).write_to(&dir.join("identities.tf.json"))?;
+    identity_data.write_to(&dir.join("identities.tf.json"))?;
     app_store::generate(&data).write_to(&dir.join("app_store.tf.json"))?;
 
     let dir = output_dir.join("discord");
     std::fs::create_dir_all(&dir)?;
     axes::framework("discord", &["discord", "external"], &[], forgejo_url)
         .write_to(&dir.join("providers.tf.json"))?;
-    identities::generate_identity_data_sources(&data).write_to(&dir.join("identities.tf.json"))?;
+    identity_data.write_to(&dir.join("identities.tf.json"))?;
     discord::generate(&data).write_to(&dir.join("discord.tf.json"))?;
 
     let dir = output_dir.join("slack");
     std::fs::create_dir_all(&dir)?;
     axes::framework("slack", &["null", "external"], &[], forgejo_url)
         .write_to(&dir.join("providers.tf.json"))?;
-    identities::generate_identity_data_sources(&data).write_to(&dir.join("identities.tf.json"))?;
+    identity_data.write_to(&dir.join("identities.tf.json"))?;
     slack::generate(&data).write_to(&dir.join("slack.tf.json"))?;
 
     let dir = output_dir.join("posthog");
