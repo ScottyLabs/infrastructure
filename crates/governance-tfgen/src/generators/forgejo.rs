@@ -449,6 +449,11 @@ pub fn generate_branch_protections(data: &GovernanceData) -> TfJsonFile {
 
             for repo in &group.repos {
                 let key = format!("{}_{}", team.team.group.slug, repo.name.replace('-', "_"));
+                let leads_access = format!(
+                    "forgejo_team_repository.{}_leads_{}",
+                    group.slug,
+                    repo.name.replace('-', "_")
+                );
 
                 tf.add_resource(
                     "forgejo_branch_protection",
@@ -477,6 +482,8 @@ pub fn generate_branch_protections(data: &GovernanceData) -> TfJsonFile {
                         "lifecycle": {
                             "ignore_changes": TUNABLE_PROTECTION_FIELDS,
                         },
+                        // Forgejo drops allowlisted teams without repo access
+                        "depends_on": [leads_access],
                     }),
                 );
             }
