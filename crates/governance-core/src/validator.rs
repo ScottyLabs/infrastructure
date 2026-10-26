@@ -3,7 +3,7 @@ use std::thread;
 
 use parking_lot::Mutex;
 
-use governance_schema::team::{Channel, GroupFields};
+use governance_schema::team::{Channel, GoogleGroupKind, GroupFields};
 
 use crate::error::ValidationError;
 use crate::loader::GovernanceData;
@@ -201,10 +201,14 @@ fn validate_email(data: &GovernanceData, errors: &mut Vec<ValidationError>) {
     let mut seen = HashSet::new();
 
     for team in &data.teams {
-        let projects = team.team.projects.iter().map(|p| (&p.group, p.inbox()));
-        let groups = std::iter::once((&team.team.group, None)).chain(projects);
+        let projects = team
+            .team
+            .projects
+            .iter()
+            .map(|p| (&p.group, p.google_groups.as_slice()));
+        let groups = std::iter::once((&team.team.group, [].as_slice())).chain(projects);
 
-        for (group, inbox) in groups {
+        for (group, google_groups) in groups {
             for repo in &group.repos {
                 let Some(email) = &repo.features.email else {
                     continue;
@@ -229,9 +233,14 @@ fn validate_email(data: &GovernanceData, errors: &mut Vec<ValidationError>) {
                 if !seen.insert(email.from.as_str()) {
                     errors.push(ValidationError::DuplicateEmailSender(email.from.clone()));
                 }
-                if inbox.is_none() {
-                    errors.push(ValidationError::MissingEmailInbox {
+
+                let inbox_is_contact = google_groups
+                    .iter()
+                    .any(|g| g.email == email.inbox && g.kind == GoogleGroupKind::Contact);
+                if !inbox_is_contact {
+                    errors.push(ValidationError::InvalidEmailInbox {
                         repo: repo.name.clone(),
+                        inbox: email.inbox.clone(),
                     });
                 }
             }

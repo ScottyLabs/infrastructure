@@ -70,10 +70,8 @@ pub enum ValidationError {
     #[error("email sender {0} is declared more than once")]
     DuplicateEmailSender(String),
 
-    #[error(
-        "repo {repo}: email needs a project with an sl- contact google group to receive replies"
-    )]
-    MissingEmailInbox { repo: String },
+    #[error("repo {repo}: email inbox {inbox} is not a contact google group of its project")]
+    InvalidEmailInbox { repo: String, inbox: String },
 
     #[error("repo {repo}: secrets at secretspec/{repo} but policy grants secretspec/{policy}")]
     SecretNamespaceMismatch { repo: String, policy: String },

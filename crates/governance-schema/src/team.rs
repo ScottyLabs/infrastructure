@@ -86,16 +86,6 @@ pub struct Project {
     pub google_groups: Vec<GoogleGroup>,
 }
 
-impl Project {
-    /// The `sl-` contact group that receives mail sent to the project's addresses
-    pub fn inbox(&self) -> Option<&str> {
-        self.google_groups
-            .iter()
-            .find(|g| g.kind == GoogleGroupKind::Contact && g.email.starts_with("sl-"))
-            .map(|g| g.email.as_str())
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GoogleGroup {
@@ -169,8 +159,10 @@ pub struct CdnFeature {}
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EmailFeature {
-    /// Sending address, forwarded to the project's sl- contact group, such as info@<domain>
+    /// Sending address, such as info@<domain>
     pub from: String,
+    /// Contact group of the project that receives replies, such as sl-<project>@andrew.cmu.edu
+    pub inbox: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize, JsonSchema)]

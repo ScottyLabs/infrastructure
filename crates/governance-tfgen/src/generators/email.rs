@@ -29,7 +29,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
                         repo: &repo.name,
                         from: &email.from,
                         domain: email.from.split_once('@')?.1,
-                        inbox: project.inbox()?,
+                        inbox: &email.inbox,
                     })
                 })
             })
