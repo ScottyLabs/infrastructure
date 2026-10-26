@@ -43,6 +43,7 @@ fn required_provider(name: &str) -> Value {
         "garage" => {
             json!({ "source": "registry.terraform.io/jkossis/garage", "version": "~> 1.0" })
         }
+        "cloudflare" => json!({ "source": "cloudflare/cloudflare", "version": "~> 5.0" }),
         other => panic!("unknown provider: {other}"),
     }
 }
@@ -122,6 +123,9 @@ fn provider_config(name: &str) -> Option<Value> {
             "endpoint": "${var.garage_admin_endpoint}",
             "token": "${var.garage_admin_token}",
         }),
+        "cloudflare" => json!({
+            "api_token": "${ephemeral.vault_kv_secret_v2.cloudflare_token.data[\"TOKEN\"]}",
+        }),
         "random" | "null" | "external" => return None,
         other => panic!("unknown provider config: {other}"),
     })
@@ -165,7 +169,7 @@ fn provider_vars(name: &str) -> &'static [&'static str] {
             "appstore_private_key_base64",
         ],
         "garage" => &["garage_admin_endpoint", "garage_admin_token"],
-        "random" | "null" | "external" => &[],
+        "random" | "null" | "external" | "cloudflare" => &[],
         other => panic!("unknown provider vars: {other}"),
     }
 }
@@ -281,6 +285,11 @@ pub fn add_shared_data(tf: &mut TfJsonFile, name: &str) {
             "vault_kv_secret_v2",
             "litellm_master_key",
             json!({ "mount": "secret", "name": "infra/litellm-master-key" }),
+        ),
+        "cloudflare_token" => tf.add_ephemeral(
+            "vault_kv_secret_v2",
+            "cloudflare_token",
+            json!({ "mount": "secret", "name": "infra/cloudflare-governance-email" }),
         ),
         other => panic!("unknown shared data source: {other}"),
     }

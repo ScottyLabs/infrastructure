@@ -17,6 +17,7 @@ pub fn validate(data: &GovernanceData) -> Vec<ValidationError> {
     validate_groups(data, &mut errors);
     validate_channels(data, &mut errors);
     validate_google_groups(data, &mut errors);
+    validate_email(data, &mut errors);
     validate_identities(data, &mut errors);
 
     errors
@@ -172,6 +173,67 @@ fn validate_google_groups(data: &GovernanceData, errors: &mut Vec<ValidationErro
 
             if !seen.insert(&group.email) {
                 errors.push(ValidationError::DuplicateGoogleGroup(group.email.clone()));
+            }
+        }
+    }
+}
+
+// Domains infrastructure sends from
+const RESERVED_EMAIL_DOMAINS: [&str; 3] = ["cmu.dev", "scottylabs.org", "scottylabs.dev"];
+
+fn email_sender_valid(from: &str) -> bool {
+    let Some((local, domain)) = from.split_once('@') else {
+        return false;
+    };
+
+    let local_ok = !local.is_empty()
+        && local
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._+-".contains(c));
+    let domain_ok = domain.contains('.')
+        && domain
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || ".-".contains(c));
+    local_ok && domain_ok
+}
+
+fn validate_email(data: &GovernanceData, errors: &mut Vec<ValidationError>) {
+    let mut seen = HashSet::new();
+
+    for team in &data.teams {
+        let projects = team.team.projects.iter().map(|p| (&p.group, p.inbox()));
+        let groups = std::iter::once((&team.team.group, None)).chain(projects);
+
+        for (group, inbox) in groups {
+            for repo in &group.repos {
+                let Some(email) = &repo.features.email else {
+                    continue;
+                };
+
+                if !email_sender_valid(&email.from) {
+                    errors.push(ValidationError::InvalidEmailSender {
+                        repo: repo.name.clone(),
+                        from: email.from.clone(),
+                    });
+                    continue;
+                }
+
+                let domain = email.from.split_once('@').map_or("", |(_, d)| d);
+                if RESERVED_EMAIL_DOMAINS.contains(&domain) {
+                    errors.push(ValidationError::ReservedEmailDomain {
+                        repo: repo.name.clone(),
+                        from: email.from.clone(),
+                        domain: domain.to_string(),
+                    });
+                }
+                if !seen.insert(email.from.as_str()) {
+                    errors.push(ValidationError::DuplicateEmailSender(email.from.clone()));
+                }
+                if inbox.is_none() {
+                    errors.push(ValidationError::MissingEmailInbox {
+                        repo: repo.name.clone(),
+                    });
+                }
             }
         }
     }

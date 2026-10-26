@@ -55,6 +55,26 @@ pub enum ValidationError {
     #[error("google group {0} is declared more than once")]
     DuplicateGoogleGroup(String),
 
+    #[error(
+        "repo {repo}: invalid email sender {from:?} (use a lowercase address on a project domain)"
+    )]
+    InvalidEmailSender { repo: String, from: String },
+
+    #[error("repo {repo}: {from} is on {domain}, which infrastructure sends from")]
+    ReservedEmailDomain {
+        repo: String,
+        from: String,
+        domain: String,
+    },
+
+    #[error("email sender {0} is declared more than once")]
+    DuplicateEmailSender(String),
+
+    #[error(
+        "repo {repo}: email needs a project with an sl- contact google group to receive replies"
+    )]
+    MissingEmailInbox { repo: String },
+
     #[error("repo {repo}: secrets at secretspec/{repo} but policy grants secretspec/{policy}")]
     SecretNamespaceMismatch { repo: String, policy: String },
 

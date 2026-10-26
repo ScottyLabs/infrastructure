@@ -1,6 +1,7 @@
 pub mod app_store;
 pub mod cdn;
 pub mod discord;
+pub mod email;
 pub mod forgejo;
 pub mod github;
 pub mod google_groups;

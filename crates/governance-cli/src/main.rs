@@ -9,8 +9,8 @@ use governance_core::validator;
 use governance_tfgen::axes;
 use governance_tfgen::codeowners;
 use governance_tfgen::generators::{
-    app_store, cdn, discord, forgejo, github, google_groups, google_play, identities, keycloak,
-    litellm, matrix_bridges, openbao, posthog, sentry, slack,
+    app_store, cdn, discord, email, forgejo, github, google_groups, google_play, identities,
+    keycloak, litellm, matrix_bridges, openbao, posthog, sentry, slack,
 };
 use governance_tfgen::projects;
 use governance_tfgen::tf_json::TfJsonFile;
@@ -274,6 +274,13 @@ fn cmd_generate(data_dir: &Path, output_dir: &Path) -> anyhow::Result<()> {
         .write_to(&dir.join("providers.tf.json"))?;
     matrix_bridges::generate(&data).write_to(&dir.join("matrix_bridges.tf.json"))?;
 
+    let dir = output_dir.join("email");
+    std::fs::create_dir_all(&dir)?;
+    axes::framework("email", &["cloudflare", "vault"], &[], forgejo_url)
+        .write_to(&dir.join("providers.tf.json"))?;
+    shared("cloudflare_token").write_to(&dir.join("data.tf.json"))?;
+    email::generate(&data).write_to(&dir.join("email.tf.json"))?;
+
     const AXES: &[&str] = &[
         "keycloak",
         "git",
@@ -288,6 +295,7 @@ fn cmd_generate(data_dir: &Path, output_dir: &Path) -> anyhow::Result<()> {
         "litellm",
         "cdn",
         "matrix_bridges",
+        "email",
     ];
     let repo_root = output_dir
         .parent()

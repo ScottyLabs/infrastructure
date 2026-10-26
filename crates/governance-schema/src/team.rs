@@ -86,6 +86,16 @@ pub struct Project {
     pub google_groups: Vec<GoogleGroup>,
 }
 
+impl Project {
+    /// The `sl-` contact group that receives mail sent to the project's addresses
+    pub fn inbox(&self) -> Option<&str> {
+        self.google_groups
+            .iter()
+            .find(|g| g.kind == GoogleGroupKind::Contact && g.email.starts_with("sl-"))
+            .map(|g| g.email.as_str())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GoogleGroup {
@@ -118,6 +128,7 @@ pub struct Features {
     pub ai_gateway: Option<AiGatewayFeature>,
     pub docs: Option<DocsFeature>,
     pub mobile_app: Option<MobileAppFeature>,
+    pub email: Option<EmailFeature>,
 }
 
 impl Features {
@@ -128,6 +139,7 @@ impl Features {
             || self.posthog.is_some()
             || self.sentry.is_some()
             || self.ai_gateway.is_some()
+            || self.email.is_some()
     }
 }
 
@@ -153,6 +165,13 @@ pub struct PosthogFeature {
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CdnFeature {}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EmailFeature {
+    /// Sending address, forwarded to the project's sl- contact group, such as info@<domain>
+    pub from: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
