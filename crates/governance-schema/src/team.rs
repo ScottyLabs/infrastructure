@@ -81,6 +81,29 @@ impl Team {
 pub struct Project {
     #[serde(flatten)]
     pub group: GroupFields,
+    /// Google Groups synced with the project's leads and members
+    #[serde(default)]
+    pub google_groups: Vec<GoogleGroup>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GoogleGroup {
+    /// Group address, such as sl-<project>@andrew.cmu.edu
+    pub email: String,
+    pub kind: GoogleGroupKind,
+}
+
+/// Posting is configured manually in Google Groups
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum GoogleGroupKind {
+    /// Open posting, with project members managing who else joins
+    Discussion,
+    /// Manager-only posting, with project members managing who else joins
+    Announce,
+    /// Open posting, with membership limited to the project's leads and members
+    Contact,
 }
 
 /// A feature is enabled by its presence, an empty table enables it with defaults

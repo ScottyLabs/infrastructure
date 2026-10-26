@@ -16,6 +16,7 @@ pub fn validate(data: &GovernanceData) -> Vec<ValidationError> {
     validate_secret_namespaces(data, &mut errors);
     validate_groups(data, &mut errors);
     validate_channels(data, &mut errors);
+    validate_google_groups(data, &mut errors);
     validate_identities(data, &mut errors);
 
     errors
@@ -135,6 +136,42 @@ fn validate_oidc_groups(group: &GroupFields, errors: &mut Vec<ValidationError>) 
                     group: group.slug.clone(),
                     name: name.clone(),
                 });
+            }
+        }
+    }
+}
+
+fn google_group_email_valid(email: &str) -> bool {
+    email.strip_suffix("@andrew.cmu.edu").is_some_and(|local| {
+        !local.is_empty()
+            && local
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '.')
+    })
+}
+
+fn validate_google_groups(data: &GovernanceData, errors: &mut Vec<ValidationError>) {
+    let mut seen: HashSet<&str> = data
+        .org
+        .org
+        .google_groups
+        .iter()
+        .flat_map(|gg| [gg.admin.as_str(), gg.ops.as_str(), gg.tech.as_str()])
+        .collect();
+
+    let projects = data.teams.iter().flat_map(|t| t.team.projects.iter());
+    for project in projects {
+        for group in &project.google_groups {
+            if !google_group_email_valid(&group.email) {
+                errors.push(ValidationError::InvalidGoogleGroup {
+                    project: project.group.slug.clone(),
+                    email: group.email.clone(),
+                });
+                continue;
+            }
+
+            if !seen.insert(&group.email) {
+                errors.push(ValidationError::DuplicateGoogleGroup(group.email.clone()));
             }
         }
     }

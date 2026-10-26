@@ -47,6 +47,14 @@ pub enum ValidationError {
     #[error("group {group}: duplicate oidc group {name}")]
     DuplicateOidcGroup { group: String, name: String },
 
+    #[error(
+        "project {project}: invalid google group {email:?} (use a lowercase @andrew.cmu.edu address)"
+    )]
+    InvalidGoogleGroup { project: String, email: String },
+
+    #[error("google group {0} is declared more than once")]
+    DuplicateGoogleGroup(String),
+
     #[error("repo {repo}: secrets at secretspec/{repo} but policy grants secretspec/{policy}")]
     SecretNamespaceMismatch { repo: String, policy: String },
 

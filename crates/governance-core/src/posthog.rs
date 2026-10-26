@@ -100,7 +100,7 @@ pub fn reconcile_invites(data: &GovernanceData, dry_run: bool) -> Result<(), Str
         if let Some(current) = members.get(&key) {
             if *current < level {
                 eprintln!(
-                    "note: {email} is a member at level {current} but should be {level}, promote by hand"
+                    "note: {email} is a member at level {current} but should be {level}, promote manually"
                 );
             }
             continue;
