@@ -19,8 +19,7 @@ const TUNABLE_PROTECTION_FIELDS: [&str; 5] = [
 
 pub fn generate_repos(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    let org = &data.org.org;
-    let Some(forgejo) = &org.forgejo else {
+    let Some(forgejo) = &data.tech.forgejo else {
         return tf;
     };
 
@@ -82,7 +81,7 @@ pub fn generate_repos(data: &GovernanceData) -> TfJsonFile {
 
 pub fn generate_teams(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    if data.org.org.forgejo.is_none() {
+    if data.tech.forgejo.is_none() {
         return tf;
     }
 
@@ -158,7 +157,7 @@ pub fn generate_teams(data: &GovernanceData) -> TfJsonFile {
 
 pub fn generate_team_memberships(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    if data.org.org.forgejo.is_none() {
+    if data.tech.forgejo.is_none() {
         return tf;
     }
 
@@ -216,11 +215,11 @@ pub fn generate_team_memberships(data: &GovernanceData) -> TfJsonFile {
 
 pub fn generate_push_mirrors(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    let org = &data.org.org;
-    let Some(forgejo) = &org.forgejo else {
+    let tech = &data.tech;
+    let Some(forgejo) = &tech.forgejo else {
         return tf;
     };
-    let Some(github) = &org.github else {
+    let Some(github) = &tech.github else {
         return tf;
     };
     let github_org = github.org.as_str();
@@ -261,8 +260,7 @@ pub fn generate_push_mirrors(data: &GovernanceData) -> TfJsonFile {
 
 pub fn generate_kennel_webhooks(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    let org = &data.org.org;
-    let Some(forgejo) = &org.forgejo else {
+    let Some(forgejo) = &data.tech.forgejo else {
         return tf;
     };
 
@@ -320,8 +318,7 @@ pub fn generate_kennel_webhooks(data: &GovernanceData) -> TfJsonFile {
 
 pub fn generate_docs_webhooks(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    let org = &data.org.org;
-    let Some(forgejo) = &org.forgejo else {
+    let Some(forgejo) = &data.tech.forgejo else {
         return tf;
     };
 
@@ -368,7 +365,7 @@ pub fn generate_docs_webhooks(data: &GovernanceData) -> TfJsonFile {
 
 pub fn generate_team_repos(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    if data.org.org.forgejo.is_none() {
+    if data.tech.forgejo.is_none() {
         return tf;
     }
 
@@ -431,7 +428,7 @@ pub fn generate_team_repos(data: &GovernanceData) -> TfJsonFile {
 
 pub fn generate_branch_protections(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    if data.org.org.forgejo.is_none() {
+    if data.tech.forgejo.is_none() {
         return tf;
     }
 

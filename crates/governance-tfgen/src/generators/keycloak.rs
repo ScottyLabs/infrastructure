@@ -7,7 +7,7 @@ use crate::tf_json::TfJsonFile;
 
 pub fn generate_groups(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    if data.org.org.keycloak.is_none() {
+    if data.tech.keycloak.is_none() {
         return tf;
     }
     let realm_id = "${data.keycloak_realm.this.id}";
@@ -100,7 +100,7 @@ fn add_group(
 
 pub fn generate_group_memberships(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    if data.org.org.keycloak.is_none() {
+    if data.tech.keycloak.is_none() {
         return tf;
     }
     let realm_id = "${data.keycloak_realm.this.id}";
@@ -170,7 +170,7 @@ pub fn generate_group_memberships(data: &GovernanceData) -> TfJsonFile {
 
 pub fn generate_clients(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    let Some(keycloak) = &data.org.org.keycloak else {
+    let Some(keycloak) = &data.tech.keycloak else {
         return tf;
     };
     let realm_id = "${data.keycloak_realm.this.id}";

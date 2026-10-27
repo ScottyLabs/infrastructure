@@ -31,7 +31,7 @@ pub fn invite_roster(data: &GovernanceData) -> BTreeMap<String, bool> {
         }
     }
 
-    roster.remove(&data.org.org.tech_director);
+    roster.remove(&data.tech.tech_director);
     roster
 }
 
@@ -44,18 +44,16 @@ pub fn reconcile_invites(data: &GovernanceData, dry_run: bool) -> Result<(), Str
     }
 
     let keycloak = data
-        .org
-        .org
+        .tech
         .keycloak
         .as_ref()
-        .ok_or("keycloak not configured in org.toml")?;
+        .ok_or("keycloak not configured in tech.yaml")?;
     let client_id = env_nonempty("KEYCLOAK_CLIENT_ID").ok_or("KEYCLOAK_CLIENT_ID not set")?;
     let client_secret =
         env_nonempty("KEYCLOAK_CLIENT_SECRET").ok_or("KEYCLOAK_CLIENT_SECRET not set")?;
     let kc = KeycloakClient::connect(&keycloak.url, &keycloak.realm, &client_id, &client_secret)?;
     let forgejo_url = data
-        .org
-        .org
+        .tech
         .forgejo
         .as_ref()
         .map(|f| f.url.to_string())

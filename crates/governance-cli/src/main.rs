@@ -29,11 +29,11 @@ struct Cli {
 enum Command {
     Validate,
     Generate {
-        #[arg(long, default_value = "tofu")]
+        #[arg(long, default_value = "generated")]
         output_dir: PathBuf,
     },
     Schema {
-        #[arg(long, default_value = "schemas")]
+        #[arg(long, default_value = "generated/schemas")]
         output_dir: PathBuf,
     },
     ResolveIdentities,
@@ -106,17 +106,17 @@ fn cmd_validate(data_dir: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn cmd_generate(data_dir: &Path, output_dir: &Path) -> anyhow::Result<()> {
+fn cmd_generate(data_dir: &Path, generated_dir: &Path) -> anyhow::Result<()> {
     let data = GovernanceData::load(data_dir)?;
     let forgejo_url = data
-        .org
-        .org
+        .tech
         .forgejo
         .as_ref()
-        .context("[org.forgejo] must be set in org.toml")?
+        .context("tech.forgejo must be set in tech.yaml")?
         .url
         .as_str();
     let identity_data = identities::generate_identity_data_sources();
+    let output_dir = &generated_dir.join("tofu");
     std::fs::create_dir_all(output_dir)?;
 
     std::fs::create_dir_all(".forgejo")?;
@@ -192,8 +192,7 @@ fn cmd_generate(data_dir: &Path, output_dir: &Path) -> anyhow::Result<()> {
     let dir = output_dir.join("google_play");
     std::fs::create_dir_all(&dir)?;
     let developer_id = data
-        .org
-        .org
+        .tech
         .google_play
         .as_ref()
         .map_or("", |gp| gp.developer_id.as_str());
@@ -297,24 +296,26 @@ fn cmd_generate(data_dir: &Path, output_dir: &Path) -> anyhow::Result<()> {
         "matrix_bridges",
         "email",
     ];
-    let repo_root = output_dir
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    std::fs::write(repo_root.join("atlantis.yaml"), axes::atlantis_yaml(AXES))?;
-    eprintln!("wrote {}/atlantis.yaml", repo_root.display());
+    std::fs::write(
+        generated_dir.join("atlantis.yaml"),
+        axes::atlantis_yaml(AXES)?,
+    )?;
+    std::fs::write(
+        generated_dir.join("data.json"),
+        serde_json::to_string_pretty(&data)? + "\n",
+    )?;
 
-    eprintln!("wrote {}", output_dir.display());
+    eprintln!("wrote {}", generated_dir.display());
     Ok(())
 }
 
 fn cmd_schema(output_dir: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(output_dir)?;
 
-    let org_schema = schemars::schema_for!(governance_schema::org::OrgFile);
+    let tech_schema = schemars::schema_for!(governance_schema::tech::TechFile);
     std::fs::write(
-        output_dir.join("org.schema.json"),
-        serde_json::to_string_pretty(&org_schema)?,
+        output_dir.join("tech.schema.json"),
+        serde_json::to_string_pretty(&tech_schema)?,
     )?;
 
     let team_schema = schemars::schema_for!(governance_schema::team::TeamFile);
@@ -341,11 +342,10 @@ fn cmd_resolve_identities(data_dir: &Path) -> anyhow::Result<()> {
 
     let data = GovernanceData::load(data_dir)?;
     let keycloak_conf = data
-        .org
-        .org
+        .tech
         .keycloak
         .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("keycloak not configured in org.toml"))?;
+        .ok_or_else(|| anyhow::anyhow!("keycloak not configured in tech.yaml"))?;
 
     let client_id = std::env::var("KEYCLOAK_CLIENT_ID")
         .map_err(|_| anyhow::anyhow!("KEYCLOAK_CLIENT_ID not set"))?;
@@ -361,8 +361,7 @@ fn cmd_resolve_identities(data_dir: &Path) -> anyhow::Result<()> {
     .map_err(|e| anyhow::anyhow!(e))?;
 
     let forgejo_url = data
-        .org
-        .org
+        .tech
         .forgejo
         .as_ref()
         .map(|f| f.url.to_string())
@@ -373,7 +372,7 @@ fn cmd_resolve_identities(data_dir: &Path) -> anyhow::Result<()> {
         .ok();
 
     let mut usernames = data.all_members();
-    usernames.push(data.org.org.tech_director.as_str());
+    usernames.push(data.tech.tech_director.as_str());
     usernames.sort_unstable();
     usernames.dedup();
 

@@ -9,11 +9,11 @@ use crate::tf_json::TfJsonFile;
 
 pub fn generate(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    let Some(gg) = &data.org.org.google_groups else {
+    let Some(gg) = &data.tech.google_groups else {
         return tf;
     };
 
-    let td = data.org.org.tech_director.as_str();
+    let td = data.tech.tech_director.as_str();
     let td_only = BTreeSet::from([td]);
 
     let devops_leads = data

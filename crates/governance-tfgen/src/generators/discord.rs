@@ -9,7 +9,7 @@ use crate::tf_json::TfJsonFile;
 
 pub fn generate(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    let comm = match data.org.org.communication.as_ref() {
+    let comm = match data.tech.communication.as_ref() {
         Some(c) if !c.discord_guild_id.is_empty() => c,
         _ => return tf,
     };

@@ -7,7 +7,7 @@ use crate::tf_json::TfJsonFile;
 
 pub fn generate(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    let Some(comm) = &data.org.org.communication else {
+    let Some(comm) = &data.tech.communication else {
         return tf;
     };
     if comm.slack_workspace.is_empty() {

@@ -39,11 +39,11 @@ fn email(username: &str) -> String {
 
 pub fn generate(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    if data.org.org.google_play.is_none() {
+    if data.tech.google_play.is_none() {
         return tf;
     }
 
-    let tech_director = data.org.org.tech_director.as_str();
+    let tech_director = data.tech.tech_director.as_str();
 
     let member_perms: BTreeSet<&str> = MEMBER_PERMISSIONS.iter().copied().collect();
     let lead_perms: BTreeSet<&str> = member_perms

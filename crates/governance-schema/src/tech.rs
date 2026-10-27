@@ -2,12 +2,12 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-pub struct OrgFile {
-    pub org: OrgConfig,
+pub struct TechFile {
+    pub tech: TechConfig,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-pub struct OrgConfig {
+pub struct TechConfig {
     pub name: String,
     pub tech_director: String,
     pub forgejo: Option<ForgejoConfig>,
@@ -42,11 +42,11 @@ pub struct CommunicationConfig {
     pub matrix_homeserver_url: String,
     /// Org-wide channels that are not owned by a team (e.g. open-source, merch, finance)
     #[serde(default)]
-    pub channels: Vec<OrgChannel>,
+    pub channels: Vec<TechChannel>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-pub struct OrgChannel {
+pub struct TechChannel {
     pub name: String,
     pub slug: String,
     pub discord: Option<String>,

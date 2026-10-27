@@ -9,13 +9,13 @@ pub enum GovernanceError {
     },
 
     #[error("failed to parse {path}: {source}")]
-    ParseToml {
+    ParseYaml {
         path: PathBuf,
-        source: toml::de::Error,
+        source: serde_saphyr::Error,
     },
 
-    #[error("missing org.toml in {0}")]
-    MissingOrgFile(PathBuf),
+    #[error("missing tech.yaml in {0}")]
+    MissingTechFile(PathBuf),
 
     #[error("no team files found in {0}")]
     NoTeamFiles(PathBuf),

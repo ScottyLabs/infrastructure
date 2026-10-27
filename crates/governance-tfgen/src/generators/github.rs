@@ -5,14 +5,14 @@ use crate::tf_json::TfJsonFile;
 
 pub fn generate_repos(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    let org = &data.org.org;
-    if org.github.is_none() {
+    let tech = &data.tech;
+    if tech.github.is_none() {
         return tf;
     }
-    let forgejo = org
+    let forgejo = tech
         .forgejo
         .as_ref()
-        .expect("[org.forgejo] required for mirrors");
+        .expect("tech.forgejo required for mirrors");
 
     for team in &data.teams {
         for repo in team.team.repos() {

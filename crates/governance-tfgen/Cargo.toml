@@ -9,4 +9,5 @@ repository.workspace = true
 governance-schema.workspace = true
 governance-core.workspace = true
 serde.workspace = true
+serde-saphyr = { workspace = true, features = ["serialize"] }
 serde_json.workspace = true

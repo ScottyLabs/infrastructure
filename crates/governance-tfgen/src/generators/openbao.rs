@@ -1,28 +1,41 @@
 use governance_core::loader::GovernanceData;
-use serde_json::json;
+use serde_json::{Map, json};
 
 use crate::tf_json::TfJsonFile;
 
+// OpenBao policy granting each path its capabilities
+fn policy<'a>(rules: impl IntoIterator<Item = (String, &'a [&'a str])>) -> String {
+    let paths: Map<_, _> = rules
+        .into_iter()
+        .map(|(path, capabilities)| (path, json!({ "capabilities": capabilities })))
+        .collect();
+    format!("{:#}", json!({ "path": paths }))
+}
+
 fn secretspec_policy(project: &str, profiles: &[&str]) -> String {
-    [
-        "path \"secret/metadata/secretspec\" {\n  capabilities = [\"list\"]\n}".to_string(),
-        format!(
-            "path \"secret/metadata/secretspec/{project}\" {{\n  capabilities = [\"list\"]\n}}"
-        ),
-    ]
-    .into_iter()
-    .chain(profiles.iter().flat_map(|profile| {
+    const LIST: &[&str] = &["list"];
+    const DATA: &[&str] = &["create", "read", "update", "patch", "delete", "list"];
+    const METADATA: &[&str] = &["list", "read", "delete"];
+
+    policy(
         [
-            format!(
-                "path \"secret/data/secretspec/{project}/{profile}/*\" {{\n  capabilities = [\"create\", \"read\", \"update\", \"patch\", \"delete\", \"list\"]\n}}"
-            ),
-            format!(
-                "path \"secret/metadata/secretspec/{project}/{profile}/*\" {{\n  capabilities = [\"list\", \"read\", \"delete\"]\n}}"
-            ),
+            ("secret/metadata/secretspec".to_string(), LIST),
+            (format!("secret/metadata/secretspec/{project}"), LIST),
         ]
-    }))
-    .collect::<Vec<_>>()
-    .join("\n\n")
+        .into_iter()
+        .chain(profiles.iter().flat_map(|profile| {
+            [
+                (
+                    format!("secret/data/secretspec/{project}/{profile}/*"),
+                    DATA,
+                ),
+                (
+                    format!("secret/metadata/secretspec/{project}/{profile}/*"),
+                    METADATA,
+                ),
+            ]
+        })),
+    )
 }
 
 pub fn generate_project_policies(data: &GovernanceData) -> TfJsonFile {
@@ -102,11 +115,10 @@ fn add_project_policies(tf: &mut TfJsonFile, slug: &str) {
 pub fn generate_ci_identities(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
     let org = &data
-        .org
-        .org
+        .tech
         .forgejo
         .as_ref()
-        .expect("[org.forgejo] must be set in org.toml")
+        .expect("tech.forgejo must be set in tech.yaml")
         .org;
 
     for (slug, repos) in data
@@ -118,9 +130,7 @@ pub fn generate_ci_identities(data: &GovernanceData) -> TfJsonFile {
             &format!("{slug}_ci"),
             json!({
                 "name": format!("ci-{slug}"),
-                "policy": format!(
-                    "path \"secret/data/secretspec/{slug}/ci/*\" {{\n  capabilities = [\"read\"]\n}}"
-                ),
+                "policy": policy([(format!("secret/data/secretspec/{slug}/ci/*"), &["read"][..])]),
             }),
         );
 

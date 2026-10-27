@@ -295,13 +295,49 @@ pub fn add_shared_data(tf: &mut TfJsonFile, name: &str) {
     }
 }
 
-pub fn atlantis_yaml(axes: &[&str]) -> String {
-    let mut out =
-        String::from("version: 3\nparallel_plan: true\nparallel_apply: true\nprojects:\n");
-    for ax in axes {
-        out.push_str(&format!(
-            "  - name: {ax}\n    dir: tofu/{ax}\n    autoplan:\n      enabled: true\n      when_modified:\n        - \"*.tf\"\n        - \"*.tf.json\"\n    apply_requirements: [mergeable, undiverged]\n"
-        ));
-    }
-    out
+#[derive(serde::Serialize)]
+struct AtlantisConfig {
+    version: u8,
+    parallel_plan: bool,
+    parallel_apply: bool,
+    projects: Vec<AtlantisProject>,
+}
+
+#[derive(serde::Serialize)]
+struct AtlantisProject {
+    name: String,
+    dir: String,
+    autoplan: Autoplan,
+    apply_requirements: [&'static str; 2],
+}
+
+#[derive(serde::Serialize)]
+struct Autoplan {
+    enabled: bool,
+    when_modified: [&'static str; 2],
+}
+
+pub fn atlantis_yaml(axes: &[&str]) -> Result<String, serde_saphyr::SerializeError> {
+    let config = AtlantisConfig {
+        version: 3,
+        parallel_plan: true,
+        parallel_apply: true,
+        projects: axes
+            .iter()
+            .map(|ax| AtlantisProject {
+                name: (*ax).to_string(),
+                dir: format!("generated/tofu/{ax}"),
+                autoplan: Autoplan {
+                    enabled: true,
+                    when_modified: ["*.tf", "*.tf.json"],
+                },
+                apply_requirements: ["mergeable", "undiverged"],
+            })
+            .collect(),
+    };
+
+    // Indents lists under their keys, as yamlfmt does
+    let mut options = serde_saphyr::SerializerOptions::default();
+    options.compact_list_indent = false;
+    serde_saphyr::to_string_with_options(&config, options)
 }

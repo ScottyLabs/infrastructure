@@ -1,27 +1,29 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use governance_schema::org::OrgFile;
 use governance_schema::team::{GroupFields, Repo, TeamFile};
+use governance_schema::tech::{TechConfig, TechFile};
 
 use crate::error::GovernanceError;
 
+/// Loaded and normalized data, which `governance generate` also writes to `data.json`
+#[derive(serde::Serialize)]
 pub struct GovernanceData {
-    pub org: OrgFile,
+    pub tech: TechConfig,
     pub teams: Vec<TeamFile>,
 }
 
 impl GovernanceData {
     pub fn load(data_dir: &Path) -> Result<Self, GovernanceError> {
-        let mut org = load_org(data_dir)?;
+        let mut tech = load_tech(data_dir)?;
         let mut teams = load_teams(data_dir)?;
-        normalize_usernames(&mut org, &mut teams);
+        normalize_usernames(&mut tech, &mut teams);
 
         for team in &mut teams {
-            team.team.leads.insert(org.org.tech_director.clone());
+            team.team.leads.insert(tech.tech_director.clone());
         }
 
-        Ok(Self { org, teams })
+        Ok(Self { tech, teams })
     }
 
     pub fn all_members(&self) -> Vec<&str> {
@@ -64,16 +66,18 @@ impl GovernanceData {
     }
 }
 
-fn load_org(data_dir: &Path) -> Result<OrgFile, GovernanceError> {
-    let path = data_dir.join("org.toml");
+fn load_tech(data_dir: &Path) -> Result<TechConfig, GovernanceError> {
+    let path = data_dir.join("tech.yaml");
     if !path.exists() {
-        return Err(GovernanceError::MissingOrgFile(data_dir.to_path_buf()));
+        return Err(GovernanceError::MissingTechFile(data_dir.to_path_buf()));
     }
     let content = std::fs::read_to_string(&path).map_err(|e| GovernanceError::ReadFile {
         path: path.clone(),
         source: e,
     })?;
-    toml::from_str(&content).map_err(|e| GovernanceError::ParseToml { path, source: e })
+    serde_saphyr::from_str::<TechFile>(&content)
+        .map(|file| file.tech)
+        .map_err(|e| GovernanceError::ParseYaml { path, source: e })
 }
 
 fn load_teams(data_dir: &Path) -> Result<Vec<TeamFile>, GovernanceError> {
@@ -89,7 +93,7 @@ fn load_teams(data_dir: &Path) -> Result<Vec<TeamFile>, GovernanceError> {
         })?
         .filter_map(Result::ok)
         .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|ext| ext == "toml"))
+        .filter(|p| p.extension().is_some_and(|ext| ext == "yaml"))
         .collect();
     entries.sort();
 
@@ -100,7 +104,7 @@ fn load_teams(data_dir: &Path) -> Result<Vec<TeamFile>, GovernanceError> {
                 path: path.clone(),
                 source: e,
             })?;
-            toml::from_str(&content).map_err(|e| GovernanceError::ParseToml {
+            serde_saphyr::from_str(&content).map_err(|e| GovernanceError::ParseYaml {
                 path: path.clone(),
                 source: e,
             })
@@ -115,8 +119,8 @@ fn load_teams(data_dir: &Path) -> Result<Vec<TeamFile>, GovernanceError> {
 }
 
 // Forgejo usernames are case-insensitive, lowercase them to keep terraform resource keys stable
-fn normalize_usernames(org: &mut OrgFile, teams: &mut [TeamFile]) {
-    org.org.tech_director = org.org.tech_director.to_lowercase();
+fn normalize_usernames(tech: &mut TechConfig, teams: &mut [TeamFile]) {
+    tech.tech_director = tech.tech_director.to_lowercase();
     for team in teams {
         lowercase(&mut team.team.leads);
         lowercase(&mut team.team.group.members);

@@ -154,8 +154,7 @@ fn google_group_email_valid(email: &str) -> bool {
 
 fn validate_google_groups(data: &GovernanceData, errors: &mut Vec<ValidationError>) {
     let mut seen: HashSet<&str> = data
-        .org
-        .org
+        .tech
         .google_groups
         .iter()
         .flat_map(|gg| [gg.admin.as_str(), gg.ops.as_str(), gg.tech.as_str()])
@@ -340,7 +339,7 @@ fn check_slack_channel(channel_id: &str, token: &str) -> Result<(), ValidationEr
 }
 
 fn validate_identities(data: &GovernanceData, errors: &mut Vec<ValidationError>) {
-    let Some(keycloak_conf) = &data.org.org.keycloak else {
+    let Some(keycloak_conf) = &data.tech.keycloak else {
         return;
     };
 
@@ -364,19 +363,19 @@ fn validate_identities(data: &GovernanceData, errors: &mut Vec<ValidationError>)
         }
     };
 
-    let org = &data.org.org;
+    let tech = &data.tech;
     let mut required_providers: Vec<&str> = Vec::new();
-    if org.forgejo.is_some() {
+    if tech.forgejo.is_some() {
         required_providers.push("cmu-dev");
     }
-    if org
+    if tech
         .communication
         .as_ref()
         .is_some_and(|c| !c.discord_guild_id.is_empty())
     {
         required_providers.push("discord");
     }
-    if org
+    if tech
         .communication
         .as_ref()
         .is_some_and(|c| !c.slack_workspace.is_empty())
@@ -402,7 +401,7 @@ fn validate_identities(data: &GovernanceData, errors: &mut Vec<ValidationError>)
             let errs = &collected_errors;
             let needs_apple = apple_users.contains_key(username);
 
-            let forgejo_url = org
+            let forgejo_url = tech
                 .forgejo
                 .as_ref()
                 .map(|f| f.url.to_string())

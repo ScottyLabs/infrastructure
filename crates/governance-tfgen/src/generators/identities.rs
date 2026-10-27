@@ -9,7 +9,7 @@ pub fn generate_identity_data_sources() -> TfJsonFile {
         "external",
         "identities",
         json!({
-            "program": ["governance", "--data-dir", "../../data", "resolve-identities"],
+            "program": ["governance", "--data-dir", "../../../data", "resolve-identities"],
         }),
     );
 

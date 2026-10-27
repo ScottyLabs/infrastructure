@@ -19,18 +19,16 @@ pub struct BridgeIdentityLink {
 
 pub fn generate_bridge_identity_map(data: &GovernanceData) -> Result<BridgeIdentityMap, String> {
     let comm = data
-        .org
-        .org
+        .tech
         .communication
         .as_ref()
-        .ok_or_else(|| "org.communication not configured".to_string())?;
+        .ok_or_else(|| "tech.communication not configured".to_string())?;
 
     let keycloak_conf = data
-        .org
-        .org
+        .tech
         .keycloak
         .as_ref()
-        .ok_or_else(|| "org.keycloak not configured".to_string())?;
+        .ok_or_else(|| "tech.keycloak not configured".to_string())?;
 
     let client_id = std::env::var("KEYCLOAK_CLIENT_ID")
         .map_err(|_| "KEYCLOAK_CLIENT_ID not set".to_string())?;
@@ -45,8 +43,7 @@ pub fn generate_bridge_identity_map(data: &GovernanceData) -> Result<BridgeIdent
     )?;
 
     let forgejo_url = data
-        .org
-        .org
+        .tech
         .forgejo
         .as_ref()
         .map(|f| f.url.to_string())
