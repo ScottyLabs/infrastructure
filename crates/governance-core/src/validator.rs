@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::thread;
 
 use parking_lot::Mutex;
@@ -85,21 +85,22 @@ fn validate_repo_names(data: &GovernanceData, errors: &mut Vec<ValidationError>)
 fn validate_groups(data: &GovernanceData, errors: &mut Vec<ValidationError>) {
     for team in &data.teams {
         for group in team.team.groups() {
-            validate_leads_not_members(group, errors);
+            validate_leads_not_members(&team.team.leads, group, errors);
             validate_oidc_groups(group, errors);
         }
     }
 }
 
-fn validate_leads_not_members(group: &GroupFields, errors: &mut Vec<ValidationError>) {
-    let leads: HashSet<&str> = group.leads.iter().map(String::as_str).collect();
-    for member in &group.members {
-        if leads.contains(member.as_str()) {
-            errors.push(ValidationError::LeadAlsoMember {
-                team: group.slug.clone(),
-                lead: member.clone(),
-            });
-        }
+fn validate_leads_not_members(
+    leads: &BTreeSet<String>,
+    group: &GroupFields,
+    errors: &mut Vec<ValidationError>,
+) {
+    for member in group.members.intersection(leads) {
+        errors.push(ValidationError::LeadAlsoMember {
+            team: group.slug.clone(),
+            lead: member.clone(),
+        });
     }
 }
 

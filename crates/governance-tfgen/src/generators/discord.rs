@@ -79,14 +79,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
         }
 
         // All team members, including project members, get the team role
-        let all = team.team.group.all_members().chain(
-            team.team
-                .projects
-                .iter()
-                .flat_map(|p| p.group.all_members()),
-        );
-
-        for username in all {
+        for username in team.team.everyone() {
             let key = username.replace('-', "_");
             roles_by_user.entry(key).or_default().push(role_ref.clone());
         }

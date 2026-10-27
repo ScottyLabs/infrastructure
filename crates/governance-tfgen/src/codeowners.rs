@@ -1,5 +1,6 @@
+use std::collections::BTreeSet;
+
 use governance_core::loader::GovernanceData;
-use governance_schema::team::GroupFields;
 
 pub fn generate_codeowners(data: &GovernanceData) -> String {
     let td = &data.org.org.tech_director;
@@ -13,7 +14,7 @@ pub fn generate_codeowners(data: &GovernanceData) -> String {
     ];
 
     let teams = data.teams.iter().map(|team| {
-        let owners = team_lead_handles_with_global(&team.team.group, &global_owners);
+        let owners = team_lead_handles_with_global(&team.team.leads, &global_owners);
         format!(
             "/data/teams/{}.toml {}",
             team.team.group.slug,
@@ -42,12 +43,12 @@ fn team_owners(data: &GovernanceData, slug: &str, td_handle: &str) -> Vec<String
         .find(|t| t.team.group.slug == slug)
         .map_or_else(
             || vec![td_handle.to_string()],
-            |t| lead_handles(&t.team.group),
+            |t| lead_handles(&t.team.leads),
         )
 }
 
-fn team_lead_handles_with_global(group: &GroupFields, global: &[String]) -> Vec<String> {
-    let mut owners = lead_handles(group);
+fn team_lead_handles_with_global(leads: &BTreeSet<String>, global: &[String]) -> Vec<String> {
+    let mut owners = lead_handles(leads);
     for g in global {
         if !owners.contains(g) {
             owners.push(g.clone());
@@ -56,6 +57,6 @@ fn team_lead_handles_with_global(group: &GroupFields, global: &[String]) -> Vec<
     owners
 }
 
-fn lead_handles(group: &GroupFields) -> Vec<String> {
-    group.leads.iter().map(|l| format!("@{l}")).collect()
+fn lead_handles(leads: &BTreeSet<String>) -> Vec<String> {
+    leads.iter().map(|l| format!("@{l}")).collect()
 }

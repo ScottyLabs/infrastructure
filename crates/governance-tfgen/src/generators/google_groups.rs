@@ -20,7 +20,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
         .teams
         .iter()
         .filter(|t| t.team.group.slug == "devops")
-        .flat_map(|t| t.team.group.leads.iter().map(String::as_str));
+        .flat_map(|t| t.team.leads.iter().map(String::as_str));
     let all_leads = data.all_leads().into_iter().collect();
     let all_members = data.all_members().into_iter().collect();
 
@@ -43,12 +43,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
                 continue;
             }
 
-            let members: BTreeSet<&str> = team
-                .team
-                .group
-                .all_members()
-                .chain(project.group.all_members())
-                .collect();
+            let members: BTreeSet<&str> = team.team.project_members(project).collect();
 
             for group in &project.google_groups {
                 let local = group.email.split('@').next().unwrap_or_default();

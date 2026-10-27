@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use governance_core::loader::GovernanceData;
+use governance_schema::team::Repo;
 use serde_json::json;
 
 use super::identities;
@@ -58,42 +59,17 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
         let t = &team.team;
 
         for repo in &t.group.repos {
-            let Some(app) = &repo.features.mobile_app else {
-                continue;
-            };
-
-            for lead in &t.group.leads {
-                if lead.as_str() != tech_director {
-                    grants.insert((lead, &repo.name), (&app.google_play, true));
-                }
-            }
-            for member in &t.group.members {
-                if member.as_str() != tech_director {
-                    grants
-                        .entry((member, &repo.name))
-                        .or_insert((&app.google_play, false));
-                }
-            }
+            grant_repo(&mut grants, tech_director, repo, &t.leads, t.all_members());
         }
-
         for project in &t.projects {
             for repo in &project.group.repos {
-                let Some(app) = &repo.features.mobile_app else {
-                    continue;
-                };
-
-                for lead in t.group.leads.iter().chain(project.group.leads.iter()) {
-                    if lead.as_str() != tech_director {
-                        grants.insert((lead, &repo.name), (&app.google_play, true));
-                    }
-                }
-                for member in t.group.members.iter().chain(project.group.members.iter()) {
-                    if member.as_str() != tech_director {
-                        grants
-                            .entry((member, &repo.name))
-                            .or_insert((&app.google_play, false));
-                    }
-                }
+                grant_repo(
+                    &mut grants,
+                    tech_director,
+                    repo,
+                    &t.leads,
+                    t.project_members(project),
+                );
             }
         }
     }
@@ -135,4 +111,25 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
     }
 
     tf
+}
+
+fn grant_repo<'a>(
+    grants: &mut BTreeMap<(&'a str, &'a str), (&'a str, bool)>,
+    tech_director: &str,
+    repo: &'a Repo,
+    leads: &'a BTreeSet<String>,
+    members: impl Iterator<Item = &'a str>,
+) {
+    let Some(app) = &repo.features.mobile_app else {
+        return;
+    };
+
+    for lead in leads.iter().filter(|l| l.as_str() != tech_director) {
+        grants.insert((lead, &repo.name), (&app.google_play, true));
+    }
+    for member in members.filter(|m| *m != tech_director) {
+        grants
+            .entry((member, &repo.name))
+            .or_insert((&app.google_play, false));
+    }
 }

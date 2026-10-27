@@ -136,32 +136,22 @@ pub fn generate_group_memberships(data: &GovernanceData) -> TfJsonFile {
     };
 
     for team in &data.teams {
-        let slug = &team.team.group.slug;
+        let t = &team.team;
+        let slug = &t.group.slug;
+        let leads: Vec<String> = t.leads.iter().map(|s| user_id(s)).collect();
 
-        if team.team.has_team_group() {
-            let members = team.team.group.all_members().map(user_id).collect();
-            let leads = team.team.group.leads.iter().map(|s| user_id(s)).collect();
-            emit(&format!("project_{slug}"), members, leads);
+        if t.has_team_group() {
+            let members = t.all_members().map(user_id).collect();
+            emit(&format!("project_{slug}"), members, leads.clone());
         }
 
-        for project in &team.team.projects {
-            let project_slug = &project.group.slug;
-            let members = team
-                .team
-                .group
-                .all_members()
-                .chain(project.group.all_members())
-                .map(user_id)
-                .collect();
-            let leads = team
-                .team
-                .group
-                .leads
-                .iter()
-                .chain(project.group.leads.iter())
-                .map(|s| user_id(s))
-                .collect();
-            emit(&project_group_key(slug, project_slug), members, leads);
+        for project in &t.projects {
+            let members = t.project_members(project).map(user_id).collect();
+            emit(
+                &project_group_key(slug, &project.group.slug),
+                members,
+                leads.clone(),
+            );
         }
     }
 

@@ -166,14 +166,7 @@ pub fn generate_team_memberships(data: &GovernanceData) -> TfJsonFile {
         let slug = &team.team.group.slug;
         let team_id = format!("${{forgejo_team.{slug}.id}}");
 
-        let all = team.team.group.all_members().chain(
-            team.team
-                .projects
-                .iter()
-                .flat_map(|p| p.group.all_members()),
-        );
-
-        for username in all {
+        for username in team.team.everyone() {
             let key = username.replace('-', "_");
             tf.add_resource(
                 "forgejo_team_member",
@@ -188,7 +181,7 @@ pub fn generate_team_memberships(data: &GovernanceData) -> TfJsonFile {
 
     for scope in data.teams.iter().flat_map(lead_scopes) {
         let leads_id = format!("${{forgejo_team.{}.id}}", scope.key);
-        for username in scope.leads() {
+        for username in scope.leads {
             let key = username.replace('-', "_");
             tf.add_resource(
                 "forgejo_team_member",
@@ -204,7 +197,7 @@ pub fn generate_team_memberships(data: &GovernanceData) -> TfJsonFile {
     let all_leads: BTreeSet<&str> = data
         .teams
         .iter()
-        .flat_map(|t| t.team.group.leads.iter().map(String::as_str))
+        .flat_map(|t| t.team.leads.iter().map(String::as_str))
         .collect();
     for username in all_leads {
         let key = username.replace('-', "_");
@@ -499,13 +492,7 @@ struct LeadScope<'a> {
     description: String,
     team_slug: &'a str,
     group: &'a GroupFields,
-    team_leads: &'a BTreeSet<String>,
-}
-
-impl LeadScope<'_> {
-    fn leads(&self) -> impl Iterator<Item = &str> {
-        self.team_leads.union(&self.group.leads).map(String::as_str)
-    }
+    leads: &'a BTreeSet<String>,
 }
 
 fn lead_scopes(team: &TeamFile) -> impl Iterator<Item = LeadScope<'_>> {
@@ -517,7 +504,7 @@ fn lead_scopes(team: &TeamFile) -> impl Iterator<Item = LeadScope<'_>> {
         description: format!("{} leads", t.group.name),
         team_slug: slug,
         group: &t.group,
-        team_leads: &t.group.leads,
+        leads: &t.leads,
     })
     .chain(t.projects.iter().map(move |p| LeadScope {
         key: format!("{}_leads", p.group.slug),
@@ -525,7 +512,7 @@ fn lead_scopes(team: &TeamFile) -> impl Iterator<Item = LeadScope<'_>> {
         description: format!("{} leads", p.group.name),
         team_slug: slug,
         group: &p.group,
-        team_leads: &t.group.leads,
+        leads: &t.leads,
     }))
     .filter(|s| !s.group.repos.is_empty())
 }

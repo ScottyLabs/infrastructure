@@ -1,6 +1,6 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use governance_schema::team::{GroupFields, Repo};
+use governance_schema::team::Repo;
 
 use crate::loader::GovernanceData;
 
@@ -18,16 +18,19 @@ pub fn grants(data: &GovernanceData) -> BTreeMap<&str, AppStoreTier> {
 
     for team in &data.teams {
         let t = &team.team;
-
-        if has_app(&t.group.repos) {
-            grant_group(&mut grants, &t.group);
+        let mut projects = t
+            .projects
+            .iter()
+            .filter(|p| has_app(&p.group.repos))
+            .peekable();
+        if !has_app(&t.group.repos) && projects.peek().is_none() {
+            continue;
         }
 
-        for project in &t.projects {
-            if has_app(&project.group.repos) {
-                grant_group(&mut grants, &t.group);
-                grant_group(&mut grants, &project.group);
-            }
+        grant(&mut grants, &t.leads, AppStoreTier::Lead);
+        grant(&mut grants, &t.group.members, AppStoreTier::Member);
+        for project in projects {
+            grant(&mut grants, &project.group.members, AppStoreTier::Member);
         }
     }
 
@@ -47,11 +50,12 @@ fn has_app(repos: &[Repo]) -> bool {
     })
 }
 
-fn grant_group<'a>(grants: &mut BTreeMap<&'a str, AppStoreTier>, group: &'a GroupFields) {
-    let leads = group.leads.iter().map(|u| (u, AppStoreTier::Lead));
-    let members = group.members.iter().map(|u| (u, AppStoreTier::Member));
-
-    for (username, tier) in leads.chain(members) {
+fn grant<'a>(
+    grants: &mut BTreeMap<&'a str, AppStoreTier>,
+    users: &'a BTreeSet<String>,
+    tier: AppStoreTier,
+) {
+    for username in users {
         let entry = grants.entry(username.as_str()).or_insert(tier);
         *entry = (*entry).max(tier);
     }

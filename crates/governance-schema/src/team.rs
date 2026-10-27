@@ -15,8 +15,6 @@ pub struct GroupFields {
     pub description: Option<String>,
     pub public_url: Option<String>,
     #[serde(default)]
-    pub leads: BTreeSet<String>,
-    #[serde(default)]
     pub members: BTreeSet<String>,
     #[serde(default)]
     pub repos: Vec<Repo>,
@@ -25,13 +23,6 @@ pub struct GroupFields {
 }
 
 impl GroupFields {
-    pub fn all_members(&self) -> impl Iterator<Item = &str> {
-        self.leads
-            .iter()
-            .chain(self.members.iter())
-            .map(String::as_str)
-    }
-
     pub fn oidc_groups(&self) -> impl Iterator<Item = &str> {
         self.repos
             .iter()
@@ -46,10 +37,35 @@ pub struct Team {
     #[serde(flatten)]
     pub group: GroupFields,
     #[serde(default)]
+    pub leads: BTreeSet<String>,
+    #[serde(default)]
     pub projects: Vec<Project>,
 }
 
 impl Team {
+    /// The team's leads and members, without its projects' members
+    pub fn all_members(&self) -> impl Iterator<Item = &str> {
+        self.leads
+            .iter()
+            .chain(self.group.members.iter())
+            .map(String::as_str)
+    }
+
+    /// A project's members, which include the team's leads and members
+    pub fn project_members<'a>(&'a self, project: &'a Project) -> impl Iterator<Item = &'a str> {
+        self.all_members()
+            .chain(project.group.members.iter().map(String::as_str))
+    }
+
+    /// The team's leads and members, and every project's members
+    pub fn everyone(&self) -> impl Iterator<Item = &str> {
+        self.all_members().chain(
+            self.projects
+                .iter()
+                .flat_map(|p| p.group.members.iter().map(String::as_str)),
+        )
+    }
+
     pub fn groups(&self) -> impl Iterator<Item = &GroupFields> {
         std::iter::once(&self.group).chain(self.projects.iter().map(|p| &p.group))
     }
@@ -81,7 +97,7 @@ impl Team {
 pub struct Project {
     #[serde(flatten)]
     pub group: GroupFields,
-    /// Google Groups synced with the project's leads and members
+    /// Google Groups synced with the project's members
     #[serde(default)]
     pub google_groups: Vec<GoogleGroup>,
 }

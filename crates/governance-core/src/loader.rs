@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use governance_schema::org::OrgFile;
@@ -17,19 +18,14 @@ impl GovernanceData {
         normalize_usernames(&mut org, &mut teams);
 
         for team in &mut teams {
-            team.team.group.leads.insert(org.org.tech_director.clone());
+            team.team.leads.insert(org.org.tech_director.clone());
         }
 
         Ok(Self { org, teams })
     }
 
     pub fn all_members(&self) -> Vec<&str> {
-        let mut members: Vec<&str> = self
-            .teams
-            .iter()
-            .flat_map(|t| t.team.groups())
-            .flat_map(GroupFields::all_members)
-            .collect();
+        let mut members: Vec<&str> = self.teams.iter().flat_map(|t| t.team.everyone()).collect();
         members.sort_unstable();
         members.dedup();
         members
@@ -39,8 +35,7 @@ impl GovernanceData {
         let mut leads: Vec<&str> = self
             .teams
             .iter()
-            .flat_map(|t| t.team.groups())
-            .flat_map(|g| g.leads.iter().map(String::as_str))
+            .flat_map(|t| t.team.leads.iter().map(String::as_str))
             .collect();
         leads.sort_unstable();
         leads.dedup();
@@ -123,18 +118,17 @@ fn load_teams(data_dir: &Path) -> Result<Vec<TeamFile>, GovernanceError> {
 fn normalize_usernames(org: &mut OrgFile, teams: &mut [TeamFile]) {
     org.org.tech_director = org.org.tech_director.to_lowercase();
     for team in teams {
-        normalize_group(&mut team.team.group);
+        lowercase(&mut team.team.leads);
+        lowercase(&mut team.team.group.members);
         for project in &mut team.team.projects {
-            normalize_group(&mut project.group);
+            lowercase(&mut project.group.members);
         }
     }
 }
 
-fn normalize_group(group: &mut GroupFields) {
-    for users in [&mut group.leads, &mut group.members] {
-        *users = std::mem::take(users)
-            .into_iter()
-            .map(|u| u.to_lowercase())
-            .collect();
-    }
+fn lowercase(users: &mut BTreeSet<String>) {
+    *users = std::mem::take(users)
+        .into_iter()
+        .map(|u| u.to_lowercase())
+        .collect();
 }

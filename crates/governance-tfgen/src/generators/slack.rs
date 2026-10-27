@@ -39,17 +39,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
         let slug = &team.team.group.slug;
         let channel_ids = slack_channel_ids(team);
 
-        let all: Vec<&str> = team
-            .team
-            .group
-            .all_members()
-            .chain(
-                team.team
-                    .projects
-                    .iter()
-                    .flat_map(|p| p.group.all_members()),
-            )
-            .collect();
+        let all: Vec<&str> = team.team.everyone().collect();
 
         for (ch_idx, channel_id) in channel_ids.iter().enumerate() {
             for username in &all {

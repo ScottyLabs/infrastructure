@@ -15,35 +15,17 @@ pub fn invite_roster(data: &GovernanceData) -> BTreeMap<String, bool> {
     let mut roster: BTreeMap<String, bool> = BTreeMap::new();
 
     for team in &data.teams {
-        let group = &team.team.group;
+        let t = &team.team;
 
-        if group.slug == "devops" {
-            for user in group.all_members() {
+        if t.group.slug == "devops" {
+            for user in t.everyone() {
                 roster.insert(user.to_string(), true);
-            }
-            for project in &team.team.projects {
-                for user in project.group.all_members() {
-                    roster.insert(user.to_string(), true);
-                }
             }
             continue;
         }
 
-        if group.repos.iter().any(|r| r.features.posthog.is_some()) {
-            for lead in &group.leads {
-                roster.entry(lead.clone()).or_insert(false);
-            }
-        }
-        for project in &team.team.projects {
-            if !project
-                .group
-                .repos
-                .iter()
-                .any(|r| r.features.posthog.is_some())
-            {
-                continue;
-            }
-            for lead in group.leads.iter().chain(project.group.leads.iter()) {
+        if t.repos().any(|r| r.features.posthog.is_some()) {
+            for lead in &t.leads {
                 roster.entry(lead.clone()).or_insert(false);
             }
         }

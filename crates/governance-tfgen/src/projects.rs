@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use governance_core::loader::GovernanceData;
 use governance_schema::team::GroupFields;
 use serde::Serialize;
@@ -30,13 +32,19 @@ pub fn generate_projects(data: &GovernanceData) -> String {
                         .filter(|g| g.public_url.is_none()),
                 )
                 .collect();
-            cards.push(card(&t.group, url, &groups, &groups));
+            cards.push(card(&t.group, url, &t.leads, &groups, &groups));
         }
 
         for project in &t.projects {
             if let Some(url) = project.group.public_url.as_deref() {
-                let roster = [&t.group, &project.group];
-                cards.push(card(&project.group, url, &roster, &[&project.group]));
+                let member_groups = [&t.group, &project.group];
+                cards.push(card(
+                    &project.group,
+                    url,
+                    &t.leads,
+                    &member_groups,
+                    &[&project.group],
+                ));
             }
         }
     }
@@ -46,11 +54,12 @@ pub fn generate_projects(data: &GovernanceData) -> String {
     out
 }
 
-// Leads and members span roster, repos come only from repo_groups
+// Members span member_groups, repos come only from repo_groups
 fn card(
     group: &GroupFields,
     url: &str,
-    roster: &[&GroupFields],
+    leads: &BTreeSet<String>,
+    member_groups: &[&GroupFields],
     repo_groups: &[&GroupFields],
 ) -> ProjectCard {
     ProjectCard {
@@ -58,8 +67,8 @@ fn card(
         name: group.name.clone(),
         description: group.description.clone(),
         url: url.to_string(),
-        leads: dedup(roster.iter().flat_map(|g| g.leads.iter())),
-        members: dedup(roster.iter().flat_map(|g| g.members.iter())),
+        leads: leads.iter().cloned().collect(),
+        members: dedup(member_groups.iter().flat_map(|g| g.members.iter())),
         repos: repo_groups
             .iter()
             .flat_map(|g| g.repos.iter())
