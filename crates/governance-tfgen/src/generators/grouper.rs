@@ -48,8 +48,8 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
     let mut sl_admin = vec![tech.director];
     sl_admin.extend(tech.devops_lead);
     let sl_admin = g.rollup("access:sl-admin", sl_admin);
-    // Lets its members pick it in the Grouper UI, such as for privilege inheritance
-    g.privileges(&sl_admin, &sl_admin, &["view"]);
+    // Lets its members pick it in the Grouper UI, which only offers groups they can read
+    g.privileges(&sl_admin, &sl_admin, &["read"]);
 
     let mut sl_ops = vec![tech.roles];
     if data.committees.committees.other.contains_key("labrador") {
