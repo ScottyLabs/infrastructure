@@ -9,6 +9,9 @@ use crate::tf_json::TfJsonFile;
 
 const ROOT: &str = "Community:Department:ScottyLabs";
 
+// Lets a group's members edit another group's members in the Grouper UI
+const EDIT: &[&str] = &["read", "update"];
+
 pub fn generate(data: &GovernanceData) -> TfJsonFile {
     let mut g = Grouper::default();
 
@@ -44,7 +47,9 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
 
     let mut sl_admin = vec![tech.director];
     sl_admin.extend(tech.devops_lead);
-    g.rollup("access:sl-admin", sl_admin);
+    let sl_admin = g.rollup("access:sl-admin", sl_admin);
+    // Lets its members pick it in the Grouper UI, such as for privilege inheritance
+    g.privileges(&sl_admin, &sl_admin, &["view"]);
 
     let mut sl_ops = vec![tech.roles];
     if data.committees.committees.other.contains_key("labrador") {
@@ -94,7 +99,7 @@ impl Grouper {
             None,
             [committee.director.as_str()],
         );
-        self.privileges(&general, &director);
+        self.privileges(&general, &director, EDIT);
 
         let mut roles = vec![director.clone()];
         roles.extend(self.roles(&base, &committee.roles));
@@ -108,11 +113,11 @@ impl Grouper {
             self.folder(&team_base, Some(&team.name));
             self.folder(&format!("{team_base}:roles"), None);
             let team_general = self.group(&format!("{team_base}:general"), None);
-            self.privileges(&team_general, &director);
+            self.privileges(&team_general, &director, EDIT);
 
             let team_roles = self.roles(&team_base, &team.roles);
             let team_all = self.rollup(&format!("{team_base}:roles:all"), team_roles);
-            self.privileges(&team_general, &team_all);
+            self.privileges(&team_general, &team_all, EDIT);
             roles.push(team_all.clone());
 
             let team_members = vec![team_general, team_all];
@@ -250,13 +255,13 @@ impl Grouper {
         group
     }
 
-    /// Lets the members of `editors` edit the members of `group` in the Grouper UI
-    fn privileges(&mut self, group: &str, editors: &str) {
-        let name = format!("{}__by__{}", ref_key(group), ref_key(editors));
+    /// Gives the members of `subject` privileges on `group`
+    fn privileges(&mut self, group: &str, subject: &str, privileges: &[&str]) {
+        let name = format!("{}__by__{}", ref_key(group), ref_key(subject));
         let body = json!({
             "group": group,
-            "subject_group": editors,
-            "privileges": ["read", "update"],
+            "subject_group": subject,
+            "privileges": privileges,
         });
         self.tf
             .add_resource("grouper_group_privileges", &name, body);
