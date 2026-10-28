@@ -1,8 +1,10 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use governance_schema::committees::CommitteesFile;
 use governance_schema::team::{GroupFields, Repo, TeamFile};
 use governance_schema::tech::{TechConfig, TechFile};
+use serde::de::DeserializeOwned;
 
 use crate::error::GovernanceError;
 
@@ -10,20 +12,31 @@ use crate::error::GovernanceError;
 #[derive(serde::Serialize)]
 pub struct GovernanceData {
     pub tech: TechConfig,
+    pub committees: CommitteesFile,
     pub teams: Vec<TeamFile>,
 }
 
 impl GovernanceData {
     pub fn load(data_dir: &Path) -> Result<Self, GovernanceError> {
-        let mut tech = load_tech(data_dir)?;
+        let tech = load_tech(data_dir)?;
+        let mut committees = load_committees(data_dir)?;
         let mut teams = load_teams(data_dir)?;
-        normalize_andrew_ids(&mut tech, &mut teams);
+        normalize_andrew_ids(&mut committees, &mut teams);
 
+        let tech_director = &committees.committees.tech.director;
         for team in &mut teams {
-            team.team.leads.insert(tech.tech_director.clone());
+            team.team.leads.insert(tech_director.clone());
         }
 
-        Ok(Self { tech, teams })
+        Ok(Self {
+            tech,
+            committees,
+            teams,
+        })
+    }
+
+    pub fn tech_director(&self) -> &str {
+        &self.committees.committees.tech.director
     }
 
     pub fn all_members(&self) -> Vec<&str> {
@@ -71,13 +84,17 @@ fn load_tech(data_dir: &Path) -> Result<TechConfig, GovernanceError> {
     if !path.exists() {
         return Err(GovernanceError::MissingTechFile(data_dir.to_path_buf()));
     }
-    let content = std::fs::read_to_string(&path).map_err(|e| GovernanceError::ReadFile {
-        path: path.clone(),
-        source: e,
-    })?;
-    serde_saphyr::from_str::<TechFile>(&content)
-        .map(|file| file.tech)
-        .map_err(|e| GovernanceError::ParseYaml { path, source: e })
+    read_yaml::<TechFile>(&path).map(|file| file.tech)
+}
+
+fn load_committees(data_dir: &Path) -> Result<CommitteesFile, GovernanceError> {
+    let path = data_dir.join("committees.yaml");
+    if !path.exists() {
+        return Err(GovernanceError::MissingCommitteesFile(
+            data_dir.to_path_buf(),
+        ));
+    }
+    read_yaml(&path)
 }
 
 fn load_teams(data_dir: &Path) -> Result<Vec<TeamFile>, GovernanceError> {
@@ -99,16 +116,7 @@ fn load_teams(data_dir: &Path) -> Result<Vec<TeamFile>, GovernanceError> {
 
     let teams = entries
         .iter()
-        .map(|path| -> Result<TeamFile, GovernanceError> {
-            let content = std::fs::read_to_string(path).map_err(|e| GovernanceError::ReadFile {
-                path: path.clone(),
-                source: e,
-            })?;
-            serde_saphyr::from_str(&content).map_err(|e| GovernanceError::ParseYaml {
-                path: path.clone(),
-                source: e,
-            })
-        })
+        .map(|path| read_yaml(path))
         .collect::<Result<Vec<_>, _>>()?;
 
     if teams.is_empty() {
@@ -119,8 +127,24 @@ fn load_teams(data_dir: &Path) -> Result<Vec<TeamFile>, GovernanceError> {
 }
 
 // Andrew IDs are case-insensitive, lowercase them to keep terraform resource keys stable
-fn normalize_andrew_ids(tech: &mut TechConfig, teams: &mut [TeamFile]) {
-    tech.tech_director = tech.tech_director.to_lowercase();
+fn normalize_andrew_ids(committees: &mut CommitteesFile, teams: &mut [TeamFile]) {
+    committees.director = committees.director.to_lowercase();
+
+    let tech = &mut committees.committees.tech;
+    tech.director = tech.director.to_lowercase();
+
+    for committee in committees.committees.other.values_mut() {
+        committee.director = committee.director.to_lowercase();
+        let team_roles = committee
+            .teams
+            .values_mut()
+            .flat_map(|t| t.roles.values_mut());
+
+        for role in committee.roles.values_mut().chain(team_roles) {
+            lowercase(&mut role.members);
+        }
+    }
+
     for team in teams {
         lowercase(&mut team.team.leads);
         lowercase(&mut team.team.group.members);
@@ -135,4 +159,15 @@ fn lowercase(users: &mut BTreeSet<String>) {
         .into_iter()
         .map(|u| u.to_lowercase())
         .collect();
+}
+
+fn read_yaml<T: DeserializeOwned>(path: &Path) -> Result<T, GovernanceError> {
+    let content = std::fs::read_to_string(path).map_err(|e| GovernanceError::ReadFile {
+        path: path.to_path_buf(),
+        source: e,
+    })?;
+    serde_saphyr::from_str(&content).map_err(|e| GovernanceError::ParseYaml {
+        path: path.to_path_buf(),
+        source: Box::new(e),
+    })
 }

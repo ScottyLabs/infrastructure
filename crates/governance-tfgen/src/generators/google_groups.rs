@@ -12,7 +12,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
         return tf;
     };
 
-    let td = data.tech.tech_director.as_str();
+    let td = data.tech_director();
     let td_only = BTreeSet::from([td]);
 
     let devops_leads = data

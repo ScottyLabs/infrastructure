@@ -324,6 +324,12 @@ fn cmd_schema(output_dir: &Path) -> anyhow::Result<()> {
         serde_json::to_string_pretty(&team_schema)?,
     )?;
 
+    let committees_schema = schemars::schema_for!(governance_schema::committees::CommitteesFile);
+    std::fs::write(
+        output_dir.join("committees.schema.json"),
+        serde_json::to_string_pretty(&committees_schema)?,
+    )?;
+
     eprintln!("wrote schemas to {}", output_dir.display());
     Ok(())
 }
@@ -363,7 +369,7 @@ fn cmd_resolve_identities(data_dir: &Path) -> anyhow::Result<()> {
     let forgejo_url = data.tech.forgejo.as_ref().map(|f| f.url.as_str());
 
     let mut andrew_ids = data.all_members();
-    andrew_ids.push(data.tech.tech_director.as_str());
+    andrew_ids.push(data.tech_director());
     andrew_ids.sort_unstable();
     andrew_ids.dedup();
 

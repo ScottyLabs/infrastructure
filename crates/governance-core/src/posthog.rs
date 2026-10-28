@@ -30,7 +30,7 @@ pub fn invite_roster(data: &GovernanceData) -> BTreeMap<String, bool> {
         }
     }
 
-    roster.remove(&data.tech.tech_director);
+    roster.remove(data.tech_director());
     roster
 }
 

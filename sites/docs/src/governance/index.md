@@ -3,3 +3,4 @@
 Governance declares the Tech Committee's teams, projects, and members in `data/`, and provisions them across ScottyLabs' services with OpenTofu and Atlantis.
 
 - [Enabling Features](features.md)
+- [Grouper](grouper.md)

@@ -1,8 +1,9 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::thread;
 
 use parking_lot::Mutex;
 
+use governance_schema::committees::Role;
 use governance_schema::team::{Channel, GoogleGroupKind, GroupFields};
 
 use crate::error::ValidationError;
@@ -19,6 +20,7 @@ pub fn validate(data: &GovernanceData) -> Vec<ValidationError> {
     validate_google_groups(data, &mut errors);
     validate_email(data, &mut errors);
     validate_identities(data, &mut errors);
+    validate_committees(data, &mut errors);
 
     errors
 }
@@ -104,11 +106,48 @@ fn validate_leads_not_members(
     }
 }
 
-fn oidc_group_name_valid(name: &str) -> bool {
+fn slug_valid(name: &str) -> bool {
     !name.is_empty()
         && name
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+// Committee, team, and role slugs become Grouper folder and group names
+fn validate_committees(data: &GovernanceData, errors: &mut Vec<ValidationError>) {
+    for (slug, committee) in &data.committees.committees.other {
+        let path = format!("committees.{slug}");
+        check_committee_slug(&path, slug, errors);
+        check_role_slugs(&path, &committee.roles, &["all", "director"], errors);
+
+        for (team_slug, team) in &committee.teams {
+            let path = format!("{path}.teams.{team_slug}");
+            check_committee_slug(&path, team_slug, errors);
+            check_role_slugs(&path, &team.roles, &["all"], errors);
+        }
+    }
+}
+
+fn check_role_slugs(
+    parent: &str,
+    roles: &BTreeMap<String, Role>,
+    reserved: &[&str],
+    errors: &mut Vec<ValidationError>,
+) {
+    for slug in roles.keys() {
+        let path = format!("{parent}.roles.{slug}");
+        if reserved.contains(&slug.as_str()) {
+            errors.push(ValidationError::ReservedCommitteeSlug(path));
+        } else {
+            check_committee_slug(&path, slug, errors);
+        }
+    }
+}
+
+fn check_committee_slug(path: &str, slug: &str, errors: &mut Vec<ValidationError>) {
+    if !slug_valid(slug) {
+        errors.push(ValidationError::InvalidCommitteeSlug(path.to_owned()));
+    }
 }
 
 fn validate_oidc_groups(group: &GroupFields, errors: &mut Vec<ValidationError>) {
@@ -119,7 +158,7 @@ fn validate_oidc_groups(group: &GroupFields, errors: &mut Vec<ValidationError>) 
         };
 
         for name in &oidc.groups {
-            if !oidc_group_name_valid(name) {
+            if !slug_valid(name) {
                 errors.push(ValidationError::InvalidOidcGroup {
                     repo: repo.name.clone(),
                     name: name.clone(),

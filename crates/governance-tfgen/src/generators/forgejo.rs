@@ -134,7 +134,7 @@ pub fn generate_teams(data: &GovernanceData) -> TfJsonFile {
         );
     }
 
-    // Owns tech.yaml and governance's code in CODEOWNERS
+    // Owns tech.yaml, committees.yaml, and governance's code in CODEOWNERS
     tf.add_resource(
         "forgejo_team",
         "tech_director",
@@ -210,7 +210,7 @@ pub fn generate_team_memberships(data: &GovernanceData) -> TfJsonFile {
         }
     }
 
-    let director = data.tech.tech_director.replace('-', "_");
+    let director = data.tech_director().replace('-', "_");
     tf.add_resource(
         "forgejo_team_member",
         &format!("tech_director_{director}"),

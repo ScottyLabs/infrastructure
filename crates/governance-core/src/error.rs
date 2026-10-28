@@ -11,11 +11,14 @@ pub enum GovernanceError {
     #[error("failed to parse {path}: {source}")]
     ParseYaml {
         path: PathBuf,
-        source: serde_saphyr::Error,
+        source: Box<serde_saphyr::Error>,
     },
 
     #[error("missing tech.yaml in {0}")]
     MissingTechFile(PathBuf),
+
+    #[error("missing committees.yaml in {0}")]
+    MissingCommitteesFile(PathBuf),
 
     #[error("no team files found in {0}")]
     NoTeamFiles(PathBuf),
@@ -46,6 +49,12 @@ pub enum ValidationError {
 
     #[error("group {group}: duplicate oidc group {name}")]
     DuplicateOidcGroup { group: String, name: String },
+
+    #[error("committees.yaml: invalid slug at {0} (use lowercase letters, digits, and dashes)")]
+    InvalidCommitteeSlug(String),
+
+    #[error("committees.yaml: {0} is reserved by governance")]
+    ReservedCommitteeSlug(String),
 
     #[error(
         "project {project}: invalid google group {email:?} (use a lowercase @andrew.cmu.edu address)"

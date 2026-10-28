@@ -35,7 +35,7 @@ pub fn grants(data: &GovernanceData) -> BTreeMap<&str, AppStoreTier> {
     }
 
     if !grants.is_empty() {
-        grants.insert(data.tech.tech_director.as_str(), AppStoreTier::Admin);
+        grants.insert(data.tech_director(), AppStoreTier::Admin);
     }
 
     grants

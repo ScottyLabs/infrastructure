@@ -9,7 +9,6 @@ pub struct TechFile {
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct TechConfig {
     pub name: String,
-    pub tech_director: String,
     pub forgejo: Option<ForgejoConfig>,
     pub github: Option<GithubConfig>,
     pub communication: Option<CommunicationConfig>,

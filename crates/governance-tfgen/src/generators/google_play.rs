@@ -35,7 +35,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
         return tf;
     }
 
-    let tech_director = data.tech.tech_director.as_str();
+    let tech_director = data.tech_director();
 
     let member_perms: BTreeSet<&str> = MEMBER_PERMISSIONS.iter().copied().collect();
     let lead_perms: BTreeSet<&str> = member_perms
