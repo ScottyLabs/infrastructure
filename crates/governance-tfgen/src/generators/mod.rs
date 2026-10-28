@@ -6,6 +6,7 @@ pub mod forgejo;
 pub mod github;
 pub mod google_groups;
 pub mod google_play;
+pub mod grouper;
 pub mod identities;
 pub mod keycloak;
 pub mod litellm;

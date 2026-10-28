@@ -1,0 +1,299 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use governance_core::loader::GovernanceData;
+use governance_schema::committees::{Committee, Role};
+use governance_schema::team::{Repo, Team};
+use serde_json::json;
+
+use crate::tf_json::TfJsonFile;
+
+const ROOT: &str = "Community:Department:ScottyLabs";
+
+pub fn generate(data: &GovernanceData) -> TfJsonFile {
+    let mut g = Grouper::default();
+
+    g.folder("ref", None);
+    g.folder("ref:roles", None);
+    g.folder("ref:committees", None);
+    let director = g.leaf(
+        "ref:roles:director",
+        None,
+        [data.committees.director.as_str()],
+    );
+
+    let tech = g.tech(data);
+    let mut members = vec![tech.members];
+    let mut directors = vec![director.clone(), tech.director.clone()];
+    let mut officers = vec![director, tech.roles.clone()];
+
+    for (slug, committee) in &data.committees.committees.other {
+        let c = g.committee(slug, committee);
+        members.push(c.members);
+        directors.push(c.director);
+        officers.push(c.roles);
+    }
+
+    g.rollup("ref:members", members);
+    g.rollup("ref:roles:exec", directors);
+    g.rollup("ref:roles:officers", officers);
+
+    g.folder("access", None);
+    let mut google_play = vec![tech.director.clone()];
+    google_play.extend(tech.google_play);
+    g.rollup("access:google-play", google_play);
+
+    let mut sl_admin = vec![tech.director];
+    sl_admin.extend(tech.devops_lead);
+    g.rollup("access:sl-admin", sl_admin);
+
+    let mut sl_ops = vec![tech.roles];
+    if data.committees.committees.other.contains_key("labrador") {
+        sl_ops.push(group_ref("ref:committees:labrador:roles:all"));
+    }
+    g.rollup("access:sl-ops", sl_ops);
+
+    g.tf
+}
+
+/// References to the groups of a committee that `ref` and `access` nest
+struct CommitteeGroups {
+    members: String,
+    director: String,
+    roles: String,
+}
+
+struct TechGroups {
+    members: String,
+    director: String,
+    roles: String,
+    devops_lead: Option<String>,
+    google_play: Vec<String>,
+}
+
+/// A governance project, or a governance team without projects
+struct TechProject<'a> {
+    slug: &'a str,
+    name: &'a str,
+    people: BTreeSet<&'a str>,
+    repos: &'a [Repo],
+}
+
+#[derive(Default)]
+struct Grouper {
+    tf: TfJsonFile,
+}
+
+impl Grouper {
+    fn committee(&mut self, slug: &str, committee: &Committee) -> CommitteeGroups {
+        let base = format!("ref:committees:{slug}");
+        self.folder(&base, Some(&committee.name));
+        self.folder(&format!("{base}:roles"), None);
+        let general = self.group(&format!("{base}:general"), None);
+        let director = self.leaf(
+            &format!("{base}:roles:director"),
+            None,
+            [committee.director.as_str()],
+        );
+        self.privileges(&general, &director);
+
+        let mut roles = vec![director.clone()];
+        roles.extend(self.roles(&base, &committee.roles));
+        let mut members = vec![general];
+
+        if !committee.teams.is_empty() {
+            self.folder(&format!("{base}:teams"), None);
+        }
+        for (team_slug, team) in &committee.teams {
+            let team_base = format!("{base}:teams:{team_slug}");
+            self.folder(&team_base, Some(&team.name));
+            self.folder(&format!("{team_base}:roles"), None);
+            let team_general = self.group(&format!("{team_base}:general"), None);
+            self.privileges(&team_general, &director);
+
+            let team_roles = self.roles(&team_base, &team.roles);
+            let team_all = self.rollup(&format!("{team_base}:roles:all"), team_roles);
+            self.privileges(&team_general, &team_all);
+            roles.push(team_all.clone());
+
+            let team_members = vec![team_general, team_all];
+            members.push(self.rollup(&format!("{team_base}:members"), team_members));
+        }
+
+        let all = self.rollup(&format!("{base}:roles:all"), roles);
+        members.push(all.clone());
+        CommitteeGroups {
+            members: self.rollup(&format!("{base}:members"), members),
+            director,
+            roles: all,
+        }
+    }
+
+    fn tech(&mut self, data: &GovernanceData) -> TechGroups {
+        let base = "ref:committees:tech";
+        let tech_director = data.tech_director();
+        self.folder(base, Some(&data.committees.committees.tech.name));
+        self.folder(&format!("{base}:roles"), None);
+        self.folder(&format!("{base}:teams"), None);
+        let director = self.leaf(&format!("{base}:roles:director"), None, [tech_director]);
+
+        let mut roles = vec![director.clone()];
+        let mut members = Vec::new();
+        let mut devops_lead = None;
+        let mut google_play = Vec::new();
+
+        for file in &data.teams {
+            let team = &file.team;
+            let slug = &team.group.slug;
+            // The loader adds the tech director to every team's leads
+            let leads = team
+                .leads
+                .iter()
+                .map(String::as_str)
+                .filter(|l| *l != tech_director);
+            let lead = self.leaf(&format!("{base}:roles:{slug}-lead"), None, leads);
+            roles.push(lead.clone());
+            if slug == "devops" {
+                devops_lead = Some(lead.clone());
+            }
+
+            for project in tech_projects(team) {
+                let project_base = format!("{base}:teams:{}", project.slug);
+                self.folder(&project_base, Some(project.name));
+                let general = project
+                    .people
+                    .into_iter()
+                    .filter(|p| !team.leads.contains(*p));
+                let general = self.leaf(&format!("{project_base}:general"), None, general);
+                let nested = vec![general, lead.clone()];
+                let project_members = self.rollup(&format!("{project_base}:members"), nested);
+                if project
+                    .repos
+                    .iter()
+                    .any(|r| r.features.mobile_app.is_some())
+                {
+                    google_play.push(project_members.clone());
+                }
+                members.push(project_members);
+            }
+        }
+
+        let all = self.rollup(&format!("{base}:roles:all"), roles);
+        members.push(all.clone());
+        TechGroups {
+            members: self.rollup(&format!("{base}:members"), members),
+            director,
+            roles: all,
+            devops_lead,
+            google_play,
+        }
+    }
+
+    fn roles(&mut self, base: &str, roles: &BTreeMap<String, Role>) -> Vec<String> {
+        roles
+            .iter()
+            .map(|(slug, role)| {
+                let people = role.members.iter().map(String::as_str);
+                self.leaf(&format!("{base}:roles:{slug}"), Some(&role.name), people)
+            })
+            .collect()
+    }
+
+    fn folder(&mut self, path: &str, display: Option<&str>) {
+        let mut body = json!({ "name": format!("{ROOT}:{path}") });
+        if let Some(display) = display {
+            body["display_extension"] = json!(display);
+        }
+        if let Some((parent, _)) = path.rsplit_once(':') {
+            body["depends_on"] = json!([format!("grouper_folder.{}", key(parent))]);
+        }
+        self.tf.add_resource("grouper_folder", &key(path), body);
+    }
+
+    /// A group whose members are edited in the Grouper UI
+    fn group(&mut self, path: &str, display: Option<&str>) -> String {
+        let (folder, _) = path.rsplit_once(':').expect("groups are inside a folder");
+        let mut body = json!({
+            "name": format!("{ROOT}:{path}"),
+            "depends_on": [format!("grouper_folder.{}", key(folder))],
+        });
+        if let Some(display) = display {
+            body["display_extension"] = json!(display);
+        }
+        self.tf.add_resource("grouper_group", &key(path), body);
+        group_ref(path)
+    }
+
+    /// A group of people set by governance
+    fn leaf<'a>(
+        &mut self,
+        path: &str,
+        display: Option<&str>,
+        people: impl IntoIterator<Item = &'a str>,
+    ) -> String {
+        let group = self.group(path, display);
+        let people: BTreeSet<&str> = people.into_iter().collect();
+        let mut body = json!({ "group": group });
+        if !people.is_empty() {
+            body["subjects"] = json!({ "ldap": people });
+        }
+        self.tf
+            .add_resource("grouper_group_members", &key(path), body);
+        group
+    }
+
+    /// A group that only nests other groups
+    fn rollup(&mut self, path: &str, groups: Vec<String>) -> String {
+        let group = self.group(path, None);
+        let body = json!({ "group": group, "groups": groups });
+        self.tf
+            .add_resource("grouper_group_members", &key(path), body);
+        group
+    }
+
+    /// Lets the members of `editors` edit the members of `group` in the Grouper UI
+    fn privileges(&mut self, group: &str, editors: &str) {
+        let name = format!("{}__by__{}", ref_key(group), ref_key(editors));
+        let body = json!({
+            "group": group,
+            "subject_group": editors,
+            "privileges": ["read", "update"],
+        });
+        self.tf
+            .add_resource("grouper_group_privileges", &name, body);
+    }
+}
+
+fn tech_projects(team: &Team) -> Vec<TechProject<'_>> {
+    if team.projects.is_empty() {
+        return vec![TechProject {
+            slug: &team.group.slug,
+            name: &team.group.name,
+            people: team.all_members().collect(),
+            repos: &team.group.repos,
+        }];
+    }
+    team.projects
+        .iter()
+        .map(|p| TechProject {
+            slug: &p.group.slug,
+            name: &p.group.name,
+            people: team.project_members(p).collect(),
+            repos: &p.group.repos,
+        })
+        .collect()
+}
+
+fn key(path: &str) -> String {
+    path.replace(':', "__").replace('-', "_")
+}
+
+fn group_ref(path: &str) -> String {
+    format!("${{grouper_group.{}.id}}", key(path))
+}
+
+// The resource key inside a `${grouper_group.<key>.id}` reference
+fn ref_key(group: &str) -> &str {
+    group
+        .trim_start_matches("${grouper_group.")
+        .trim_end_matches(".id}")
+}

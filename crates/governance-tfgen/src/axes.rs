@@ -44,6 +44,7 @@ fn required_provider(name: &str) -> Value {
             json!({ "source": "registry.terraform.io/jkossis/garage", "version": "~> 1.0" })
         }
         "cloudflare" => json!({ "source": "cloudflare/cloudflare", "version": "~> 5.0" }),
+        "grouper" => json!({ "source": "ap-1/grouper", "version": "~> 0.1" }),
         other => panic!("unknown provider: {other}"),
     }
 }
@@ -126,6 +127,12 @@ fn provider_config(name: &str) -> Option<Value> {
         "cloudflare" => json!({
             "api_token": "${ephemeral.vault_kv_secret_v2.cloudflare_token.data[\"TOKEN\"]}",
         }),
+        "grouper" => json!({
+            "url": "${var.grouper_url}",
+            "username": "${var.grouper_username}",
+            "password": "${ephemeral.vault_kv_secret_v2.grouper_password.data[\"PASSWORD\"]}",
+            "time_zone": "America/New_York",
+        }),
         "random" | "null" | "external" => return None,
         other => panic!("unknown provider config: {other}"),
     })
@@ -169,6 +176,7 @@ fn provider_vars(name: &str) -> &'static [&'static str] {
             "appstore_private_key_base64",
         ],
         "garage" => &["garage_admin_endpoint", "garage_admin_token"],
+        "grouper" => &["grouper_url", "grouper_username"],
         "random" | "null" | "external" | "cloudflare" => &[],
         other => panic!("unknown provider vars: {other}"),
     }
@@ -223,6 +231,10 @@ fn variable_decl(name: &str) -> Value {
         "garage_s3_endpoint" => string_default("https://s3.scottylabs.org"),
         "cdn_base_url" => string_default("https://cdn.scottylabs.org"),
         "litellm_url" => string_default("https://litellm.scottylabs.org"),
+        "grouper_url" => {
+            string_default("https://grouper.andrew.cmu.edu/grouper-ws/servicesRest/v2_6_000")
+        }
+        "grouper_username" => string_default("scottylabs-svc"),
         other => panic!("unknown variable: {other}"),
     }
 }
@@ -290,6 +302,11 @@ pub fn add_shared_data(tf: &mut TfJsonFile, name: &str) {
             "vault_kv_secret_v2",
             "cloudflare_token",
             json!({ "mount": "secret", "name": "infra/cloudflare-governance-email" }),
+        ),
+        "grouper_password" => tf.add_ephemeral(
+            "vault_kv_secret_v2",
+            "grouper_password",
+            json!({ "mount": "secret", "name": "infra/grouper" }),
         ),
         other => panic!("unknown shared data source: {other}"),
     }

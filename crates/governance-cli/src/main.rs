@@ -9,8 +9,8 @@ use governance_core::validator;
 use governance_tfgen::axes;
 use governance_tfgen::codeowners;
 use governance_tfgen::generators::{
-    app_store, cdn, discord, email, forgejo, github, google_groups, google_play, identities,
-    keycloak, litellm, matrix_bridges, openbao, posthog, sentry, slack,
+    app_store, cdn, discord, email, forgejo, github, google_groups, google_play, grouper,
+    identities, keycloak, litellm, matrix_bridges, openbao, posthog, sentry, slack,
 };
 use governance_tfgen::projects;
 use governance_tfgen::tf_json::TfJsonFile;
@@ -280,6 +280,13 @@ fn cmd_generate(data_dir: &Path, generated_dir: &Path) -> anyhow::Result<()> {
     shared("cloudflare_token").write_to(&dir.join("data.tf.json"))?;
     email::generate(&data).write_to(&dir.join("email.tf.json"))?;
 
+    let dir = output_dir.join("grouper");
+    std::fs::create_dir_all(&dir)?;
+    axes::framework("grouper", &["grouper", "vault"], &[], forgejo_url)
+        .write_to(&dir.join("providers.tf.json"))?;
+    shared("grouper_password").write_to(&dir.join("data.tf.json"))?;
+    grouper::generate(&data).write_to(&dir.join("grouper.tf.json"))?;
+
     const AXES: &[&str] = &[
         "keycloak",
         "git",
@@ -295,6 +302,7 @@ fn cmd_generate(data_dir: &Path, generated_dir: &Path) -> anyhow::Result<()> {
         "cdn",
         "matrix_bridges",
         "email",
+        "grouper",
     ];
     std::fs::write(
         generated_dir.join("atlantis.yaml"),
