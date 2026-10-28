@@ -329,6 +329,7 @@ dependencies = [
  "governance-tfgen",
  "schemars",
  "serde_json",
+ "ureq",
 ]
 
 [[package]]

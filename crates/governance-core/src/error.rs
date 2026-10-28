@@ -103,7 +103,7 @@ pub enum ValidationError {
     #[error("KEYCLOAK_CLIENT_ID and KEYCLOAK_CLIENT_SECRET must be set")]
     MissingKeycloakCredentials,
 
-    #[error("user {user} not found in keycloak (no linked forgejo account)")]
+    #[error("andrew id {user} not found in keycloak")]
     KeycloakUserNotFound { user: String },
 
     #[error("user {user} has not linked their {provider} account in keycloak")]

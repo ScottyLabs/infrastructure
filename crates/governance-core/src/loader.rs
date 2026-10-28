@@ -17,7 +17,7 @@ impl GovernanceData {
     pub fn load(data_dir: &Path) -> Result<Self, GovernanceError> {
         let mut tech = load_tech(data_dir)?;
         let mut teams = load_teams(data_dir)?;
-        normalize_usernames(&mut tech, &mut teams);
+        normalize_andrew_ids(&mut tech, &mut teams);
 
         for team in &mut teams {
             team.team.leads.insert(tech.tech_director.clone());
@@ -118,8 +118,8 @@ fn load_teams(data_dir: &Path) -> Result<Vec<TeamFile>, GovernanceError> {
     Ok(teams)
 }
 
-// Forgejo usernames are case-insensitive, lowercase them to keep terraform resource keys stable
-fn normalize_usernames(tech: &mut TechConfig, teams: &mut [TeamFile]) {
+// Andrew IDs are case-insensitive, lowercase them to keep terraform resource keys stable
+fn normalize_andrew_ids(tech: &mut TechConfig, teams: &mut [TeamFile]) {
     tech.tech_director = tech.tech_director.to_lowercase();
     for team in teams {
         lowercase(&mut team.team.leads);

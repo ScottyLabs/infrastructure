@@ -4,7 +4,6 @@ use governance_core::loader::GovernanceData;
 use governance_schema::team::Repo;
 use serde_json::json;
 
-use super::identities;
 use crate::tf_json::TfJsonFile;
 
 const MEMBER_PERMISSIONS: &[&str] = &[
@@ -28,13 +27,6 @@ const ADMIN_GLOBAL_PERMISSIONS: &[&str] = &["CAN_MANAGE_PERMISSIONS_GLOBAL"];
 
 fn user_key(username: &str) -> String {
     username.replace('-', "_")
-}
-
-fn email(username: &str) -> String {
-    format!(
-        "{}@andrew.cmu.edu",
-        identities::identity_link(&user_key(username), governance_core::keycloak::ANDREW_ID)
-    )
 }
 
 pub fn generate(data: &GovernanceData) -> TfJsonFile {
@@ -90,7 +82,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
             "googleplay_user",
             &user_key(username),
             json!({
-                "email": email(username),
+                "email": format!("{username}@andrew.cmu.edu"),
                 "global_permissions": global,
             }),
         );

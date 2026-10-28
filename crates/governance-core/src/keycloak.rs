@@ -42,21 +42,19 @@ impl KeycloakClient {
         })
     }
 
+    /// Linked accounts of the CMU user with the given Andrew ID, keyed by identity provider
     pub fn lookup_identity_links(
         &self,
-        forgejo_user: &str,
-        forgejo_url: &str,
-        forgejo_token: Option<&str>,
+        andrew_id: &str,
     ) -> Result<HashMap<String, String>, String> {
-        let forgejo_id = resolve_forgejo_user_id(forgejo_url, forgejo_user, forgejo_token)?;
         let users_url = format!(
-            "{}/admin/realms/{}/users?idpAlias=cmu-dev&idpUserId={forgejo_id}",
+            "{}/admin/realms/{}/users?username={andrew_id}&exact=true",
             self.url, self.realm
         );
         let mut resp = ureq::get(&users_url)
             .header("Authorization", &format!("Bearer {}", self.token))
             .call()
-            .map_err(|e| format!("user lookup for {forgejo_user}: {e}"))?;
+            .map_err(|e| format!("user lookup for {andrew_id}: {e}"))?;
 
         let users: Vec<serde_json::Value> = resp
             .body_mut()
@@ -65,7 +63,7 @@ impl KeycloakClient {
 
         let user = users
             .first()
-            .ok_or_else(|| format!("no keycloak user found for forgejo user {forgejo_user}"))?;
+            .ok_or_else(|| format!("no keycloak user found for andrew id {andrew_id}"))?;
 
         let user_id = user["id"]
             .as_str()
@@ -78,7 +76,7 @@ impl KeycloakClient {
         let mut links_resp = ureq::get(&links_url)
             .header("Authorization", &format!("Bearer {}", self.token))
             .call()
-            .map_err(|e| format!("identity links for {forgejo_user}: {e}"))?;
+            .map_err(|e| format!("identity links for {andrew_id}: {e}"))?;
 
         let links: Vec<serde_json::Value> = links_resp
             .body_mut()
@@ -116,38 +114,4 @@ impl KeycloakClient {
 
         Ok(result)
     }
-}
-
-fn resolve_forgejo_user_id(
-    forgejo_url: &str,
-    username: &str,
-    forgejo_token: Option<&str>,
-) -> Result<String, String> {
-    let api_url = format!("{forgejo_url}/api/v1/users/{username}");
-    let mut resp = match ureq::get(&api_url).call() {
-        Ok(r) => r,
-        Err(ureq::Error::StatusCode(404)) => {
-            if let Some(tok) = forgejo_token {
-                ureq::get(&api_url)
-                    .header("Authorization", &format!("token {tok}"))
-                    .call()
-                    .map_err(|e| format!("forgejo user lookup for {username}: {e}"))?
-            } else {
-                return Err(format!(
-                    "forgejo user lookup for {username}: http status: 404"
-                ));
-            }
-        }
-        Err(e) => return Err(format!("forgejo user lookup for {username}: {e}")),
-    };
-
-    let body: serde_json::Value = resp
-        .body_mut()
-        .read_json()
-        .map_err(|e| format!("parse error: {e}"))?;
-
-    body["id"]
-        .as_i64()
-        .map(|id| id.to_string())
-        .ok_or_else(|| format!("forgejo user {username} has no id"))
 }

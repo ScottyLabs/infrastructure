@@ -360,28 +360,32 @@ fn cmd_resolve_identities(data_dir: &Path) -> anyhow::Result<()> {
     )
     .map_err(|e| anyhow::anyhow!(e))?;
 
-    let forgejo_url = data
-        .tech
-        .forgejo
-        .as_ref()
-        .map(|f| f.url.to_string())
-        .unwrap_or_default();
+    let forgejo_url = data.tech.forgejo.as_ref().map(|f| f.url.as_str());
 
-    let forgejo_token = std::env::var("BOT_TOKEN")
-        .or_else(|_| std::env::var("ATLANTIS_GITEA_TOKEN"))
-        .ok();
-
-    let mut usernames = data.all_members();
-    usernames.push(data.tech.tech_director.as_str());
-    usernames.sort_unstable();
-    usernames.dedup();
+    let mut andrew_ids = data.all_members();
+    andrew_ids.push(data.tech.tech_director.as_str());
+    andrew_ids.sort_unstable();
+    andrew_ids.dedup();
 
     let mut out = serde_json::Map::new();
-    for username in usernames {
-        let links = kc
-            .lookup_identity_links(username, &forgejo_url, forgejo_token.as_deref())
+    for andrew_id in andrew_ids {
+        let mut links = kc
+            .lookup_identity_links(andrew_id)
             .map_err(|e| anyhow::anyhow!(e))?;
-        let key = username.replace('-', "_");
+
+        // Keycloak keeps the login from when the account was linked, so renames leave it stale
+        if let (Some(url), Some(id)) = (forgejo_url, links.get("cmu-dev_id").cloned()) {
+            let body: serde_json::Value = ureq::get(&format!("{url}/api/v1/users/search?uid={id}"))
+                .call()?
+                .body_mut()
+                .read_json()?;
+            let login = body["data"][0]["login"]
+                .as_str()
+                .with_context(|| format!("no forgejo user has id {id}"))?;
+            links.insert("cmu-dev".to_string(), login.to_string());
+        }
+
+        let key = andrew_id.replace('-', "_");
         out.insert(
             key,
             serde_json::Value::String(serde_json::to_string(&links)?),

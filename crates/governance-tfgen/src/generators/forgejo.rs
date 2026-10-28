@@ -1,7 +1,6 @@
 use std::collections::BTreeSet;
 
 use governance_core::loader::GovernanceData;
-use governance_schema::team::{GroupFields, TeamFile};
 use serde_json::json;
 
 use super::identities;
@@ -107,13 +106,14 @@ pub fn generate_teams(data: &GovernanceData) -> TfJsonFile {
         );
     }
 
-    for scope in data.teams.iter().flat_map(lead_scopes) {
+    for team in &data.teams {
+        let slug = &team.team.group.slug;
         tf.add_resource(
             "forgejo_team",
-            &scope.key,
+            &format!("{slug}_leads"),
             json!({
-                "name": scope.name,
-                "description": scope.description,
+                "name": format!("{slug}-leads"),
+                "description": format!("{} leads", team.team.group.name),
                 "organization_id": "${data.forgejo_organization.this.id}",
                 "includes_all_repositories": false,
                 "can_create_org_repo": false,
@@ -133,6 +133,23 @@ pub fn generate_teams(data: &GovernanceData) -> TfJsonFile {
             }),
         );
     }
+
+    // Owns tech.yaml and governance's code in CODEOWNERS
+    tf.add_resource(
+        "forgejo_team",
+        "tech_director",
+        json!({
+            "name": "tech-director",
+            "description": "Tech director",
+            "organization_id": "${data.forgejo_organization.this.id}",
+            "includes_all_repositories": false,
+            "can_create_org_repo": false,
+            "permission": "read",
+            "units_map": {
+                "repo.code": "read",
+            },
+        }),
+    );
 
     tf.add_resource(
         "forgejo_team",
@@ -178,20 +195,30 @@ pub fn generate_team_memberships(data: &GovernanceData) -> TfJsonFile {
         }
     }
 
-    for scope in data.teams.iter().flat_map(lead_scopes) {
-        let leads_id = format!("${{forgejo_team.{}.id}}", scope.key);
-        for username in scope.leads {
+    for team in &data.teams {
+        let slug = &team.team.group.slug;
+        for username in &team.team.leads {
             let key = username.replace('-', "_");
             tf.add_resource(
                 "forgejo_team_member",
-                &format!("{}_{key}", scope.key),
+                &format!("{slug}_leads_{key}"),
                 json!({
-                    "team_id": leads_id,
+                    "team_id": format!("${{forgejo_team.{slug}_leads.id}}"),
                     "user": identities::identity_link(&key, "cmu-dev"),
                 }),
             );
         }
     }
+
+    let director = data.tech.tech_director.replace('-', "_");
+    tf.add_resource(
+        "forgejo_team_member",
+        &format!("tech_director_{director}"),
+        json!({
+            "team_id": "${forgejo_team.tech_director.id}",
+            "user": identities::identity_link(&director, "cmu-dev"),
+        }),
+    );
 
     let all_leads: BTreeSet<&str> = data
         .teams
@@ -391,19 +418,20 @@ pub fn generate_team_repos(data: &GovernanceData) -> TfJsonFile {
         }
     }
 
-    for scope in data.teams.iter().flat_map(lead_scopes) {
-        let leads_ref = format!("${{forgejo_team.{}.id}}", scope.key);
-        for repo in scope.group.repos.iter() {
-            let repo_key = format!("{}_{}", scope.team_slug, repo.name.replace('-', "_"));
+    for team in &data.teams {
+        let slug = &team.team.group.slug;
+        for repo in team.team.repos() {
+            let repo_name = repo.name.replace('-', "_");
+            let repo_key = format!("{slug}_{repo_name}");
             tf.add_resource(
                 "forgejo_team_repository",
-                &format!("{}_{}", scope.key, repo.name.replace('-', "_")),
+                &format!("{slug}_leads_{repo_name}"),
                 json!({
-                    "team_id": leads_ref,
+                    "team_id": format!("${{forgejo_team.{slug}_leads.id}}"),
                     "repository_id": format!("${{forgejo_repository.{repo_key}.id}}"),
                     "depends_on": [
                         format!("forgejo_team_repository.{repo_key}"),
-                        format!("forgejo_team.{}", scope.key),
+                        format!("forgejo_team.{slug}_leads"),
                     ],
                 }),
             );
@@ -433,83 +461,47 @@ pub fn generate_branch_protections(data: &GovernanceData) -> TfJsonFile {
     }
 
     for team in &data.teams {
-        for group in team.team.groups() {
-            // every group with repos has a leads team, the tech director at minimum
-            let leads = format!("${{forgejo_team.{}_leads.name}}", group.slug);
+        let slug = &team.team.group.slug;
+        let leads = format!("${{forgejo_team.{slug}_leads.name}}");
 
-            for repo in &group.repos {
-                let key = format!("{}_{}", team.team.group.slug, repo.name.replace('-', "_"));
-                let leads_access = format!(
-                    "forgejo_team_repository.{}_leads_{}",
-                    group.slug,
-                    repo.name.replace('-', "_")
-                );
+        for repo in team.team.repos() {
+            let repo_name = repo.name.replace('-', "_");
+            let key = format!("{slug}_{repo_name}");
+            let leads_access = format!("forgejo_team_repository.{slug}_leads_{repo_name}");
 
-                tf.add_resource(
-                    "forgejo_branch_protection",
-                    &format!("{key}_default_branch"),
-                    json!({
-                        "repository_id": format!("${{forgejo_repository.{key}.id}}"),
-                        "branch_name": DEFAULT_BRANCH,
-                        "enable_push": true,
-                        "enable_push_whitelist": true,
-                        "push_whitelist_teams": [leads],
-                        "push_whitelist_usernames": [],
-                        "push_whitelist_deploy_keys": false,
-                        "required_approvals": 1,
-                        "block_on_rejected_reviews": true,
-                        "enable_merge_whitelist": true,
-                        "merge_whitelist_teams": [leads],
-                        "merge_whitelist_usernames": [],
-                        "enable_approvals_whitelist": true,
-                        "approvals_whitelist_teams": [leads],
-                        "approvals_whitelist_usernames": [],
-                        "enable_status_check": false,
-                        "dismiss_stale_approvals": false,
-                        "block_on_official_review_requests": false,
-                        "block_on_outdated_branch": true,
-                        "require_signed_commits": false,
-                        "lifecycle": {
-                            "ignore_changes": TUNABLE_PROTECTION_FIELDS,
-                        },
-                        // Forgejo drops allowlisted teams without repo access
-                        "depends_on": [leads_access],
-                    }),
-                );
-            }
+            tf.add_resource(
+                "forgejo_branch_protection",
+                &format!("{key}_default_branch"),
+                json!({
+                    "repository_id": format!("${{forgejo_repository.{key}.id}}"),
+                    "branch_name": DEFAULT_BRANCH,
+                    "enable_push": true,
+                    "enable_push_whitelist": true,
+                    "push_whitelist_teams": [leads],
+                    "push_whitelist_usernames": [],
+                    "push_whitelist_deploy_keys": false,
+                    "required_approvals": 1,
+                    "block_on_rejected_reviews": true,
+                    "enable_merge_whitelist": true,
+                    "merge_whitelist_teams": [leads],
+                    "merge_whitelist_usernames": [],
+                    "enable_approvals_whitelist": true,
+                    "approvals_whitelist_teams": [leads],
+                    "approvals_whitelist_usernames": [],
+                    "enable_status_check": false,
+                    "dismiss_stale_approvals": false,
+                    "block_on_official_review_requests": false,
+                    "block_on_outdated_branch": true,
+                    "require_signed_commits": false,
+                    "lifecycle": {
+                        "ignore_changes": TUNABLE_PROTECTION_FIELDS,
+                    },
+                    // Forgejo drops allowlisted teams without repo access
+                    "depends_on": [leads_access],
+                }),
+            );
         }
     }
 
     tf
-}
-
-struct LeadScope<'a> {
-    key: String,
-    name: String,
-    description: String,
-    team_slug: &'a str,
-    group: &'a GroupFields,
-    leads: &'a BTreeSet<String>,
-}
-
-fn lead_scopes(team: &TeamFile) -> impl Iterator<Item = LeadScope<'_>> {
-    let t = &team.team;
-    let slug = t.group.slug.as_str();
-    std::iter::once(LeadScope {
-        key: format!("{slug}_leads"),
-        name: format!("{slug}-leads"),
-        description: format!("{} leads", t.group.name),
-        team_slug: slug,
-        group: &t.group,
-        leads: &t.leads,
-    })
-    .chain(t.projects.iter().map(move |p| LeadScope {
-        key: format!("{}_leads", p.group.slug),
-        name: format!("{}-leads", p.group.slug),
-        description: format!("{} leads", p.group.name),
-        team_slug: slug,
-        group: &p.group,
-        leads: &t.leads,
-    }))
-    .filter(|s| !s.group.repos.is_empty())
 }

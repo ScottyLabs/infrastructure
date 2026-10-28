@@ -2,7 +2,7 @@ use governance_core::loader::GovernanceData;
 use governance_schema::team::GroupFields;
 use serde_json::json;
 
-use super::{add_secret, identities};
+use super::add_secret;
 use crate::tf_json::TfJsonFile;
 
 pub fn generate_groups(data: &GovernanceData) -> TfJsonFile {
@@ -105,11 +105,6 @@ pub fn generate_group_memberships(data: &GovernanceData) -> TfJsonFile {
     }
     let realm_id = "${data.keycloak_realm.this.id}";
 
-    let user_id = |username: &str| {
-        let user_key = username.replace('-', "_");
-        identities::identity_link(&user_key, governance_core::keycloak::ANDREW_ID)
-    };
-
     let mut emit = |group_key: &str, members: Vec<String>, leads: Vec<String>| {
         let group_id = format!("${{keycloak_group.{group_key}.id}}");
         let admins_id = format!("${{keycloak_group.{group_key}_admins.id}}");
@@ -138,15 +133,15 @@ pub fn generate_group_memberships(data: &GovernanceData) -> TfJsonFile {
     for team in &data.teams {
         let t = &team.team;
         let slug = &t.group.slug;
-        let leads: Vec<String> = t.leads.iter().map(|s| user_id(s)).collect();
+        let leads: Vec<String> = t.leads.iter().cloned().collect();
 
         if t.has_team_group() {
-            let members = t.all_members().map(user_id).collect();
+            let members = t.all_members().map(String::from).collect();
             emit(&format!("project_{slug}"), members, leads.clone());
         }
 
         for project in &t.projects {
-            let members = t.project_members(project).map(user_id).collect();
+            let members = t.project_members(project).map(String::from).collect();
             emit(
                 &project_group_key(slug, &project.group.slug),
                 members,
@@ -161,7 +156,7 @@ pub fn generate_group_memberships(data: &GovernanceData) -> TfJsonFile {
         json!({
             "realm_id": realm_id,
             "group_id": "${keycloak_group.projects.id}",
-            "members": data.all_members().into_iter().map(user_id).collect::<Vec<_>>(),
+            "members": data.all_members().into_iter().map(String::from).collect::<Vec<_>>(),
         }),
     );
 

@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::keycloak::KeycloakClient;
 use crate::loader::GovernanceData;
 
 // PostHog organization membership levels
@@ -35,7 +34,7 @@ pub fn invite_roster(data: &GovernanceData) -> BTreeMap<String, bool> {
     roster
 }
 
-// Resolve roster emails through keycloak then invite anyone missing from the org
+// Invite anyone on the roster who isn't in the PostHog organization yet
 pub fn reconcile_invites(data: &GovernanceData, dry_run: bool) -> Result<(), String> {
     let roster = invite_roster(data);
     if roster.is_empty() {
@@ -43,37 +42,13 @@ pub fn reconcile_invites(data: &GovernanceData, dry_run: bool) -> Result<(), Str
         return Ok(());
     }
 
-    let keycloak = data
-        .tech
-        .keycloak
-        .as_ref()
-        .ok_or("keycloak not configured in tech.yaml")?;
-    let client_id = env_nonempty("KEYCLOAK_CLIENT_ID").ok_or("KEYCLOAK_CLIENT_ID not set")?;
-    let client_secret =
-        env_nonempty("KEYCLOAK_CLIENT_SECRET").ok_or("KEYCLOAK_CLIENT_SECRET not set")?;
-    let kc = KeycloakClient::connect(&keycloak.url, &keycloak.realm, &client_id, &client_secret)?;
-    let forgejo_url = data
-        .tech
-        .forgejo
-        .as_ref()
-        .map(|f| f.url.to_string())
-        .unwrap_or_default();
-
     let client = PosthogClient::from_env()?;
     let members = client.member_levels()?;
     let pending = client.pending_invite_emails()?;
 
     let mut sent = 0;
-    for (username, is_owner) in &roster {
+    for (andrew_id, is_owner) in &roster {
         let level = if *is_owner { LEVEL_OWNER } else { LEVEL_MEMBER };
-        let links = kc.lookup_identity_links(username, &forgejo_url, None)?;
-        let Some(andrew_id) = links
-            .get(crate::keycloak::ANDREW_ID)
-            .filter(|s| !s.is_empty())
-        else {
-            eprintln!("warning: {username} is not backed by CMU LDAP, skipping");
-            continue;
-        };
         let email = format!("{andrew_id}@andrew.cmu.edu");
         let key = email.to_lowercase();
 

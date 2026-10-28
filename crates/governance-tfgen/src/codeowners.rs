@@ -1,62 +1,33 @@
-use std::collections::BTreeSet;
-
 use governance_core::loader::GovernanceData;
 
 pub fn generate_codeowners(data: &GovernanceData) -> String {
-    let td = &data.tech.tech_director;
-    let td_handle = format!("@{td}");
-    let global_owners = team_owners(data, "devops", &td_handle);
+    let org = data
+        .tech
+        .forgejo
+        .as_ref()
+        .map_or("ScottyLabs", |f| f.org.as_str());
+    let director_paths = [r"data/tech\.yaml", r"(crates|\.forgejo)/.*"];
 
     let header = [
         "# AUTO-GENERATED".to_string(),
-        format!("* {}", global_owners.join(" ")),
-        format!("/data/tech.yaml @{td}"),
-    ];
+        // Forgejo applies every matching rule, so this leaves out the director's paths
+        format!("!({}) @{org}/devops-leads", director_paths.join("|")),
+    ]
+    .into_iter()
+    .chain(
+        director_paths
+            .iter()
+            .map(|path| format!("{path} @{org}/tech-director")),
+    );
 
-    let teams = data.teams.iter().map(|team| {
-        let owners = team_lead_handles_with_global(&team.team.leads, &global_owners);
-        format!(
-            "/data/teams/{}.yaml {}",
-            team.team.group.slug,
-            owners.join(" ")
-        )
+    let teams = data.teams.iter().map(|t| {
+        let slug = &t.team.group.slug;
+        format!(r"data/teams/{slug}\.yaml @{org}/{slug}-leads")
     });
 
-    let trailer = [
-        "/generated/".to_string(),
-        format!("/crates/ @{td}"),
-        format!("/.forgejo/ @{td}"),
-        String::new(),
-    ];
-
     header
-        .into_iter()
         .chain(teams)
-        .chain(trailer)
+        .chain([String::new()])
         .collect::<Vec<_>>()
         .join("\n")
-}
-
-fn team_owners(data: &GovernanceData, slug: &str, td_handle: &str) -> Vec<String> {
-    data.teams
-        .iter()
-        .find(|t| t.team.group.slug == slug)
-        .map_or_else(
-            || vec![td_handle.to_string()],
-            |t| lead_handles(&t.team.leads),
-        )
-}
-
-fn team_lead_handles_with_global(leads: &BTreeSet<String>, global: &[String]) -> Vec<String> {
-    let mut owners = lead_handles(leads);
-    for g in global {
-        if !owners.contains(g) {
-            owners.push(g.clone());
-        }
-    }
-    owners
-}
-
-fn lead_handles(leads: &BTreeSet<String>) -> Vec<String> {
-    leads.iter().map(|l| format!("@{l}")).collect()
 }

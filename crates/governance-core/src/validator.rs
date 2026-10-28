@@ -383,9 +383,6 @@ fn validate_identities(data: &GovernanceData, errors: &mut Vec<ValidationError>)
         required_providers.push("slack");
     }
 
-    let forgejo_token = std::env::var("BOT_TOKEN").ok();
-    let forgejo_token = forgejo_token.as_deref();
-
     let apple_users = crate::app_store::grants(data);
     let mut members = data.all_members();
     members.extend(apple_users.keys().copied());
@@ -401,54 +398,46 @@ fn validate_identities(data: &GovernanceData, errors: &mut Vec<ValidationError>)
             let errs = &collected_errors;
             let needs_apple = apple_users.contains_key(username);
 
-            let forgejo_url = tech
-                .forgejo
-                .as_ref()
-                .map(|f| f.url.to_string())
-                .unwrap_or_default();
-
-            s.spawn(move || {
-                match kc.lookup_identity_links(username, &forgejo_url, forgejo_token) {
-                    Ok(links) => {
-                        for provider in required {
-                            if !links.contains_key(*provider) {
-                                errs.lock().push(ValidationError::MissingIdentityLink {
-                                    user: username.to_string(),
-                                    provider: provider.to_string(),
-                                });
-                            }
-                        }
-
-                        if !links.contains_key(crate::keycloak::ANDREW_ID) {
-                            errs.lock().push(ValidationError::NotInCmuLdap {
+            s.spawn(move || match kc.lookup_identity_links(username) {
+                Ok(links) => {
+                    for provider in required {
+                        if !links.contains_key(*provider) {
+                            errs.lock().push(ValidationError::MissingIdentityLink {
                                 user: username.to_string(),
+                                provider: provider.to_string(),
                             });
-                        }
-
-                        if needs_apple {
-                            let error = match links.get("apple_email") {
-                                None => Some(ValidationError::MissingIdentityLink {
-                                    user: username.to_string(),
-                                    provider: "apple".to_string(),
-                                }),
-                                Some(email) if email.ends_with("@privaterelay.appleid.com") => {
-                                    Some(ValidationError::PrivateRelayAppleEmail {
-                                        user: username.to_string(),
-                                    })
-                                }
-                                Some(_) => None,
-                            };
-                            errs.lock().extend(error);
                         }
                     }
-                    Err(e) => {
-                        if e.contains("no keycloak user found") {
-                            errs.lock().push(ValidationError::KeycloakUserNotFound {
+
+                    if !links.contains_key(crate::keycloak::ANDREW_ID) {
+                        errs.lock().push(ValidationError::NotInCmuLdap {
+                            user: username.to_string(),
+                        });
+                    }
+
+                    if needs_apple {
+                        let error = match links.get("apple_email") {
+                            None => Some(ValidationError::MissingIdentityLink {
                                 user: username.to_string(),
-                            });
-                        } else {
-                            errs.lock().push(ValidationError::KeycloakApiError(e));
-                        }
+                                provider: "apple".to_string(),
+                            }),
+                            Some(email) if email.ends_with("@privaterelay.appleid.com") => {
+                                Some(ValidationError::PrivateRelayAppleEmail {
+                                    user: username.to_string(),
+                                })
+                            }
+                            Some(_) => None,
+                        };
+                        errs.lock().extend(error);
+                    }
+                }
+                Err(e) => {
+                    if e.contains("no keycloak user found") {
+                        errs.lock().push(ValidationError::KeycloakUserNotFound {
+                            user: username.to_string(),
+                        });
+                    } else {
+                        errs.lock().push(ValidationError::KeycloakApiError(e));
                     }
                 }
             });

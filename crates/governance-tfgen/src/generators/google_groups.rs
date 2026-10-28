@@ -4,7 +4,6 @@ use governance_core::loader::GovernanceData;
 use governance_schema::team::GoogleGroupKind;
 use serde_json::json;
 
-use super::identities;
 use crate::tf_json::TfJsonFile;
 
 pub fn generate(data: &GovernanceData) -> TfJsonFile {
@@ -91,7 +90,7 @@ fn emit_group(
             json!({
                 "group": format!("${{data.google_cloud_identity_group_lookup.{key}.name}}"),
                 "preferred_member_key": {
-                    "id": format!("{}@andrew.cmu.edu", identities::identity_link(&user_key, governance_core::keycloak::ANDREW_ID)),
+                    "id": format!("{username}@andrew.cmu.edu"),
                 },
                 "roles": roles,
             }),
