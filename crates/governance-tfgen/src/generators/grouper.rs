@@ -3,13 +3,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use governance_core::loader::GovernanceData;
 use governance_schema::committees::{Committee, Role};
 use governance_schema::team::{Repo, Team};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::tf_json::TfJsonFile;
 
 const ROOT: &str = "Community:Department:ScottyLabs";
+const GOOGLE_GROUPS_ROOT: &str = "Apps:GoogleApps:andrew.cmu.edu:Groups";
 
-pub fn generate(data: &GovernanceData) -> TfJsonFile {
+pub fn generate(data: &GovernanceData) -> Result<TfJsonFile, String> {
     let mut g = Grouper::default();
 
     g.folder("ref", None);
@@ -44,7 +45,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
 
     let mut sl_admin = vec![tech.director];
     sl_admin.extend(tech.devops_lead);
-    g.rollup("access:sl-admin", sl_admin);
+    let sl_admin = g.rollup("access:sl-admin", sl_admin);
 
     let mut sl_ops = vec![tech.roles];
     if data.committees.committees.other.contains_key("labrador") {
@@ -52,7 +53,12 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
     }
     g.rollup("access:sl-ops", sl_ops);
 
-    g.tf
+    for (name, path) in &data.grouper.google_groups {
+        let members = g.existing_group(path)?;
+        g.google_group(name, &members, &sl_admin);
+    }
+
+    Ok(g.tf)
 }
 
 /// References to the groups of a committee that `ref` and `access` nest
@@ -209,6 +215,18 @@ impl Grouper {
         self.tf.add_resource("grouper_folder", &key(path), body);
     }
 
+    /// Reference to a group governance creates
+    fn existing_group(&self, path: &str) -> Result<String, String> {
+        let groups = self.tf.resource.get("grouper_group");
+        if !groups.is_some_and(|groups| groups.contains_key(&key(path))) {
+            return Err(format!(
+                "grouper.yaml: governance doesn't create a group at {path}"
+            ));
+        }
+
+        Ok(group_ref(path))
+    }
+
     /// A group whose members are edited in the Grouper UI
     fn group(&mut self, path: &str, display: Option<&str>) -> String {
         let (folder, _) = path.rsplit_once(':').expect("groups are inside a folder");
@@ -248,6 +266,26 @@ impl Grouper {
         self.tf
             .add_resource("grouper_group_members", &key(path), body);
         group
+    }
+
+    /// Owners, managers, and members of a Google Group
+    fn google_group(&mut self, name: &str, members: &str, admins: &str) {
+        // Dropping scottylabs-svc would lock governance out
+        let owners = json!({ "groups": [admins], "subjects": { "ldap": ["scottylabs-svc"] } });
+
+        self.google_group_part(name, "Owners-Include", owners);
+        self.google_group_part(name, "Managers-Include", json!({ "groups": [admins] }));
+        self.google_group_part(name, "Members-Include", json!({ "groups": [members] }));
+    }
+
+    /// Sets the members of one of the Grouper groups CMU created for a Google Group
+    fn google_group_part(&mut self, name: &str, part: &str, mut members: Value) {
+        let key = key(&format!("google:{name}:{part}"));
+        let lookup = json!({ "name": format!("{GOOGLE_GROUPS_ROOT}:{name}:{part}") });
+        self.tf.add_data("grouper_group", &key, lookup);
+
+        members["group"] = json!(format!("${{data.grouper_group.{key}.id}}"));
+        self.tf.add_resource("grouper_group_members", &key, members);
     }
 
     /// Lets the members of `editors` edit the members of `group` in the Grouper UI

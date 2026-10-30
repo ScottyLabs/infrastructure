@@ -285,7 +285,9 @@ fn cmd_generate(data_dir: &Path, generated_dir: &Path) -> anyhow::Result<()> {
     axes::framework("grouper", &["grouper", "vault"], &[], forgejo_url)
         .write_to(&dir.join("providers.tf.json"))?;
     shared("grouper_password").write_to(&dir.join("data.tf.json"))?;
-    grouper::generate(&data).write_to(&dir.join("grouper.tf.json"))?;
+    grouper::generate(&data)
+        .map_err(anyhow::Error::msg)?
+        .write_to(&dir.join("grouper.tf.json"))?;
 
     const AXES: &[&str] = &[
         "keycloak",
@@ -336,6 +338,12 @@ fn cmd_schema(output_dir: &Path) -> anyhow::Result<()> {
     std::fs::write(
         output_dir.join("committees.schema.json"),
         serde_json::to_string_pretty(&committees_schema)?,
+    )?;
+
+    let grouper_schema = schemars::schema_for!(governance_schema::grouper::GrouperFile);
+    std::fs::write(
+        output_dir.join("grouper.schema.json"),
+        serde_json::to_string_pretty(&grouper_schema)?,
     )?;
 
     eprintln!("wrote schemas to {}", output_dir.display());

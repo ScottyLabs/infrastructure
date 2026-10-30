@@ -72,15 +72,6 @@ access
 
 ## Google Groups
 
-| Google Group | Grouper group |
-| --- | --- |
-| `sl-members` | `ref:members` |
-| `sl-exec` | `ref:roles:exec` |
-| `sl-internal` | `ref:roles:officers` |
-| `sl-<committee>` | `committees:<committee>:members` |
-| `sl-<committee>-leadership` | `committees:<committee>:roles:all` |
-| `sl-sponsorship` | `committees:finance:teams:sponsorship:members` |
-| `sl-purchasing` | `committees:finance:teams:purchasing:members` |
-| `sl-ops` | `access:sl-ops` |
-| `sl-admin` | `access:sl-admin` |
-| a project's contact groups, such as `sl-<project>` | `committees:tech:teams:<project>:members` |
+Each Google Group in [`data/grouper.yaml`](https://git.cmu.dev/ScottyLabs/governance/src/branch/main/data/grouper.yaml) is synced from one of the groups above.
+
+Governance makes `access:sl-admin` managers of each Google Group so they can change its settings, though its members should only be changed in Grouper.

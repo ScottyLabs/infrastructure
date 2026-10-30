@@ -6,7 +6,10 @@ pub fn generate_codeowners(data: &GovernanceData) -> String {
         .forgejo
         .as_ref()
         .map_or("ScottyLabs", |f| f.org.as_str());
-    let director_paths = [r"data/(tech|committees)\.yaml", r"(crates|\.forgejo)/.*"];
+    let director_paths = [
+        r"data/(tech|committees|grouper)\.yaml",
+        r"(crates|\.forgejo)/.*",
+    ];
 
     let header = [
         "# AUTO-GENERATED".to_string(),

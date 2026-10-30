@@ -134,7 +134,7 @@ pub fn generate_teams(data: &GovernanceData) -> TfJsonFile {
         );
     }
 
-    // Owns tech.yaml, committees.yaml, and governance's code in CODEOWNERS
+    // Owns the tech director's paths in CODEOWNERS
     tf.add_resource(
         "forgejo_team",
         "tech_director",
