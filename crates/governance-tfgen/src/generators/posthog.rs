@@ -24,7 +24,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
                 &format!("{key}_posthog_key"),
                 &repo.name,
                 "prod",
-                "POSTHOG_KEY",
+                "PUBLIC_POSTHOG_KEY",
                 &format!("posthog_project.{key}.api_token"),
             );
             add_secret(
@@ -32,7 +32,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
                 &format!("{key}_posthog_host"),
                 &repo.name,
                 "prod",
-                "POSTHOG_HOST",
+                "PUBLIC_POSTHOG_HOST",
                 "var.posthog_host",
             );
 
