@@ -32,7 +32,7 @@ team:
 `oidc_client` provisions a Keycloak OIDC client for each environment:
 
 - prod uses the standard `<name>` OIDC client, preview and staging share `<name>-staging`, and dev uses `<name>-dev`
-- prod, staging, and preview all share the `https://oauth.scottylabs.org/oauth2/callback` (Ricochet) relay, while dev uses the `http://localhost:8090/oauth2/callback` (local) relay that kennel runs with its [OAuth relay](https://docs.kennel.scottylabs.org/guides/local-development.html#oauth-relay)
+- prod, staging, and preview all share the `https://oauth.scottylabs.org/oauth2/callback` (Ricochet) relay, while dev uses the `http://localhost:8090/oauth2/callback` (local) relay that kennel runs with its [OAuth relay](https://docs.kennel.scottylabs.org/guides/local-development/#oauth-relay)
 
 The OIDC client also adds the user's group memberships to the token as a `groups` claim, in full-path form like `/projects/<slug>`. Match it against `PROJECT_GROUP` to check that the user is on the project, and against `PROJECT_ADMIN_GROUP` to check that they're one of its leads.
 
@@ -81,7 +81,7 @@ If your service sends product analytics to PostHog, add `posthog` to its `featur
 
 Read them at startup and pass them to the PostHog SDK to turn on analytics. Without a key, in local development and previews, the SDK stays inert.
 
-`PUBLIC_POSTHOG_HOST` is `https://v.scottylabs.org`, PostHog's managed reverse proxy on a ScottyLabs domain, so ad blockers that filter PostHog's own domains don't drop events. Pass it as the SDK's host (`api_host` in `posthog-js`). A browser frontend reads both at runtime, so also list them in kennel's [public values](https://docs.kennel.scottylabs.org/guides/deploying.html#public-values).
+`PUBLIC_POSTHOG_HOST` is `https://v.scottylabs.org`, PostHog's managed reverse proxy on a ScottyLabs domain, so ad blockers that filter PostHog's own domains don't drop events. Pass it as the SDK's host (`api_host` in `posthog-js`). A browser frontend reads both at runtime, so also list them in kennel's [public values](https://docs.kennel.scottylabs.org/guides/deploying/#public-values).
 
 In `posthog-js`, also set `ui_host` to `https://us.posthog.com`. Without it, the PostHog toolbar won't work on your site.
 
@@ -103,7 +103,7 @@ If your service serves static assets from object storage, add `cdn` to its `feat
 
 Upload assets with the S3 credentials; they are publicly readable under `CDN_PUBLIC_URL` (`https://cdn.scottylabs.org/<repo>/`).
 
-The CDN bucket is a single public bucket per project, for assets served to browsers. For private storage, enable `scottylabs.garage` in your flake instead, which gives each deployment its own bucket and `S3_*` credentials that kennel deletes when the deployment is torn down (see [infrastructure](https://docs.kennel.scottylabs.org/guides/deploying.html#3-enable-infrastructure)).
+The CDN bucket is a single public bucket per project, for assets served to browsers. For private storage, enable `scottylabs.garage` in your flake instead, which gives each deployment its own bucket and `S3_*` credentials that kennel deletes when the deployment is torn down (see [infrastructure](https://docs.kennel.scottylabs.org/guides/deploying/#3-enable-infrastructure)).
 
 ### Email
 
