@@ -122,6 +122,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
 
         let secrets = [
             ("EMAIL_FROM", format!("{:?}", sender.from)),
+            ("EMAIL_INBOX", format!("{:?}", sender.inbox)),
             ("SMTP_HOST", "\"smtp.mx.cloudflare.net\"".to_string()),
             ("SMTP_PORT", "\"465\"".to_string()),
             ("SMTP_USERNAME", "\"api_token\"".to_string()),

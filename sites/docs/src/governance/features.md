@@ -25,7 +25,7 @@ team:
 - `ai_gateway` creates budgeted [LiteLLM](https://docs.litellm.ai) API keys under your team and writes `LITELLM_API_KEY` and `LITELLM_BASE_URL` to Vault on every profile
 - `docs` publishes the repository's `docs/` directory to the [documentation hub](https://docs.scottylabs.org)
 - `mobile_app` grants your team access to its Play Console app and, if `app_store` is set, to App Store Connect
-- `email` sends mail from a project domain, forwards replies to the project's `sl-<project>` group, and writes `EMAIL_FROM` and SMTP credentials to Vault on the `prod` profile
+- `email` sends mail from a project domain, forwards replies to the project's `sl-<project>` group, and writes `EMAIL_FROM`, `EMAIL_INBOX`, and SMTP credentials to Vault on the `prod` profile
 
 ### OIDC
 
@@ -116,7 +116,7 @@ features:
     inbox: sl-<project>@andrew.cmu.edu
 ```
 
-Governance writes the address and SMTP credentials to Vault on the `prod` profile as `EMAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, and `SMTP_PASSWORD`. The SMTP port uses implicit TLS.
+Governance writes the address, the group, and SMTP credentials to Vault on the `prod` profile as `EMAIL_FROM`, `EMAIL_INBOX`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, and `SMTP_PASSWORD`. The SMTP port uses implicit TLS. Mail you send isn't copied to the group, so add `EMAIL_INBOX` as a recipient if the group should see it.
 
 Someone in the group must confirm Cloudflare's verification email before replies are forwarded.
 
