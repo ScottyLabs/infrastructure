@@ -91,6 +91,29 @@ impl Team {
     pub fn channels(&self) -> impl Iterator<Item = &Channel> {
         self.groups().flat_map(|g| g.channels.iter())
     }
+
+    /// Each project's slug and repos, or the team's own when it has no projects
+    pub fn secret_namespaces(&self) -> impl Iterator<Item = (&str, &[Repo])> {
+        let own = self
+            .projects
+            .is_empty()
+            .then_some((self.group.slug.as_str(), self.group.repos.as_slice()));
+
+        own.into_iter().chain(
+            self.projects
+                .iter()
+                .map(|p| (p.group.slug.as_str(), p.group.repos.as_slice())),
+        )
+    }
+}
+
+/// The secret namespace whose repos include `repo`
+pub fn secret_namespace_of<'a>(teams: &'a [TeamFile], repo: &str) -> Option<&'a str> {
+    teams
+        .iter()
+        .flat_map(|t| t.team.secret_namespaces())
+        .find(|(_, repos)| repos.iter().any(|r| r.name == repo))
+        .map(|(slug, _)| slug)
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]

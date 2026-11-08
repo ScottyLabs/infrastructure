@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use governance_schema::committees::CommitteesFile;
 use governance_schema::grouper::GrouperFile;
-use governance_schema::team::{GroupFields, Repo, TeamFile};
+use governance_schema::team::{Repo, TeamFile};
 use governance_schema::tech::{TechConfig, TechFile};
 use serde::de::DeserializeOwned;
 
@@ -63,23 +63,13 @@ impl GovernanceData {
 
     /// Project slugs, or the team slug for a team without projects
     pub fn secret_namespaces(&self) -> impl Iterator<Item = (&str, &[Repo])> {
-        self.teams.iter().flat_map(|team| {
-            let groups: Vec<&GroupFields> = if team.team.projects.is_empty() {
-                vec![&team.team.group]
-            } else {
-                team.team.projects.iter().map(|p| &p.group).collect()
-            };
-
-            groups
-                .into_iter()
-                .map(|g| (g.slug.as_str(), g.repos.as_slice()))
-        })
+        self.teams
+            .iter()
+            .flat_map(|team| team.team.secret_namespaces())
     }
 
     pub fn secret_namespace_of(&self, repo: &str) -> Option<&str> {
-        self.secret_namespaces()
-            .find(|(_, repos)| repos.iter().any(|r| r.name == repo))
-            .map(|(slug, _)| slug)
+        governance_schema::team::secret_namespace_of(&self.teams, repo)
     }
 }
 
