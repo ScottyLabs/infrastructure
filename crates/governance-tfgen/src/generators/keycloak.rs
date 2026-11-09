@@ -347,6 +347,26 @@ fn add_admin_client(tf: &mut TfJsonFile, realm_id: &str, key: &str, client_id: &
         }),
     );
 
+    // Grant admin API access
+    tf.add_resource(
+        "keycloak_openid_client_default_scopes",
+        key,
+        json!({
+            "realm_id": realm_id,
+            "client_id": format!("${{keycloak_openid_client.{key}.id}}"),
+            "default_scopes": [
+                "acr",
+                "basic",
+                "email",
+                "kc-admin-api",
+                "profile",
+                "roles",
+                "service_account",
+                "web-origins",
+            ],
+        }),
+    );
+
     for role in ["view-users", "manage-users", "view-identity-providers"] {
         tf.add_resource(
             "keycloak_openid_client_service_account_role",
