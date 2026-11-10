@@ -26,7 +26,7 @@ pub fn generate_repos(data: &GovernanceData) -> TfJsonFile {
                     "name": repo.name,
                     "description": "READ-ONLY MIRROR",
                     "homepage_url": source_url,
-                    "visibility": "public",
+                    "visibility": if repo.private { "private" } else { "public" },
                     "has_issues": false,
                     "has_projects": false,
                     "has_wiki": false,
@@ -48,38 +48,41 @@ pub fn generate_repos(data: &GovernanceData) -> TfJsonFile {
                 }),
             );
 
-            tf.add_resource(
-                "github_repository_ruleset",
-                &format!("{key}_ruleset"),
-                json!({
-                    "name": "Default",
-                    "repository": format!("${{github_repository.{key}.name}}"),
-                    "target": "branch",
-                    "enforcement": "active",
-                    "conditions": {
-                        "ref_name": {
-                            "include": ["~ALL"],
-                            "exclude": [],
+            // GitHub Free has no rulesets on private repos
+            if !repo.private {
+                tf.add_resource(
+                    "github_repository_ruleset",
+                    &format!("{key}_ruleset"),
+                    json!({
+                        "name": "Default",
+                        "repository": format!("${{github_repository.{key}.name}}"),
+                        "target": "branch",
+                        "enforcement": "active",
+                        "conditions": {
+                            "ref_name": {
+                                "include": ["~ALL"],
+                                "exclude": [],
+                            },
                         },
-                    },
-                    "bypass_actors": [
-                        {
-                            "actor_id": format!("${{tonumber(element(split(\":\", github_repository_deploy_key.{key}_mirror_deploy_key.id), 1))}}"),
-                            "actor_type": "DeployKey",
-                            "bypass_mode": "always",
+                        "bypass_actors": [
+                            {
+                                "actor_id": format!("${{tonumber(element(split(\":\", github_repository_deploy_key.{key}_mirror_deploy_key.id), 1))}}"),
+                                "actor_type": "DeployKey",
+                                "bypass_mode": "always",
+                            },
+                        ],
+                        "rules": {
+                            "creation": true,
+                            "update": true,
+                            "deletion": true,
+                            "non_fast_forward": true,
+                            "pull_request": {
+                                "required_approving_review_count": 1,
+                            },
                         },
-                    ],
-                    "rules": {
-                        "creation": true,
-                        "update": true,
-                        "deletion": true,
-                        "non_fast_forward": true,
-                        "pull_request": {
-                            "required_approving_review_count": 1,
-                        },
-                    },
-                }),
-            );
+                    }),
+                );
+            }
 
             tf.add_resource(
                 "github_actions_repository_permissions",

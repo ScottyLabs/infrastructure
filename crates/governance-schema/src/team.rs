@@ -277,6 +277,8 @@ pub struct Repo {
     #[serde(default)]
     pub topics: Vec<String>,
     #[serde(default)]
+    pub private: bool,
+    #[serde(default)]
     pub features: Features,
 }
 

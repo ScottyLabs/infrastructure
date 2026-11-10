@@ -86,7 +86,7 @@ pub fn generate_repos(data: &GovernanceData) -> TfJsonFile {
                         "owner": forgejo.org,
                         "auto_init": true,
                         "default_branch": DEFAULT_BRANCH,
-                        "private": false,
+                        "private": repo.private,
                         "topics": topics,
                         "allow_merge_commits": false,
                         "allow_rebase_explicit": false,
