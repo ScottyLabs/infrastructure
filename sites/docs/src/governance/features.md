@@ -175,7 +175,7 @@ google_groups:
 ```
 
 | Kind | Managers | Who can post | People outside the project |
-| --- | --- | --- | --- |
+| -- | -- | -- | -- |
 | `contact` | tech director | Anyone on the web | never |
 | `discussion` | tech director, leads, and members | Anyone on the web | added by managers |
 | `announce` | tech director, leads, and members | Group managers | added by managers |
@@ -185,7 +185,7 @@ Every kind has the project's leads and members as members, including the parent 
 The group must already exist with `scottylabs-svc@andrew.cmu.edu` as one of its managers. Governance doesn't manage the group's settings, so set them manually in [Google Groups](https://groups.google.com) to match its kind before adding it:
 
 | Setting | `contact` | `discussion` | `announce` |
-| --- | --- | --- | --- |
+| -- | -- | -- | -- |
 | Who can see group | Organization members | Organization members | Organization members |
 | Who can join group | Only invited users | Only invited users | Only invited users |
 | Who can modify group details | Group managers | Group managers | Group managers |
