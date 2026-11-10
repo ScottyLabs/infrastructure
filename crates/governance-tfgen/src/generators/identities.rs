@@ -2,20 +2,18 @@ use serde_json::json;
 
 use crate::tf_json::TfJsonFile;
 
-pub fn generate_identity_data_sources() -> TfJsonFile {
+pub fn generate_identity_locals() -> TfJsonFile {
     let mut tf = TfJsonFile::default();
 
-    tf.add_data(
-        "external",
+    // Written by the Atlantis hook
+    tf.add_local(
         "identities",
-        json!({
-            "program": ["governance", "--data-dir", "../../../data", "resolve-identities"],
-        }),
+        json!("${jsondecode(file(\"../../identities.json\"))}"),
     );
 
     tf
 }
 
 pub fn identity_link(user_key: &str, field: &str) -> String {
-    format!("${{jsondecode(data.external.identities.result[\"{user_key}\"])[\"{field}\"]}}")
+    format!("${{local.identities[\"{user_key}\"][\"{field}\"]}}")
 }

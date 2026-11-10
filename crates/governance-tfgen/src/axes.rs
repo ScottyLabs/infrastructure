@@ -25,6 +25,9 @@ pub const AXES: &[&str] = &[
     "grouper",
 ];
 
+/// Axes that plan without refreshing every resource
+const SKIP_REFRESH: &[&str] = &["discord"];
+
 fn backend_s3(axis: &str) -> Value {
     json!({
         "bucket": "tofu-state",
@@ -47,7 +50,6 @@ fn required_provider(name: &str) -> Value {
         "restapi" => json!({ "source": "Mastercard/restapi", "version": "~> 1.0" }),
         "random" => json!({ "source": "hashicorp/random", "version": "~> 3.0" }),
         "null" => json!({ "source": "hashicorp/null", "version": "~> 3.0" }),
-        "external" => json!({ "source": "hashicorp/external", "version": "~> 2.0" }),
         "vault" => json!({ "source": "hashicorp/vault", "version": "~> 5.0" }),
         "litellm" => {
             json!({ "source": "registry.terraform.io/ncecere/litellm", "version": "~> 2.0" })
@@ -156,7 +158,7 @@ fn provider_config(name: &str) -> Option<Value> {
             "password": "${ephemeral.vault_kv_secret_v2.grouper_password.data[\"PASSWORD\"]}",
             "time_zone": "America/New_York",
         }),
-        "random" | "null" | "external" => return None,
+        "random" | "null" => return None,
         other => panic!("unknown provider config: {other}"),
     })
 }
@@ -200,7 +202,7 @@ fn provider_vars(name: &str) -> &'static [&'static str] {
         ],
         "garage" => &["garage_admin_endpoint", "garage_admin_token"],
         "grouper" => &["grouper_url", "grouper_username"],
-        "random" | "null" | "external" | "cloudflare" => &[],
+        "random" | "null" | "cloudflare" => &[],
         other => panic!("unknown provider vars: {other}"),
     }
 }
@@ -349,6 +351,8 @@ struct AtlantisProject {
     dir: String,
     autoplan: Autoplan,
     apply_requirements: [&'static str; 2],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    workflow: Option<&'static str>,
 }
 
 #[derive(serde::Serialize)]
@@ -409,6 +413,7 @@ pub fn atlantis_yaml(autoplan: &[&str]) -> Result<String, serde_saphyr::Serializ
                     when_modified: ["../../../**/*"],
                 },
                 apply_requirements: ["mergeable", "undiverged"],
+                workflow: SKIP_REFRESH.contains(ax).then_some("governance-no-refresh"),
             })
             .collect(),
     };

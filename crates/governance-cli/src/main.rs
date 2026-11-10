@@ -176,7 +176,7 @@ fn cmd_generate(data_dir: &Path, generated_dir: &Path) -> anyhow::Result<()> {
         .context("tech.forgejo must be set in tech.yaml")?
         .url
         .as_str();
-    let identity_data = identities::generate_identity_data_sources();
+    let identity_locals = identities::generate_identity_locals();
     let output_dir = &generated_dir.join("tofu");
     std::fs::create_dir_all(output_dir)?;
 
@@ -192,15 +192,10 @@ fn cmd_generate(data_dir: &Path, generated_dir: &Path) -> anyhow::Result<()> {
 
     let dir = output_dir.join("keycloak");
     std::fs::create_dir_all(&dir)?;
-    axes::framework(
-        "keycloak",
-        &["keycloak", "vault", "external"],
-        &[],
-        forgejo_url,
-    )
-    .write_to(&dir.join("providers.tf.json"))?;
+    axes::framework("keycloak", &["keycloak", "vault"], &[], forgejo_url)
+        .write_to(&dir.join("providers.tf.json"))?;
     shared("keycloak_realm").write_to(&dir.join("data.tf.json"))?;
-    identity_data.write_to(&dir.join("identities.tf.json"))?;
+    identity_locals.write_to(&dir.join("identities.tf.json"))?;
     keycloak::generate_groups(&data).write_to(&dir.join("keycloak_groups.tf.json"))?;
     keycloak::generate_group_memberships(&data)
         .write_to(&dir.join("keycloak_memberships.tf.json"))?;
@@ -210,13 +205,13 @@ fn cmd_generate(data_dir: &Path, generated_dir: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(&dir)?;
     axes::framework(
         "git",
-        &["forgejo", "github", "restapi", "random", "external"],
+        &["forgejo", "github", "restapi", "random"],
         &["kennel_webhook_url", "docs_webhook_url"],
         forgejo_url,
     )
     .write_to(&dir.join("providers.tf.json"))?;
     shared("forgejo_organization").write_to(&dir.join("data.tf.json"))?;
-    identity_data.write_to(&dir.join("identities.tf.json"))?;
+    identity_locals.write_to(&dir.join("identities.tf.json"))?;
     forgejo::generate_repos(&data).write_to(&dir.join("forgejo_repos.tf.json"))?;
     forgejo::generate_teams(&data).write_to(&dir.join("forgejo_teams.tf.json"))?;
     forgejo::generate_team_memberships(&data).write_to(&dir.join("forgejo_memberships.tf.json"))?;
@@ -242,9 +237,9 @@ fn cmd_generate(data_dir: &Path, generated_dir: &Path) -> anyhow::Result<()> {
 
     let dir = output_dir.join("google_groups");
     std::fs::create_dir_all(&dir)?;
-    axes::framework("google_groups", &["google", "external"], &[], forgejo_url)
+    axes::framework("google_groups", &["google"], &[], forgejo_url)
         .write_to(&dir.join("providers.tf.json"))?;
-    identity_data.write_to(&dir.join("identities.tf.json"))?;
+    identity_locals.write_to(&dir.join("identities.tf.json"))?;
     google_groups::generate(&data).write_to(&dir.join("google_groups.tf.json"))?;
 
     let dir = output_dir.join("google_play");
@@ -254,35 +249,34 @@ fn cmd_generate(data_dir: &Path, generated_dir: &Path) -> anyhow::Result<()> {
         .google_play
         .as_ref()
         .map_or("", |gp| gp.developer_id.as_str());
-    let mut framework =
-        axes::framework("google_play", &["googleplay", "external"], &[], forgejo_url);
+    let mut framework = axes::framework("google_play", &["googleplay"], &[], forgejo_url);
     framework.add_variable(
         "googleplay_developer_id",
         serde_json::json!({ "type": "string", "default": developer_id }),
     );
     framework.write_to(&dir.join("providers.tf.json"))?;
-    identity_data.write_to(&dir.join("identities.tf.json"))?;
+    identity_locals.write_to(&dir.join("identities.tf.json"))?;
     google_play::generate(&data).write_to(&dir.join("google_play.tf.json"))?;
 
     let dir = output_dir.join("app_store");
     std::fs::create_dir_all(&dir)?;
-    axes::framework("app_store", &["apple", "external"], &[], forgejo_url)
+    axes::framework("app_store", &["apple"], &[], forgejo_url)
         .write_to(&dir.join("providers.tf.json"))?;
-    identity_data.write_to(&dir.join("identities.tf.json"))?;
+    identity_locals.write_to(&dir.join("identities.tf.json"))?;
     app_store::generate(&data).write_to(&dir.join("app_store.tf.json"))?;
 
     let dir = output_dir.join("discord");
     std::fs::create_dir_all(&dir)?;
-    axes::framework("discord", &["discord", "external"], &[], forgejo_url)
+    axes::framework("discord", &["discord"], &[], forgejo_url)
         .write_to(&dir.join("providers.tf.json"))?;
-    identity_data.write_to(&dir.join("identities.tf.json"))?;
+    identity_locals.write_to(&dir.join("identities.tf.json"))?;
     discord::generate(&data).write_to(&dir.join("discord.tf.json"))?;
 
     let dir = output_dir.join("slack");
     std::fs::create_dir_all(&dir)?;
-    axes::framework("slack", &["null", "external"], &[], forgejo_url)
+    axes::framework("slack", &["null"], &[], forgejo_url)
         .write_to(&dir.join("providers.tf.json"))?;
-    identity_data.write_to(&dir.join("identities.tf.json"))?;
+    identity_locals.write_to(&dir.join("identities.tf.json"))?;
     slack::generate(&data).write_to(&dir.join("slack.tf.json"))?;
 
     let dir = output_dir.join("posthog");
@@ -405,9 +399,6 @@ fn cmd_bridge_identity_map(data_dir: &Path, output: &Path) -> anyhow::Result<()>
 }
 
 fn cmd_resolve_identities(data_dir: &Path) -> anyhow::Result<()> {
-    // drain and ignore the provider's stdin query
-    let _ = serde_json::from_reader::<_, serde_json::Value>(std::io::stdin());
-
     let data = GovernanceData::load(data_dir)?;
     let keycloak_conf = data
         .tech
@@ -435,29 +426,23 @@ fn cmd_resolve_identities(data_dir: &Path) -> anyhow::Result<()> {
     andrew_ids.sort_unstable();
     andrew_ids.dedup();
 
+    let resolved: Vec<anyhow::Result<(String, serde_json::Value)>> = std::thread::scope(|s| {
+        let kc = &kc;
+        let lookups: Vec<_> = andrew_ids
+            .iter()
+            .map(|&andrew_id| s.spawn(move || resolve_identity(kc, forgejo_url, andrew_id)))
+            .collect();
+
+        lookups
+            .into_iter()
+            .map(|lookup| lookup.join().expect("identity lookup panicked"))
+            .collect()
+    });
+
     let mut out = serde_json::Map::new();
-    for andrew_id in andrew_ids {
-        let mut links = kc
-            .lookup_identity_links(andrew_id)
-            .map_err(|e| anyhow::anyhow!(e))?;
-
-        // Keycloak's linked login goes stale when a Forgejo user renames
-        if let (Some(url), Some(id)) = (forgejo_url, links.get("cmu-dev_id").cloned()) {
-            let body: serde_json::Value = ureq::get(&format!("{url}/api/v1/users/search?uid={id}"))
-                .call()?
-                .body_mut()
-                .read_json()?;
-            let login = body["data"][0]["login"]
-                .as_str()
-                .with_context(|| format!("no forgejo user has id {id}"))?;
-            links.insert("cmu-dev".to_string(), login.to_string());
-        }
-
-        let key = andrew_id.replace('-', "_");
-        out.insert(
-            key,
-            serde_json::Value::String(serde_json::to_string(&links)?),
-        );
+    for entry in resolved {
+        let (key, links) = entry?;
+        out.insert(key, links);
     }
 
     println!(
@@ -466,6 +451,30 @@ fn cmd_resolve_identities(data_dir: &Path) -> anyhow::Result<()> {
     );
 
     Ok(())
+}
+
+fn resolve_identity(
+    kc: &governance_core::keycloak::KeycloakClient,
+    forgejo_url: Option<&str>,
+    andrew_id: &str,
+) -> anyhow::Result<(String, serde_json::Value)> {
+    let mut links = kc
+        .lookup_identity_links(andrew_id)
+        .map_err(|e| anyhow::anyhow!(e))?;
+
+    // Keycloak's linked login goes stale when a Forgejo user renames
+    if let (Some(url), Some(id)) = (forgejo_url, links.get("cmu-dev_id").cloned()) {
+        let body: serde_json::Value = ureq::get(&format!("{url}/api/v1/users/search?uid={id}"))
+            .call()?
+            .body_mut()
+            .read_json()?;
+        let login = body["data"][0]["login"]
+            .as_str()
+            .with_context(|| format!("no forgejo user has id {id}"))?;
+        links.insert("cmu-dev".to_string(), login.to_string());
+    }
+
+    Ok((andrew_id.replace('-', "_"), serde_json::to_value(links)?))
 }
 
 fn cmd_projects(data_dir: &Path) -> anyhow::Result<()> {

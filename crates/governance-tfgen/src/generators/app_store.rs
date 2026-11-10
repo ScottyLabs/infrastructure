@@ -39,9 +39,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
     tf.add_local("app_store_roles", Value::Object(roles));
     tf.add_local(
         "app_store_identities",
-        json!(
-            "${{ for k in keys(local.app_store_roles) : k => jsondecode(data.external.identities.result[k]) }}"
-        ),
+        json!("${{ for k in keys(local.app_store_roles) : k => local.identities[k] }}"),
     );
     tf.add_local(
         "app_store_people",
