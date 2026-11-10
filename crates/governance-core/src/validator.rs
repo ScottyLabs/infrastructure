@@ -9,18 +9,26 @@ use governance_schema::team::{Channel, GoogleGroupKind, GroupFields};
 use crate::error::ValidationError;
 use crate::loader::GovernanceData;
 
-pub fn validate(data: &GovernanceData) -> Vec<ValidationError> {
+pub fn validate_offline(data: &GovernanceData) -> Vec<ValidationError> {
     let mut errors = Vec::new();
 
     validate_team_slugs(data, &mut errors);
     validate_repo_names(data, &mut errors);
     validate_secret_namespaces(data, &mut errors);
     validate_groups(data, &mut errors);
-    validate_channels(data, &mut errors);
     validate_google_groups(data, &mut errors);
     validate_email(data, &mut errors);
-    validate_identities(data, &mut errors);
     validate_committees(data, &mut errors);
+
+    errors
+}
+
+/// Checks against Discord, Slack, and Keycloak
+pub fn validate_online(data: &GovernanceData) -> Vec<ValidationError> {
+    let mut errors = Vec::new();
+
+    validate_channels(data, &mut errors);
+    validate_identities(data, &mut errors);
 
     errors
 }

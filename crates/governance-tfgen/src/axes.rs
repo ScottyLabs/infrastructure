@@ -1,6 +1,29 @@
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::io::ErrorKind;
+use std::path::Path;
+
 use serde_json::{Map, Value, json};
 
 use crate::tf_json::TfJsonFile;
+
+pub const AXES: &[&str] = &[
+    "keycloak",
+    "git",
+    "openbao",
+    "google_groups",
+    "google_play",
+    "app_store",
+    "discord",
+    "slack",
+    "posthog",
+    "sentry",
+    "litellm",
+    "cdn",
+    "matrix_bridges",
+    "email",
+    "grouper",
+];
 
 fn backend_s3(axis: &str) -> Value {
     json!({
@@ -331,22 +354,59 @@ struct AtlantisProject {
 #[derive(serde::Serialize)]
 struct Autoplan {
     enabled: bool,
-    when_modified: [&'static str; 2],
+    when_modified: [&'static str; 1],
 }
 
-pub fn atlantis_yaml(axes: &[&str]) -> Result<String, serde_saphyr::SerializeError> {
+/// Every axis when there is no base to compare against
+pub fn changed_axes(head: &Path, base: Option<&Path>) -> std::io::Result<Vec<&'static str>> {
+    let Some(base) = base else {
+        return Ok(AXES.to_vec());
+    };
+
+    let mut changed = Vec::new();
+    for &axis in AXES {
+        if tf_files(&head.join(axis))? != tf_files(&base.join(axis))? {
+            changed.push(axis);
+        }
+    }
+
+    Ok(changed)
+}
+
+/// Ignores the state and plans Atlantis leaves beside the config
+fn tf_files(dir: &Path) -> std::io::Result<BTreeMap<OsString, Vec<u8>>> {
+    let mut files = BTreeMap::new();
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(files),
+        Err(e) => return Err(e),
+    };
+
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name();
+        if entry.file_type()?.is_file() && name.to_string_lossy().ends_with(".tf.json") {
+            files.insert(name, std::fs::read(entry.path())?);
+        }
+    }
+
+    Ok(files)
+}
+
+pub fn atlantis_yaml(autoplan: &[&str]) -> Result<String, serde_saphyr::SerializeError> {
     let config = AtlantisConfig {
         version: 3,
         parallel_plan: true,
         parallel_apply: true,
-        projects: axes
+        projects: AXES
             .iter()
             .map(|ax| AtlantisProject {
                 name: (*ax).to_string(),
                 dir: format!("generated/tofu/{ax}"),
                 autoplan: Autoplan {
-                    enabled: true,
-                    when_modified: ["*.tf", "*.tf.json"],
+                    enabled: autoplan.contains(ax),
+                    // Any file in the repo, resolved from the axis dir
+                    when_modified: ["../../../**/*"],
                 },
                 apply_requirements: ["mergeable", "undiverged"],
             })

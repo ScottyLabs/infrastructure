@@ -15,6 +15,9 @@ use governance_tfgen::generators::{
 use governance_tfgen::projects;
 use governance_tfgen::tf_json::TfJsonFile;
 
+const CODEOWNERS: &str = ".forgejo/CODEOWNERS";
+const SCHEMAS_DIR: &str = "schemas";
+
 #[derive(Parser)]
 #[command(name = "governance", about = "ScottyLabs governance CLI")]
 struct Cli {
@@ -25,15 +28,33 @@ struct Cli {
     command: Command,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum Checks {
+    /// Data rules, CODEOWNERS, and schemas
+    Offline,
+    /// Discord, Slack, and Keycloak
+    Online,
+}
+
 #[derive(Subcommand)]
 enum Command {
-    Validate,
+    Validate {
+        #[arg(long)]
+        only: Option<Checks>,
+    },
     Generate {
         #[arg(long, default_value = "generated")]
         output_dir: PathBuf,
     },
+    Atlantis {
+        /// Base branch's `generate` output
+        #[arg(long)]
+        base: Option<PathBuf>,
+        #[arg(long, default_value = "generated")]
+        output_dir: PathBuf,
+    },
     Schema {
-        #[arg(long, default_value = "generated/schemas")]
+        #[arg(long, default_value = SCHEMAS_DIR)]
         output_dir: PathBuf,
     },
     ResolveIdentities,
@@ -76,8 +97,9 @@ fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
-        Command::Validate => cmd_validate(&cli.data_dir),
+        Command::Validate { only } => cmd_validate(&cli.data_dir, only),
         Command::Generate { output_dir } => cmd_generate(&cli.data_dir, &output_dir),
+        Command::Atlantis { base, output_dir } => cmd_atlantis(&output_dir, base.as_deref()),
         Command::Schema { output_dir } => cmd_schema(&output_dir),
         Command::GenerateBridgeIdentityMap { output } => {
             cmd_bridge_identity_map(&cli.data_dir, &output)
@@ -92,9 +114,26 @@ fn main() -> anyhow::Result<()> {
     }
 }
 
-fn cmd_validate(data_dir: &Path) -> anyhow::Result<()> {
+fn cmd_validate(data_dir: &Path, only: Option<Checks>) -> anyhow::Result<()> {
     let data = GovernanceData::load(data_dir)?;
-    let errors = validator::validate(&data);
+
+    let mut errors = Vec::new();
+    if only != Some(Checks::Online) {
+        errors.extend(
+            validator::validate_offline(&data)
+                .iter()
+                .map(ToString::to_string),
+        );
+        errors.extend(stale_generated_files(&data)?);
+    }
+    if only != Some(Checks::Offline) {
+        errors.extend(
+            validator::validate_online(&data)
+                .iter()
+                .map(ToString::to_string),
+        );
+    }
+
     if errors.is_empty() {
         eprintln!("validation passed");
     } else {
@@ -104,6 +143,28 @@ fn cmd_validate(data_dir: &Path) -> anyhow::Result<()> {
         process::exit(1);
     }
     Ok(())
+}
+
+fn stale_generated_files(data: &GovernanceData) -> anyhow::Result<Vec<String>> {
+    let expected = schemas()?
+        .into_iter()
+        .map(|(name, schema)| (Path::new(SCHEMAS_DIR).join(name), schema))
+        .chain([(
+            PathBuf::from(CODEOWNERS),
+            codeowners::generate_codeowners(data),
+        )]);
+
+    let mut stale = Vec::new();
+    for (path, contents) in expected {
+        if std::fs::read_to_string(&path).ok().as_deref() != Some(contents.as_str()) {
+            stale.push(format!(
+                "{} is out of date, run .forgejo/scripts/regenerate.sh",
+                path.display()
+            ));
+        }
+    }
+
+    Ok(stale)
 }
 
 fn cmd_generate(data_dir: &Path, generated_dir: &Path) -> anyhow::Result<()> {
@@ -120,11 +181,8 @@ fn cmd_generate(data_dir: &Path, generated_dir: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(output_dir)?;
 
     std::fs::create_dir_all(".forgejo")?;
-    std::fs::write(
-        ".forgejo/CODEOWNERS",
-        codeowners::generate_codeowners(&data),
-    )?;
-    eprintln!("wrote .forgejo/CODEOWNERS");
+    std::fs::write(CODEOWNERS, codeowners::generate_codeowners(&data))?;
+    eprintln!("wrote {CODEOWNERS}");
 
     let shared = |name: &str| {
         let mut tf = TfJsonFile::default();
@@ -289,65 +347,53 @@ fn cmd_generate(data_dir: &Path, generated_dir: &Path) -> anyhow::Result<()> {
         .map_err(anyhow::Error::msg)?
         .write_to(&dir.join("grouper.tf.json"))?;
 
-    const AXES: &[&str] = &[
-        "keycloak",
-        "git",
-        "openbao",
-        "google_groups",
-        "google_play",
-        "app_store",
-        "discord",
-        "slack",
-        "posthog",
-        "sentry",
-        "litellm",
-        "cdn",
-        "matrix_bridges",
-        "email",
-        "grouper",
-    ];
-    std::fs::write(
-        generated_dir.join("atlantis.yaml"),
-        axes::atlantis_yaml(AXES)?,
-    )?;
-    std::fs::write(
-        generated_dir.join("data.json"),
-        serde_json::to_string_pretty(&data)? + "\n",
-    )?;
-
     eprintln!("wrote {}", generated_dir.display());
+    Ok(())
+}
+
+fn cmd_atlantis(generated_dir: &Path, base: Option<&Path>) -> anyhow::Result<()> {
+    let base_tofu = base.map(|base| base.join("tofu"));
+    let changed = axes::changed_axes(&generated_dir.join("tofu"), base_tofu.as_deref())?;
+    eprintln!("autoplanning: {}", changed.join(", "));
+
+    let path = generated_dir.join("atlantis.yaml");
+    std::fs::write(&path, axes::atlantis_yaml(&changed)?)?;
+    eprintln!("wrote {}", path.display());
     Ok(())
 }
 
 fn cmd_schema(output_dir: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(output_dir)?;
 
-    let tech_schema = schemars::schema_for!(governance_schema::tech::TechFile);
-    std::fs::write(
-        output_dir.join("tech.schema.json"),
-        serde_json::to_string_pretty(&tech_schema)?,
-    )?;
-
-    let team_schema = schemars::schema_for!(governance_schema::team::TeamFile);
-    std::fs::write(
-        output_dir.join("team.schema.json"),
-        serde_json::to_string_pretty(&team_schema)?,
-    )?;
-
-    let committees_schema = schemars::schema_for!(governance_schema::committees::CommitteesFile);
-    std::fs::write(
-        output_dir.join("committees.schema.json"),
-        serde_json::to_string_pretty(&committees_schema)?,
-    )?;
-
-    let grouper_schema = schemars::schema_for!(governance_schema::grouper::GrouperFile);
-    std::fs::write(
-        output_dir.join("grouper.schema.json"),
-        serde_json::to_string_pretty(&grouper_schema)?,
-    )?;
+    for (name, schema) in schemas()? {
+        std::fs::write(output_dir.join(name), schema)?;
+    }
 
     eprintln!("wrote schemas to {}", output_dir.display());
     Ok(())
+}
+
+fn schemas() -> serde_json::Result<[(&'static str, String); 4]> {
+    use governance_schema::{committees, grouper, team, tech};
+
+    Ok([
+        (
+            "tech.schema.json",
+            serde_json::to_string_pretty(&schemars::schema_for!(tech::TechFile))?,
+        ),
+        (
+            "team.schema.json",
+            serde_json::to_string_pretty(&schemars::schema_for!(team::TeamFile))?,
+        ),
+        (
+            "committees.schema.json",
+            serde_json::to_string_pretty(&schemars::schema_for!(committees::CommitteesFile))?,
+        ),
+        (
+            "grouper.schema.json",
+            serde_json::to_string_pretty(&schemars::schema_for!(grouper::GrouperFile))?,
+        ),
+    ])
 }
 
 fn cmd_bridge_identity_map(data_dir: &Path, output: &Path) -> anyhow::Result<()> {
@@ -395,7 +441,7 @@ fn cmd_resolve_identities(data_dir: &Path) -> anyhow::Result<()> {
             .lookup_identity_links(andrew_id)
             .map_err(|e| anyhow::anyhow!(e))?;
 
-        // Keycloak keeps the login from when the account was linked, so renames leave it stale
+        // Keycloak's linked login goes stale when a Forgejo user renames
         if let (Some(url), Some(id)) = (forgejo_url, links.get("cmu-dev_id").cloned()) {
             let body: serde_json::Value = ureq::get(&format!("{url}/api/v1/users/search?uid={id}"))
                 .call()?

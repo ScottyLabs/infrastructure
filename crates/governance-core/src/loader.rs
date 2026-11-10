@@ -9,8 +9,7 @@ use serde::de::DeserializeOwned;
 
 use crate::error::GovernanceError;
 
-/// Loaded and normalized data, which `governance generate` also writes to `data.json`
-#[derive(serde::Serialize)]
+/// Loaded and normalized data
 pub struct GovernanceData {
     pub tech: TechConfig,
     pub committees: CommitteesFile,
