@@ -26,6 +26,7 @@ team:
 - `docs` publishes the repository's `docs/` directory to the [documentation hub](https://docs.scottylabs.org)
 - `mobile_app` grants your team access to its Play Console app and, if `app_store` is set, to App Store Connect
 - `email` sends mail from a project domain, forwards replies to the project's `sl-<project>` group, and writes `EMAIL_FROM`, `EMAIL_INBOX`, and SMTP credentials to Vault on the `prod` profile
+- `lax` stops requiring `nixbot/nix-build` to pass before a pull request can merge
 
 ### OIDC
 
@@ -163,6 +164,15 @@ On the App Store, governance invites everyone on the team at the email of the Ap
 - everyone can view analytics and sign builds, and since Apple shows every app to anyone who can sign, access isn't limited to your team's app
 
 Service keys such as MapKit and push notification keys can only be created by the Tech Director.
+
+### Lax
+
+Pull requests into `main` must pass `nixbot/nix-build` before they merge. Add `lax` to drop that requirement:
+
+```yaml
+features:
+  lax: {}
+```
 
 ## Google Groups
 

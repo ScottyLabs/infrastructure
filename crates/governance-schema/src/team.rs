@@ -158,6 +158,7 @@ pub struct Features {
     pub docs: Option<DocsFeature>,
     pub mobile_app: Option<MobileAppFeature>,
     pub email: Option<EmailFeature>,
+    pub lax: Option<LaxFeature>,
 }
 
 impl Features {
@@ -175,6 +176,10 @@ impl Features {
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct KennelFeature {}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LaxFeature {}
 
 #[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]

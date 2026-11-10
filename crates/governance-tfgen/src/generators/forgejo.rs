@@ -11,6 +11,7 @@ const NIXBOT_TOPIC: &str = "nixbot";
 const DEFAULT_BRANCH: &str = "main";
 
 const NIXBOT_EVAL_CONTEXT: &str = "nixbot/nix-eval";
+const NIXBOT_BUILD_CONTEXT: &str = "nixbot/nix-build";
 const CI_CONTEXT: &str = "CI / checks*";
 const KENNEL_DEPLOY_CONTEXT: &str = "kennel/deploy";
 const ATLANTIS_PLAN_CONTEXT: &str = "atlantis/plan";
@@ -33,6 +34,10 @@ fn required_status_checks(repo: &Repo) -> String {
     let mut contexts = Vec::new();
     if repo_topics(repo).contains(NIXBOT_TOPIC) {
         contexts.push(NIXBOT_EVAL_CONTEXT);
+    }
+
+    if repo.features.lax.is_none() {
+        contexts.push(NIXBOT_BUILD_CONTEXT);
     }
 
     contexts.push(CI_CONTEXT);
