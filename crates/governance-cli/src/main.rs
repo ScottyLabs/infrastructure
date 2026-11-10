@@ -206,7 +206,7 @@ fn cmd_generate(data_dir: &Path, generated_dir: &Path) -> anyhow::Result<()> {
     axes::framework(
         "git",
         &["forgejo", "github", "restapi", "random"],
-        &["kennel_webhook_url", "docs_webhook_url"],
+        &["kennel_webhook_url", "docs_webhook_url", "atlantis_repos"],
         forgejo_url,
     )
     .write_to(&dir.join("providers.tf.json"))?;

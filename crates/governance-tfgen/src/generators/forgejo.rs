@@ -13,6 +13,7 @@ const DEFAULT_BRANCH: &str = "main";
 const NIXBOT_EVAL_CONTEXT: &str = "nixbot/nix-eval";
 const CI_CONTEXT: &str = "CI / checks*";
 const KENNEL_DEPLOY_CONTEXT: &str = "kennel/deploy";
+const ATLANTIS_PLAN_CONTEXT: &str = "atlantis/plan";
 
 const TUNABLE_PROTECTION_FIELDS: [&str; 3] = [
     "block_on_official_review_requests",
@@ -28,7 +29,7 @@ fn repo_topics(repo: &Repo) -> BTreeSet<&str> {
         .collect()
 }
 
-fn required_status_checks(repo: &Repo) -> Vec<&'static str> {
+fn required_status_checks(repo: &Repo) -> String {
     let mut contexts = Vec::new();
     if repo_topics(repo).contains(NIXBOT_TOPIC) {
         contexts.push(NIXBOT_EVAL_CONTEXT);
@@ -40,7 +41,11 @@ fn required_status_checks(repo: &Repo) -> Vec<&'static str> {
         contexts.push(KENNEL_DEPLOY_CONTEXT);
     }
 
-    contexts
+    format!(
+        "${{concat({}, contains(var.atlantis_repos, \"{}\") ? [\"{ATLANTIS_PLAN_CONTEXT}\"] : [])}}",
+        json!(contexts),
+        repo.name,
+    )
 }
 
 pub fn generate_repos(data: &GovernanceData) -> TfJsonFile {

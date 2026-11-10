@@ -227,6 +227,11 @@ fn variable_decl(name: &str) -> Value {
         "vault_approle_secret_id" => sensitive,
         "kennel_webhook_url" => string_default("https://kennel.scottylabs.org/webhook"),
         "docs_webhook_url" => string_default("https://webhooks.scottylabs.org/hooks/docs-diagrams"),
+        "atlantis_repos" => json!({
+            "type": "list(string)",
+            "default": [],
+            "description": "Repos atlantis serves, set by infrastructure's atlantis service",
+        }),
         "sentry_organization" => string_default("scottylabs"),
         "sentry_token" => sensitive,
         "sentry_base_url" => string_default("https://sentry.io/api/"),
