@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use governance_core::loader::GovernanceData;
+use governance_schema::team::Repo;
 use serde_json::json;
 
 use super::identities;
@@ -8,13 +9,39 @@ use crate::tf_json::TfJsonFile;
 
 const NIXBOT_TOPIC: &str = "nixbot";
 const DEFAULT_BRANCH: &str = "main";
-const TUNABLE_PROTECTION_FIELDS: [&str; 5] = [
+
+const NIXBOT_EVAL_CONTEXT: &str = "nixbot/nix-eval";
+const CI_CONTEXT: &str = "CI / checks*";
+const KENNEL_DEPLOY_CONTEXT: &str = "kennel/deploy";
+
+const TUNABLE_PROTECTION_FIELDS: [&str; 3] = [
     "block_on_official_review_requests",
     "dismiss_stale_approvals",
-    "enable_status_check",
     "require_signed_commits",
-    "status_check_contexts",
 ];
+
+fn repo_topics(repo: &Repo) -> BTreeSet<&str> {
+    repo.topics
+        .iter()
+        .map(String::as_str)
+        .chain([NIXBOT_TOPIC])
+        .collect()
+}
+
+fn required_status_checks(repo: &Repo) -> Vec<&'static str> {
+    let mut contexts = Vec::new();
+    if repo_topics(repo).contains(NIXBOT_TOPIC) {
+        contexts.push(NIXBOT_EVAL_CONTEXT);
+    }
+
+    contexts.push(CI_CONTEXT);
+
+    if repo.features.kennel.is_some() {
+        contexts.push(KENNEL_DEPLOY_CONTEXT);
+    }
+
+    contexts
+}
 
 pub fn generate_repos(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
@@ -37,12 +64,7 @@ pub fn generate_repos(data: &GovernanceData) -> TfJsonFile {
                     .as_deref()
                     .or(group.public_url.as_deref())
                     .unwrap_or("");
-                let topics: BTreeSet<&str> = repo
-                    .topics
-                    .iter()
-                    .map(String::as_str)
-                    .chain([NIXBOT_TOPIC])
-                    .collect();
+                let topics = repo_topics(repo);
 
                 tf.add_resource(
                     "forgejo_repository",
@@ -488,7 +510,8 @@ pub fn generate_branch_protections(data: &GovernanceData) -> TfJsonFile {
                     "enable_approvals_whitelist": true,
                     "approvals_whitelist_teams": [leads],
                     "approvals_whitelist_usernames": [],
-                    "enable_status_check": false,
+                    "enable_status_check": true,
+                    "status_check_contexts": required_status_checks(repo),
                     "dismiss_stale_approvals": false,
                     "block_on_official_review_requests": false,
                     "block_on_outdated_branch": true,
