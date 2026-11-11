@@ -59,6 +59,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
                         "type": "transformation",
                         "template_id": "template-user-agent",
                         "name": "User Agent Populator",
+                        "enabled": true,
                         // the provider stores null but reads back the template's description
                         "description": "Reads the user agent from the event and sets $browser, $browser_version, $os, $device and $device_type from it.",
                         "inputs_json": json!({ "overrideExisting": { "value": true } }).to_string(),
