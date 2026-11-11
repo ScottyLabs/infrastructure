@@ -194,6 +194,8 @@ pub struct SentryFeature {
 pub struct PosthogFeature {
     /// Events are captured by a server on behalf of visitors
     pub server_side: bool,
+    /// The service queries its own events
+    pub introspect: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]

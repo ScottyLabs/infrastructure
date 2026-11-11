@@ -17,6 +17,7 @@ team:
 - `sentry` creates a Sentry project and writes its DSN to Vault as `SENTRY_DSN` on the `prod` profile; set `platform` (for example `rust`, `deno`, or `python`) to label the project's SDK
 - `posthog` creates a PostHog project and writes its key and host to Vault as `PUBLIC_POSTHOG_KEY` and `PUBLIC_POSTHOG_HOST` on the `prod` profile
 - `posthog` with `server_side: true` also parses browser, OS, and device from each event's user agent and keeps client IPs for location, for services that capture events from a server on behalf of visitors
+- `posthog` with `introspect: true` also writes the project's ID to Vault as `POSTHOG_PROJECT_ID` on the `prod` profile, for services that query their own events
 - `cdn` provisions a per-project public-read [Garage](https://garagehq.deuxfleurs.fr/) bucket and writes `CDN_S3_ENDPOINT`, `CDN_S3_BUCKET`, `CDN_ACCESS_KEY_ID`, `CDN_SECRET_ACCESS_KEY`, and `CDN_PUBLIC_URL` to Vault on the `prod` profile
 - `oidc_client` provisions prod, staging, and dev Keycloak OIDC clients and writes `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `KEYCLOAK_URL`, `KEYCLOAK_REALM`, `OAUTH_RELAY_URL`, `PROJECT_GROUP`, and `PROJECT_ADMIN_GROUP` to Vault for each profile
 - `oidc_client` with `admin: true` also provisions a service-account client with the `view-users`, `manage-users`, and `view-identity-providers` roles, written to Vault as `KEYCLOAK_ADMIN_CLIENT_ID` and `KEYCLOAK_ADMIN_CLIENT_SECRET`
@@ -97,6 +98,22 @@ features:
 This makes PostHog derive browser, OS, and device from the visitor's user agent instead of the server SDK's own values, and keeps client IPs for location and bot detection. On each event, set `$raw_user_agent` to the visitor's `User-Agent` header and `$ip` to their `CF-Connecting-IP` header.
 
 It defaults to `false`, and only affects events from server SDKs, so `posthog-js` events in the same project are unchanged.
+
+If your service reads its own events back through PostHog's [query API](https://posthog.com/docs/api/queries), set `introspect`:
+
+```yaml
+features:
+  posthog:
+    introspect: true
+```
+
+Governance writes the project's ID to Vault as `POSTHOG_PROJECT_ID` on the `prod` profile. Send queries to `https://us.posthog.com/api/projects/<POSTHOG_PROJECT_ID>/query/`.
+
+From `ops+posthog@scottylabs.org`, [create a personal API key](https://us.posthog.com/settings/user-api-keys) with the "Performing analytics queries" scope preset (only Query Read), limited to your project, and store it on the `prod` profile:
+
+```bash
+secretspec set -P prod POSTHOG_PERSONAL_API_KEY
+```
 
 ### CDN
 

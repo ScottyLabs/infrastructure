@@ -8,7 +8,10 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
 
     for team in &data.teams {
-        for repo in team.team.repos().filter(|r| r.features.posthog.is_some()) {
+        for repo in team.team.repos() {
+            let Some(posthog) = &repo.features.posthog else {
+                continue;
+            };
             let key = format!("{}_{}", team.team.group.slug, repo.name.replace('-', "_"));
 
             tf.add_resource(
@@ -36,12 +39,18 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
                 "var.posthog_host",
             );
 
-            if repo
-                .features
-                .posthog
-                .as_ref()
-                .is_some_and(|p| p.server_side)
-            {
+            if posthog.introspect {
+                add_secret(
+                    &mut tf,
+                    &format!("{key}_posthog_project_id"),
+                    &repo.name,
+                    "prod",
+                    "POSTHOG_PROJECT_ID",
+                    &format!("tostring(posthog_project.{key}.id)"),
+                );
+            }
+
+            if posthog.server_side {
                 tf.add_resource(
                     "posthog_hog_function",
                     &format!("{key}_user_agent"),
