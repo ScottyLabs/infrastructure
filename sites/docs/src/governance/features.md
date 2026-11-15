@@ -38,7 +38,7 @@ team:
 
 The OIDC client also adds the user's group memberships to the token as a `groups` claim, in full-path form like `/projects/<slug>`. Match it against `PROJECT_GROUP` to check that the user is on the project, and against `PROJECT_ADMIN_GROUP` to check that they're one of its leads.
 
-For a native client, set `redirect_uris` to replace the shared callback URLs for all three clients. Omit it to retain the environment defaults. `audiences` adds audiences to access tokens only; ID tokens retain their client audience. For example, Collar uses:
+For a native client, set `redirect_uris` to replace the shared callback URLs for all three clients. If you omit it, the environment defaults stay in place. `audiences` adds extra audiences to access tokens, but ID tokens still carry only the client audience. For example, Collar uses:
 
 ```yaml
 features:
@@ -48,7 +48,7 @@ features:
     audiences: [grafana, collar-broker]
 ```
 
-Production [Ricochet](https://codeberg.org/anish/ricochet) requires HTTPS and an allowed return host; HTTP loopback targets are accepted only in its development mode. Native clients such as Collar therefore register their loopback callback directly.
+Production [Ricochet](https://codeberg.org/anish/ricochet) requires HTTPS and an allowed return host. It accepts HTTP loopback targets only in development mode, so native clients such as Collar register their loopback callback directly.
 
 These fields do not change the exported `OAUTH_RELAY_URL`, which still identifies the environment's relay.
 
