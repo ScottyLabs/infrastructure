@@ -218,6 +218,10 @@ pub struct OidcClientFeature {
     pub admin: bool,
     /// Provision public clients without a client secret, e.g. for SPAs and mobile apps
     pub public: bool,
+    /// Override the shared redirect URI for this repository's OIDC clients.
+    pub redirect_uris: Option<Vec<String>>,
+    /// Additional audiences included in access tokens, but not ID tokens.
+    pub audiences: Vec<String>,
     /// Extra Keycloak groups to create under the project group, e.g. for the app's own roles.
     pub groups: Vec<String>,
 }

@@ -38,6 +38,20 @@ team:
 
 The OIDC client also adds the user's group memberships to the token as a `groups` claim, in full-path form like `/projects/<slug>`. Match it against `PROJECT_GROUP` to check that the user is on the project, and against `PROJECT_ADMIN_GROUP` to check that they're one of its leads.
 
+For a native client, set `redirect_uris` to replace the shared callback URLs for all three clients. Omit it to retain the environment defaults. `audiences` adds audiences to access tokens only; ID tokens retain their client audience. For example, Collar uses:
+
+```yaml
+features:
+  oidc_client:
+    public: true
+    redirect_uris: ["http://127.0.0.1/callback"]
+    audiences: [grafana, collar-broker]
+```
+
+Production [Ricochet](https://codeberg.org/anish/ricochet) requires HTTPS and an allowed return host; HTTP loopback targets are accepted only in its development mode. Native clients such as Collar therefore register their loopback callback directly.
+
+These fields do not change the exported `OAUTH_RELAY_URL`, which still identifies the environment's relay.
+
 ### Keycloak Groups
 
 If your app needs roles beyond members and admins, list them as `groups` on `oidc_client`. Governance creates each one under the project group and leaves its membership to you:

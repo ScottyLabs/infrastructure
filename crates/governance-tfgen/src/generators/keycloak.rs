@@ -1,5 +1,5 @@
 use governance_core::loader::GovernanceData;
-use governance_schema::team::GroupFields;
+use governance_schema::team::{GroupFields, OidcClientFeature};
 use serde_json::json;
 
 use super::add_secret;
@@ -204,14 +204,7 @@ pub fn generate_clients(data: &GovernanceData) -> TfJsonFile {
                     (&dev_key, dev_id.as_str(), &keycloak.dev_redirect_uri),
                 ];
                 for (client_key, client_id, redirect) in clients {
-                    add_client(
-                        &mut tf,
-                        realm_id,
-                        client_key,
-                        client_id,
-                        redirect,
-                        oidc.public,
-                    );
+                    add_client(&mut tf, realm_id, client_key, client_id, redirect, oidc);
                 }
 
                 if oidc.admin {
@@ -296,8 +289,12 @@ fn add_client(
     key: &str,
     client_id: &str,
     redirect_uri: &str,
-    public: bool,
+    oidc: &OidcClientFeature,
 ) {
+    let redirect_uris = oidc
+        .redirect_uris
+        .clone()
+        .unwrap_or_else(|| vec![redirect_uri.to_owned()]);
     tf.add_resource(
         "keycloak_openid_client",
         key,
@@ -305,14 +302,29 @@ fn add_client(
             "realm_id": realm_id,
             "client_id": client_id,
             "name": client_id,
-            "access_type": if public { "PUBLIC" } else { "CONFIDENTIAL" },
+            "access_type": if oidc.public { "PUBLIC" } else { "CONFIDENTIAL" },
             "standard_flow_enabled": true,
             "direct_access_grants_enabled": false,
             "pkce_code_challenge_method": "S256",
-            "valid_redirect_uris": [redirect_uri],
+            "valid_redirect_uris": redirect_uris,
             "web_origins": ["+"],
         }),
     );
+
+    for audience in &oidc.audiences {
+        tf.add_resource(
+            "keycloak_openid_audience_protocol_mapper",
+            &format!("{key}_{}", audience.replace('-', "_")),
+            json!({
+                "realm_id": realm_id,
+                "client_id": format!("${{keycloak_openid_client.{key}.id}}"),
+                "name": format!("audience-{audience}"),
+                "included_custom_audience": audience,
+                "add_to_access_token": true,
+                "add_to_id_token": false,
+            }),
+        );
+    }
 
     tf.add_resource(
         "keycloak_openid_group_membership_protocol_mapper",
@@ -380,5 +392,77 @@ fn add_admin_client(tf: &mut TfJsonFile, realm_id: &str, key: &str, client_id: &
                 "role": role,
             }),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_client_keeps_shared_redirect_and_has_no_extra_audiences() {
+        let mut tf = TfJsonFile::default();
+        add_client(
+            &mut tf,
+            "realm",
+            "app",
+            "app",
+            "https://relay.example/callback",
+            &OidcClientFeature::default(),
+        );
+        let client = &tf.resource["keycloak_openid_client"]["app"];
+        assert_eq!(
+            client["valid_redirect_uris"],
+            json!(["https://relay.example/callback"])
+        );
+        assert_eq!(client["access_type"], "CONFIDENTIAL");
+        assert!(
+            !tf.resource
+                .contains_key("keycloak_openid_audience_protocol_mapper")
+        );
+    }
+
+    #[test]
+    fn collar_clients_use_loopback_and_access_token_audiences() {
+        let oidc: OidcClientFeature = serde_json::from_value(json!({
+            "public": true,
+            "redirect_uris": ["http://127.0.0.1/callback"],
+            "audiences": ["grafana", "collar-broker"],
+        }))
+        .unwrap();
+        let mut tf = TfJsonFile::default();
+        for (key, client_id) in [
+            ("collar", "collar"),
+            ("collar_staging", "collar-staging"),
+            ("collar_dev", "collar-dev"),
+        ] {
+            add_client(
+                &mut tf,
+                "realm",
+                key,
+                client_id,
+                "https://relay.example/callback",
+                &oidc,
+            );
+            let client = &tf.resource["keycloak_openid_client"][key];
+            assert_eq!(
+                client["valid_redirect_uris"],
+                json!(["http://127.0.0.1/callback"])
+            );
+            assert_eq!(client["access_type"], "PUBLIC");
+            assert_eq!(client["pkce_code_challenge_method"], "S256");
+            assert_eq!(client["direct_access_grants_enabled"], false);
+            for audience in ["grafana", "collar-broker"] {
+                let mapper = &tf.resource["keycloak_openid_audience_protocol_mapper"]
+                    [&format!("{key}_{}", audience.replace('-', "_"))];
+                assert_eq!(mapper["included_custom_audience"], audience);
+                assert_eq!(
+                    mapper["client_id"],
+                    format!("${{keycloak_openid_client.{key}.id}}")
+                );
+                assert_eq!(mapper["add_to_access_token"], true);
+                assert_eq!(mapper["add_to_id_token"], false);
+            }
+        }
     }
 }
