@@ -150,7 +150,9 @@ features:
 
 Governance writes the address, the group, and SMTP credentials to Vault on the `prod` profile as `EMAIL_FROM`, `EMAIL_INBOX`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, and `SMTP_PASSWORD`. The SMTP port uses implicit TLS. Mail you send isn't copied to the group, so add `EMAIL_INBOX` as a recipient if the group should see it.
 
-Someone in the group must confirm Cloudflare's verification email before replies are forwarded.
+Before adding `email`, set the group's "Who can post" to "Anyone on the web" so it accepts Cloudflare's verification email. The first apply sends that email to the group and fails to create the forwarding rule. Once someone in the group confirms it, apply again.
+
+If the group rejected the email, change the setting, then press "Resend verification" next to the group in the domain's destination addresses on Cloudflare, at `https://dash.cloudflare.com/f8b0a968c44462e7f9128ad43151d2c4/email-service/routing/<zone>/destination-addresses`. Cloudflare only allows a resend 5 minutes after the last attempt.
 
 ### AI Gateway
 
@@ -207,7 +209,7 @@ features:
 
 ## Google Groups
 
-A project can list CMU Google Groups for governance to keep in sync with its leads and members. Each group has a `kind` that decides who can post to it and who manages its members:
+A project can list CMU Google Groups for governance to keep in sync with its leads and members through [Grouper](grouper.md). Each group has a `kind` that decides who can post to it and who manages it:
 
 ```yaml
 google_groups:
@@ -215,15 +217,23 @@ google_groups:
     kind: contact
 ```
 
-| Kind | Managers | Who can post | People outside the project |
-| -- | -- | -- | -- |
-| `contact` | tech director | Anyone on the web | never |
-| `discussion` | tech director, leads, and members | Anyone on the web | added by managers |
-| `announce` | tech director, leads, and members | Group managers | added by managers |
+| Kind | Managers | Who can post |
+| -- | -- | -- |
+| `contact` | tech director | Anyone on the web |
+| `discussion` | tech director, leads, and members | Anyone on the web |
+| `announce` | tech director, leads, and members | Group managers |
 
 Every kind has the project's leads and members as members, including the parent team's. A project's `sl-<project>` group is its inbox and should be a `contact` group.
 
-The group must already exist with `scottylabs-svc@andrew.cmu.edu` as one of its managers. Governance doesn't manage the group's settings, so set them manually in [Google Groups](https://groups.google.com) to match its kind before adding it:
+Request the group with Grouper management, then have its owner add `scottylabs-svc` to its `Owners-Include` group in Grouper. Governance sets the group's Grouper groups under `Apps:GoogleApps:andrew.cmu.edu:Groups:<group>`:
+
+| Grouper group | Members |
+| -- | -- |
+| `Owners-Include` | `access:sl-admin` and `scottylabs-svc` |
+| `Managers-Include` | the tech director, plus the project's members for `discussion` and `announce` |
+| `Members-Include` | `committees:tech:teams:<project>:members` |
+
+Grouper controls the group's members, so people outside the project can't be added. Governance doesn't manage the group's settings, so set them manually in [Google Groups](https://groups.google.com) to match its kind before adding it:
 
 | Setting | `contact` | `discussion` | `announce` |
 | -- | -- | -- | -- |
@@ -252,6 +262,10 @@ The group must already exist with `scottylabs-svc@andrew.cmu.edu` as one of its 
 | Conversation mode | On | On | On |
 
 Replies sent with "Reply all" also reach the group, so other members see them.
+
+### Manual groups
+
+Groups that haven't been converted to Grouper yet have `manual: true`. Governance sets their members directly in Google Groups, which requires `scottylabs-svc@andrew.cmu.edu` as one of the group's managers, and managers of `discussion` and `announce` groups can add people outside the project. This option will be removed once every group is converted.
 
 ## Documentation
 

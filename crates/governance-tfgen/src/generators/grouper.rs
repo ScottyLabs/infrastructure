@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use governance_core::loader::GovernanceData;
 use governance_schema::committees::{Committee, Role};
-use governance_schema::team::{Repo, Team};
+use governance_schema::team::{GoogleGroupKind, Repo, Team};
 use serde_json::{Value, json};
 
 use crate::tf_json::TfJsonFile;
@@ -43,6 +43,7 @@ pub fn generate(data: &GovernanceData) -> Result<TfJsonFile, String> {
     google_play.extend(tech.google_play);
     g.rollup("access:google-play", google_play);
 
+    let tech_director = tech.director.clone();
     let mut sl_admin = vec![tech.director];
     sl_admin.extend(tech.devops_lead);
     let sl_admin = g.rollup("access:sl-admin", sl_admin);
@@ -55,7 +56,25 @@ pub fn generate(data: &GovernanceData) -> Result<TfJsonFile, String> {
 
     for (name, path) in &data.grouper.google_groups {
         let members = g.existing_group(path)?;
-        g.google_group(name, &members, &sl_admin);
+        g.google_group(name, &members, vec![sl_admin.clone()], &sl_admin);
+    }
+
+    for file in &data.teams {
+        for project in &file.team.projects {
+            for group in project.google_groups.iter().filter(|g| !g.manual) {
+                let name = group.email.split('@').next().unwrap_or_default();
+                let path = format!("ref:committees:tech:teams:{}:members", project.group.slug);
+                let members = g.existing_group(&path)?;
+
+                let managers = match group.kind {
+                    GoogleGroupKind::Contact => vec![tech_director.clone()],
+                    GoogleGroupKind::Discussion | GoogleGroupKind::Announce => {
+                        vec![tech_director.clone(), members.clone()]
+                    }
+                };
+                g.google_group(name, &members, managers, &sl_admin);
+            }
+        }
     }
 
     Ok(g.tf)
@@ -269,12 +288,12 @@ impl Grouper {
     }
 
     /// Owners, managers, and members of a Google Group
-    fn google_group(&mut self, name: &str, members: &str, admins: &str) {
+    fn google_group(&mut self, name: &str, members: &str, managers: Vec<String>, admins: &str) {
         // Dropping scottylabs-svc would lock governance out
         let owners = json!({ "groups": [admins], "subjects": { "ldap": ["scottylabs-svc"] } });
 
         self.google_group_part(name, "Owners-Include", owners);
-        self.google_group_part(name, "Managers-Include", json!({ "groups": [admins] }));
+        self.google_group_part(name, "Managers-Include", json!({ "groups": managers }));
         self.google_group_part(name, "Members-Include", json!({ "groups": [members] }));
     }
 

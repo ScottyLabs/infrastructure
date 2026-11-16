@@ -44,7 +44,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
 
             let members: BTreeSet<&str> = team.team.project_members(project).collect();
 
-            for group in &project.google_groups {
+            for group in project.google_groups.iter().filter(|g| g.manual) {
                 let local = group.email.split('@').next().unwrap_or_default();
                 let key = local.replace(['-', '.'], "_");
                 let managers = match group.kind {

@@ -131,6 +131,9 @@ pub struct GoogleGroup {
     /// Group address, such as sl-<project>@andrew.cmu.edu
     pub email: String,
     pub kind: GoogleGroupKind,
+    /// Members set in Google Groups instead of Grouper
+    #[serde(default)]
+    pub manual: bool,
 }
 
 /// Posting is configured manually in Google Groups

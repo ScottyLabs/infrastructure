@@ -75,3 +75,5 @@ access
 Each Google Group in [`data/grouper.yaml`](https://git.cmu.dev/ScottyLabs/governance/src/branch/main/data/grouper.yaml) is synced from one of the groups above.
 
 Governance makes `access:sl-admin` managers of each Google Group so they can change its settings, though its members should only be changed in Grouper.
+
+A project's [Google Groups](features.md#google-groups) are synced from its `committees:tech:teams:<project>:members` group instead. Their managers are the tech director, plus the project's members for `discussion` and `announce` groups.

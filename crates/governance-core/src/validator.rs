@@ -200,11 +200,17 @@ fn google_group_email_valid(email: &str) -> bool {
 }
 
 fn validate_google_groups(data: &GovernanceData, errors: &mut Vec<ValidationError>) {
-    let mut seen: HashSet<&str> = data
+    let mut seen: HashSet<String> = data
         .tech
         .google_groups
         .iter()
-        .flat_map(|gg| [gg.admin.as_str(), gg.ops.as_str(), gg.tech.as_str()])
+        .flat_map(|gg| [gg.admin.clone(), gg.ops.clone(), gg.tech.clone()])
+        .chain(
+            data.grouper
+                .google_groups
+                .keys()
+                .map(|name| format!("{name}@andrew.cmu.edu")),
+        )
         .collect();
 
     let projects = data.teams.iter().flat_map(|t| t.team.projects.iter());
@@ -218,7 +224,7 @@ fn validate_google_groups(data: &GovernanceData, errors: &mut Vec<ValidationErro
                 continue;
             }
 
-            if !seen.insert(&group.email) {
+            if !seen.insert(group.email.clone()) {
                 errors.push(ValidationError::DuplicateGoogleGroup(group.email.clone()));
             }
         }
