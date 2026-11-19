@@ -7,7 +7,6 @@ use serde_json::json;
 use super::identities;
 use crate::tf_json::TfJsonFile;
 
-const NIXBOT_TOPIC: &str = "nixbot";
 const DEFAULT_BRANCH: &str = "main";
 
 const NIXBOT_EVAL_CONTEXT: &str = "nixbot/nix-eval";
@@ -22,19 +21,8 @@ const TUNABLE_PROTECTION_FIELDS: [&str; 3] = [
     "require_signed_commits",
 ];
 
-fn repo_topics(repo: &Repo) -> BTreeSet<&str> {
-    repo.topics
-        .iter()
-        .map(String::as_str)
-        .chain([NIXBOT_TOPIC])
-        .collect()
-}
-
 fn required_status_checks(repo: &Repo) -> String {
-    let mut contexts = Vec::new();
-    if repo_topics(repo).contains(NIXBOT_TOPIC) {
-        contexts.push(NIXBOT_EVAL_CONTEXT);
-    }
+    let mut contexts = vec![NIXBOT_EVAL_CONTEXT];
 
     if repo.features.lax.is_none() {
         contexts.push(NIXBOT_BUILD_CONTEXT);
@@ -74,7 +62,6 @@ pub fn generate_repos(data: &GovernanceData) -> TfJsonFile {
                     .as_deref()
                     .or(group.public_url.as_deref())
                     .unwrap_or("");
-                let topics = repo_topics(repo);
 
                 tf.add_resource(
                     "forgejo_repository",
@@ -87,7 +74,7 @@ pub fn generate_repos(data: &GovernanceData) -> TfJsonFile {
                         "auto_init": true,
                         "default_branch": DEFAULT_BRANCH,
                         "private": repo.private,
-                        "topics": topics,
+                        "topics": repo.topics,
                         "allow_merge_commits": false,
                         "allow_rebase_explicit": false,
                         "allow_rebase": true,
@@ -306,6 +293,40 @@ pub fn generate_push_mirrors(data: &GovernanceData) -> TfJsonFile {
                     "path": format!("/api/v1/repos/{}/{}/push_mirrors", forgejo.org, repo.name),
                     "data": format!("${{jsonencode(local.{local_name})}}"),
                     "id_attribute": "remote_name",
+                    "depends_on": [
+                        format!("forgejo_repository.{key}"),
+                    ],
+                }),
+            );
+        }
+    }
+
+    tf
+}
+
+pub fn generate_nixbot_projects(data: &GovernanceData) -> TfJsonFile {
+    let mut tf = TfJsonFile::default();
+    let Some(forgejo) = &data.tech.forgejo else {
+        return tf;
+    };
+
+    for team in &data.teams {
+        for repo in team.team.repos() {
+            let key = format!("{}_{}", team.team.group.slug, repo.name.replace('-', "_"));
+            tf.add_resource(
+                "null_resource",
+                &format!("{key}_nixbot"),
+                json!({
+                    "triggers": {
+                        "repo": format!("{}/{}", forgejo.org, repo.name),
+                    },
+                    "provisioner": [
+                        {
+                            "local-exec": {
+                                "command": "governance nixbot-enable --url ${var.nixbot_url} --repo ${self.triggers.repo}",
+                            },
+                        },
+                    ],
                     "depends_on": [
                         format!("forgejo_repository.{key}"),
                     ],

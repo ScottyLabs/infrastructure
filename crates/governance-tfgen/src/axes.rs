@@ -227,6 +227,7 @@ fn variable_decl(name: &str) -> Value {
         "vault_approle_secret_id" => sensitive,
         "kennel_webhook_url" => string_default("https://kennel.scottylabs.org/webhook"),
         "docs_webhook_url" => string_default("https://webhooks.scottylabs.org/hooks/docs-diagrams"),
+        "nixbot_url" => string_default("https://nixbot.scottylabs.org"),
         "atlantis_repos" => json!({
             "type": "list(string)",
             "default": [],

@@ -85,6 +85,13 @@ enum Command {
         #[arg(long)]
         channel: String,
     },
+    NixbotEnable {
+        #[arg(long)]
+        url: String,
+        /// `owner/name` on Forgejo
+        #[arg(long)]
+        repo: String,
+    },
     Projects,
     PosthogInvite {
         #[arg(long)]
@@ -111,6 +118,7 @@ fn main() -> anyhow::Result<()> {
         Command::SlackKick { channel, user } => cmd_slack_kick(&channel, &user),
         Command::SlackJoin { channel } => cmd_slack_join(&channel),
         Command::SlackLeave { channel } => cmd_slack_leave(&channel),
+        Command::NixbotEnable { url, repo } => cmd_nixbot_enable(&url, &repo),
     }
 }
 
@@ -205,8 +213,13 @@ fn cmd_generate(data_dir: &Path, generated_dir: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(&dir)?;
     axes::framework(
         "git",
-        &["forgejo", "github", "restapi", "random"],
-        &["kennel_webhook_url", "docs_webhook_url", "atlantis_repos"],
+        &["forgejo", "github", "restapi", "random", "null"],
+        &[
+            "kennel_webhook_url",
+            "docs_webhook_url",
+            "atlantis_repos",
+            "nixbot_url",
+        ],
         forgejo_url,
     )
     .write_to(&dir.join("providers.tf.json"))?;
@@ -222,6 +235,7 @@ fn cmd_generate(data_dir: &Path, generated_dir: &Path) -> anyhow::Result<()> {
     forgejo::generate_team_repos(&data).write_to(&dir.join("forgejo_team_repos.tf.json"))?;
     forgejo::generate_branch_protections(&data)
         .write_to(&dir.join("forgejo_branch_protections.tf.json"))?;
+    forgejo::generate_nixbot_projects(&data).write_to(&dir.join("forgejo_nixbot.tf.json"))?;
     github::generate_repos(&data).write_to(&dir.join("github_repos.tf.json"))?;
 
     let dir = output_dir.join("openbao");
@@ -502,4 +516,8 @@ fn cmd_slack_join(channel: &str) -> anyhow::Result<()> {
 
 fn cmd_slack_leave(channel: &str) -> anyhow::Result<()> {
     governance_core::slack::leave(channel).map_err(|e| anyhow::anyhow!(e))
+}
+
+fn cmd_nixbot_enable(url: &str, repo: &str) -> anyhow::Result<()> {
+    governance_core::nixbot::enable(url, repo).map_err(|e| anyhow::anyhow!(e))
 }
