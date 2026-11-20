@@ -13,7 +13,6 @@ pub struct TechConfig {
     pub github: Option<GithubConfig>,
     pub communication: Option<CommunicationConfig>,
     pub keycloak: Option<KeycloakConnection>,
-    pub google_groups: Option<GoogleGroupsConnection>,
     pub google_play: Option<GooglePlayConnection>,
 }
 
@@ -58,13 +57,6 @@ pub struct KeycloakConnection {
     pub realm: String,
     pub redirect_uri: String,
     pub dev_redirect_uri: String,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-pub struct GoogleGroupsConnection {
-    pub admin: String,
-    pub ops: String,
-    pub tech: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]

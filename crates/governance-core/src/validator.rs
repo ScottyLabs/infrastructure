@@ -201,16 +201,10 @@ fn google_group_email_valid(email: &str) -> bool {
 
 fn validate_google_groups(data: &GovernanceData, errors: &mut Vec<ValidationError>) {
     let mut seen: HashSet<String> = data
-        .tech
+        .grouper
         .google_groups
-        .iter()
-        .flat_map(|gg| [gg.admin.clone(), gg.ops.clone(), gg.tech.clone()])
-        .chain(
-            data.grouper
-                .google_groups
-                .keys()
-                .map(|name| format!("{name}@andrew.cmu.edu")),
-        )
+        .keys()
+        .map(|name| format!("{name}@andrew.cmu.edu"))
         .collect();
 
     let projects = data.teams.iter().flat_map(|t| t.team.projects.iter());
