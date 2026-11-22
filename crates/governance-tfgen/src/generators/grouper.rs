@@ -35,7 +35,7 @@ pub fn generate(data: &GovernanceData) -> Result<TfJsonFile, String> {
     }
 
     g.rollup("ref:members", members);
-    g.rollup("ref:roles:exec", directors);
+    let exec = g.rollup("ref:roles:exec", directors);
     g.rollup("ref:roles:officers", officers);
 
     g.folder("access", None);
@@ -48,7 +48,7 @@ pub fn generate(data: &GovernanceData) -> Result<TfJsonFile, String> {
     sl_admin.extend(tech.devops_lead);
     let sl_admin = g.rollup("access:sl-admin", sl_admin);
 
-    let mut sl_ops = vec![tech.roles];
+    let mut sl_ops = vec![exec, tech.roles];
     if data.committees.committees.other.contains_key("labrador") {
         sl_ops.push(group_ref("ref:committees:labrador:roles:all"));
     }

@@ -65,7 +65,7 @@ tech
 access
 ├── google-play       nests committees:tech:roles:director and each committees:tech:teams:<project>:members with a Google Play app
 ├── sl-admin          nests committees:tech:roles:director and committees:tech:roles:devops-lead
-└── sl-ops            nests committees:tech:roles:all and committees:labrador:roles:all
+└── sl-ops            nests roles:exec, committees:tech:roles:all, and committees:labrador:roles:all
 ```
 
 `google-play` enables Google Play on its members' accounts. Play Console permissions are set by governance's `google_play` axis.
