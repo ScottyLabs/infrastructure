@@ -22,7 +22,7 @@ Community:Department:ScottyLabs
 │           │   └── <role>           a role in no team, such as head-of-logistics
 │           └── teams
 │               └── <team>
-│                   ├── members      nests general and roles:all
+│                   ├── members      nests general, roles:all, and the committee's roles:director
 │                   ├── general      members in no role
 │                   └── roles
 │                       ├── all      nests every role in the team
@@ -55,7 +55,7 @@ tech
 │   └── <team>-lead   leads of governance team <team>
 └── teams
     └── <project>     a governance project, or a governance team without projects
-        ├── members   nests general and the roles:<team>-lead of its governance team
+        ├── members   nests general, the roles:<team>-lead of its governance team, and roles:director
         └── general   members of the project and its governance team
 ```
 

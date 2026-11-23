@@ -140,7 +140,7 @@ impl Grouper {
             self.privileges(&team_general, &team_all);
             roles.push(team_all.clone());
 
-            let team_members = vec![team_general, team_all];
+            let team_members = vec![team_general, team_all, director.clone()];
             members.push(self.rollup(&format!("{team_base}:members"), team_members));
         }
 
@@ -189,7 +189,7 @@ impl Grouper {
                     .into_iter()
                     .filter(|p| !team.leads.contains(*p));
                 let general = self.leaf(&format!("{project_base}:general"), None, general);
-                let nested = vec![general, lead.clone()];
+                let nested = vec![general, lead.clone(), director.clone()];
                 let project_members = self.rollup(&format!("{project_base}:members"), nested);
                 if project
                     .repos
