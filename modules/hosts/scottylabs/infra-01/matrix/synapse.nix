@@ -128,8 +128,6 @@
           reverse_proxy 127.0.0.1:${toString cfg.synapse.listenPort}
         '';
 
-        networking.firewall.allowedTCPPorts = [ 8448 ];
-
         scottylabs.postgresql.databases = [ "matrix-synapse" ];
       };
     };
