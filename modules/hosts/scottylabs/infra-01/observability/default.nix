@@ -10,6 +10,7 @@
 
       nodeTargets = map (h: "${h}:9100") hostnames;
       systemdTargets = map (h: "${h}:9558") hostnames;
+      cadvisorTargets = map (h: "${h}:4194") hostnames;
     in
     {
       systemd.services.grafana.vault.infraSecrets = {
@@ -153,16 +154,7 @@
           }
           {
             job_name = "cadvisor";
-            static_configs = [
-              {
-                targets = [
-                  "infra-01:4194"
-                  "deploy-01:4194"
-                  "signage-01:4194"
-                  "snoopy:4194"
-                ];
-              }
-            ];
+            static_configs = [ { targets = cadvisorTargets; } ];
           }
           {
             job_name = "uptime-kuma";
