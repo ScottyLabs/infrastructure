@@ -1,4 +1,4 @@
-{ config, ... }:
+{ config, grafana, ... }:
 {
   flake.modules.nixos.scottylabs-infra-01-ai-gateway =
     { config, ... }:
@@ -19,6 +19,8 @@
           };
         };
       };
+
+      environment.systemPackages = [ config.services.cliproxyapi.package ];
 
       services.vault.agents.files.settings.template = [
         {
@@ -82,14 +84,37 @@
             "claude-haiku-5-5"
           ]
           ++ map openai [
-            "gpt-6-astra"
-            "gpt-6.1-sol"
+            "gpt-6.2-astra"
+            "gpt-6.2-sol"
             "gpt-6.1-terra"
             "gpt-6-luna"
             "codex-auto-review"
           ];
       };
     };
+
+  scottylabs.observability.alerts.rules = [
+    {
+      name = "cliproxyapi-refresh-token-rejected";
+      source = grafana.thresholdAlert {
+        name = "cliproxyapi";
+        uid = "infra-cliproxyapi-refresh-token-rejected";
+        title = "CLIProxyAPI refresh token rejected";
+        datasource = grafana.lokiDs;
+        expr = ''sum(count_over_time({unit="cliproxyapi.service"} |= "invalid_grant" [1h]))'';
+        threshold = 0;
+        severity = "warning";
+        summary = "cli-proxy-api on infra-01 had a refresh token rejected and needs a re-login";
+        annotations.description = ''
+          On infra-01, run `sudo -u cliproxyapi cliproxyapi -config /var/lib/cliproxyapi/config.yaml -claude-login -no-browser`
+          (`-codex-login` for Codex). Sign in as admin@scottylabs.org, then paste the localhost callback URL into the prompt.
+        '';
+        duration = "0s";
+        from = 3600;
+        noData = "OK";
+      };
+    }
+  ];
 
   perSystem =
     { pkgs, ... }:

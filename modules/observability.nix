@@ -23,8 +23,13 @@ let
     uid = "prometheus";
   };
 
+  lokiDs = {
+    type = "loki";
+    uid = "loki";
+  };
+
   grafana = {
-    inherit ds;
+    inherit ds lokiDs;
 
     target =
       {
@@ -209,6 +214,7 @@ let
         from ? 600,
         noData ? "Alerting",
         execErr ? "Alerting",
+        datasource ? ds,
       }:
       {
         apiVersion = 1;
@@ -238,14 +244,14 @@ let
                       inherit from;
                       to = 0;
                     };
-                    datasourceUid = "prometheus";
+                    datasourceUid = datasource.uid;
                     model = {
-                      datasource = ds;
-                      inherit expr;
+                      inherit datasource expr;
                       instant = true;
                       intervalMs = 60000;
                       refId = "A";
-                    };
+                    }
+                    // lib.optionalAttrs (datasource.type == "loki") { queryType = "instant"; };
                   }
                   {
                     refId = "B";
