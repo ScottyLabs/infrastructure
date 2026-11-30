@@ -21,6 +21,7 @@
     "nixos-hardware": "github:NixOS/nixos-hardware",
     "nixpkgs": "github:NixOS/nixpkgs/nixos-unstable",
     "nixpkgs-garage": "github:ap-1/nixpkgs/garage-3-webadmin",
+    "nixpkgs-pg_jsonschema": "github:ap-1/nixpkgs/init-pg_jsonschema",
     "ricochet": "git+https://codeberg.org/anish/ricochet",
     "snot": "git+https://tangled.org/isabelroses.com/snot",
     "srvos": "github:nix-community/srvos",
@@ -152,9 +153,9 @@
     "type": "git",
     "url": "https://git.cmu.dev/ScottyLabs/kennel",
     "ref": "HEAD",
-    "rev": "b89322315aa7ca1f1ad62796d556ad33319061db",
-    "narHash": "sha256-6Y9jU+Ih/HuY/oNda1eMo0NqrZX1bXEWyEdc3DVIVoo=",
-    "lastModified": 1796018507
+    "rev": "49e5b8e4b30634c4de862d14e7eb4d5a4635b09b",
+    "narHash": "sha256-xI6kVuhff9O32Ylc8juk4DB75wy29IDcmb8DY8SHVQA=",
+    "lastModified": 1796035186
   },
   "llm-pkgs": {
     "type": "git",
@@ -225,6 +226,15 @@
     "rev": "8d709c5ffa65ddfd6a9deb51b769769cf3fd1adb",
     "narHash": "sha256-BggMDMrZoiZDYIpvcOaMU3XptYQkAtkEGS7ONxMiCX0=",
     "lastModified": 1795721862,
+    "public": true
+  },
+  "nixpkgs-pg_jsonschema": {
+    "type": "github",
+    "owner": "ap-1",
+    "repo": "nixpkgs",
+    "rev": "d0706c1e8b637648875a6c7f5abc1add608b3c4e",
+    "narHash": "sha256-5IAQBDOxcj1RGEW0bf5sa41ejZtugW9hEQ6zDdS7GMw=",
+    "lastModified": 1796032940,
     "public": true
   },
   "ricochet": {

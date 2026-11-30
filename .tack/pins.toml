@@ -65,7 +65,7 @@ url = "git+https://git.cmu.dev/ScottyLabs/collar"
 [inputs.collar.follows]
 scottylabs = "kennel"
 
-# TODO https://github.com/nix-community/colmena/pull/319
+# TODO: https://github.com/nix-community/colmena/pull/319
 [inputs.colmena]
 url = "github:zw3rk/colmena?rev=a6bdf1e2228b6bd00a7e13a4d5dfb5169f48ab82"
 
@@ -106,23 +106,27 @@ url = "git+https://codeberg.org/anish/llm-pkgs"
 [inputs.ncro]
 url = "github:manic-systems/ncro"
 
-# TODO https://github.com/nix-darwin/nix-darwin/pull/1899, https://github.com/nix-darwin/nix-darwin/pull/1900
+# TODO: https://github.com/nix-darwin/nix-darwin/pull/1899, https://github.com/nix-darwin/nix-darwin/pull/1900
 [inputs.nix-darwin]
 url = "github:ap-1/nix-darwin/scottylabs"
 
 [inputs.nix-homebrew]
 url = "github:zhaofengli/nix-homebrew"
 
-# TODO https://github.com/Mic92/nixbot/pull/297, https://github.com/Mic92/nixbot/pull/301, https://github.com/Mic92/nixbot/pull/302
+# TODO: https://github.com/Mic92/nixbot/pull/297, https://github.com/Mic92/nixbot/pull/301, https://github.com/Mic92/nixbot/pull/302
 [inputs.nixbot]
 url = "github:ap-1/nixbot/scottylabs"
 
 [inputs.nixos-hardware]
 url = "github:NixOS/nixos-hardware"
 
-# TODO https://github.com/NixOS/nixpkgs/pull/593390, https://github.com/NixOS/nixpkgs/pull/593395
+# TODO: https://github.com/NixOS/nixpkgs/pull/593390, https://github.com/NixOS/nixpkgs/pull/593395
 [inputs.nixpkgs-garage]
 url = "github:ap-1/nixpkgs/garage-3-webadmin"
+
+# TODO: https://github.com/NixOS/nixpkgs/pull/595493
+[inputs.nixpkgs-pg_jsonschema]
+url = "github:ap-1/nixpkgs/init-pg_jsonschema"
 
 [inputs.nixpkgs]
 url = "github:NixOS/nixpkgs/nixos-unstable"
