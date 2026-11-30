@@ -149,6 +149,11 @@ in
           };
         };
 
+        data.vault_kv_secret_v2.keycloak_terrier_google = {
+          mount = "secret";
+          name = "infra/keycloak-terrier-google";
+        };
+
         resource.keycloak_oidc_google_identity_provider.terrier_google = {
           realm = terrier;
           gui_order = "1";
@@ -156,8 +161,8 @@ in
           store_token = false;
           sync_mode = "FORCE";
           default_scopes = "openid profile email";
-          client_id = "\${keycloak_oidc_google_identity_provider.google.client_id}";
-          client_secret = "\${data.vault_kv_secret_v2.keycloak_idp.data[\"GOOGLE_CLIENT_SECRET\"]}";
+          client_id = "\${data.vault_kv_secret_v2.keycloak_terrier_google.data[\"CLIENT_ID\"]}";
+          client_secret = "\${data.vault_kv_secret_v2.keycloak_terrier_google.data[\"CLIENT_SECRET\"]}";
         };
 
         resource.keycloak_custom_identity_provider_mapper = builtins.listToAttrs (
