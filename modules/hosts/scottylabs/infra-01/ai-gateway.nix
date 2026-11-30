@@ -97,7 +97,6 @@
           ++ map xai [
             "grok-4.7"
             "grok-4.7-build-fast"
-            "grok-build-0.1"
           ];
       };
     };
