@@ -76,6 +76,10 @@
               upstream = "anthropic/${id}";
               apiBase = config.scottylabs.ai-gateway.litellm.cliProxyApiUrl;
             };
+            xai = id: {
+              name = id;
+              upstream = "xai/${id}";
+            };
           in
           map anthropic [
             "claude-fable-5-2"
@@ -89,6 +93,11 @@
             "gpt-6.1-terra"
             "gpt-6-luna"
             "codex-auto-review"
+          ]
+          ++ map xai [
+            "grok-4.7"
+            "grok-4.7-build-fast"
+            "grok-build-0.1"
           ];
       };
     };
@@ -107,7 +116,7 @@
         summary = "cli-proxy-api on infra-01 had a refresh token rejected and needs a re-login";
         annotations.description = ''
           On infra-01, run `sudo -u cliproxyapi cliproxyapi -config /var/lib/cliproxyapi/config.yaml -claude-login -no-browser`
-          (`-codex-login` for Codex). Sign in as admin@scottylabs.org, then paste the localhost callback URL into the prompt.
+          (`-codex-login` for Codex, `-xai-login` for xAI).
         '';
         duration = "0s";
         from = 3600;
