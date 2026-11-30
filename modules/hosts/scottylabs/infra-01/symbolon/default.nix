@@ -18,10 +18,7 @@ in
         idpCertFile = ./idp.pem;
         mdqBaseUrl = "https://mdq.incommon.org";
         federationCertFile = ./inc-md-cert-mdq.pem;
-        serviceProviders.${terrierRealm} = {
-          acs = "${terrierRealm}/broker/university/endpoint";
-          slo = "${terrierRealm}/broker/university/endpoint";
-        };
+        serviceProviders.${terrierRealm}.acs = "${terrierRealm}/broker/university/endpoint";
       };
 
       systemd.services.symbolon.vault.infraSecrets.idp-key = {

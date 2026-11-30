@@ -162,7 +162,6 @@ in
           sync_mode = "FORCE";
           entity_id = realmUrl;
           single_sign_on_service_url = "${symbolon}/saml/sso";
-          single_logout_service_url = "${symbolon}/saml/slo";
           backchannel_supported = false;
           # symbolon puts the ePPN, or subject-id without one, in the NameID
           name_id_policy_format = "Persistent";
@@ -171,7 +170,6 @@ in
           want_assertions_signed = true;
           want_authn_requests_signed = false;
           post_binding_response = true;
-          post_binding_logout = true;
           extra_config = {
             idpEntityId = "${symbolon}/saml/idp";
             # signing keys from metadata, no pinned cert
