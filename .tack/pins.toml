@@ -113,7 +113,7 @@ url = "github:ap-1/nix-darwin/scottylabs"
 [inputs.nix-homebrew]
 url = "github:zhaofengli/nix-homebrew"
 
-# TODO https://github.com/Mic92/nixbot/pull/255, https://github.com/Mic92/nixbot/pull/297, https://github.com/Mic92/nixbot/pull/301, https://github.com/Mic92/nixbot/pull/302
+# TODO https://github.com/Mic92/nixbot/pull/297, https://github.com/Mic92/nixbot/pull/301, https://github.com/Mic92/nixbot/pull/302
 [inputs.nixbot]
 url = "github:ap-1/nixbot/scottylabs"
 
