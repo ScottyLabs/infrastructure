@@ -140,6 +140,9 @@ url = "git+https://tangled.org/isabelroses.com/snot"
 [inputs.srvos]
 url = "github:nix-community/srvos"
 
+[inputs.symbolon]
+url = "git+https://codeberg.org/anish/symbolon"
+
 [inputs.systemd-vaultd]
 url = "github:numtide/systemd-vaultd"
 

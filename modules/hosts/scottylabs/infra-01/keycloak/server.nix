@@ -74,10 +74,16 @@
           RestartSec = 5;
         };
 
-        # Read by the file vault as ${vault.smtp} in the realm's SMTP password
-        vault.infraSecrets.scottylabs_smtp = {
-          path = "cloudflare-smtp";
-          key = "TOKEN";
+        # Read by the file vault as ${vault.smtp} in each realm's SMTP password
+        vault.infraSecrets = {
+          scottylabs_smtp = {
+            path = "cloudflare-smtp";
+            key = "TOKEN";
+          };
+          terrier_smtp = {
+            path = "cloudflare-smtp";
+            key = "TOKEN";
+          };
         };
       };
 
@@ -115,6 +121,9 @@
           terrier = pkgs.runCommand "keycloak-terrier-theme" { } ''
             cp -r ${./theme} $out
           '';
+          brokered = pkgs.runCommand "keycloak-brokered-theme" { } ''
+            cp -r ${./brokered-theme} $out
+          '';
         };
 
         plugins = with config.services.keycloak.package.plugins; [
@@ -122,10 +131,6 @@
           keycloak-discord
           keycloak-remember-me-authenticator
           keycloak-minecraft-idp
-
-          # Unix socket auth
-          junixsocket-common
-          junixsocket-native-common
         ];
       };
 

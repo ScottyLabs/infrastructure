@@ -25,6 +25,7 @@
     "ricochet": "git+https://codeberg.org/anish/ricochet",
     "snot": "git+https://tangled.org/isabelroses.com/snot",
     "srvos": "github:nix-community/srvos",
+    "symbolon": "git+https://codeberg.org/anish/symbolon",
     "systemd-vaultd": "github:numtide/systemd-vaultd",
     "terranix": "github:terranix/terranix"
   },
@@ -261,6 +262,14 @@
     "narHash": "sha256-hCzpCaZvuLR84fLhCXgBAfpRQAjhfZi3HTLFgRVMOhE=",
     "lastModified": 1795660080,
     "public": true
+  },
+  "symbolon": {
+    "type": "git",
+    "url": "https://codeberg.org/anish/symbolon",
+    "ref": "HEAD",
+    "rev": "08c5eed28b64728536e4acb2be5fbb9f02a8cfd4",
+    "narHash": "sha256-SijdY+b58T81nYjUV1J29CAL6vHvbZ/6cMmUgukfZ+k=",
+    "lastModified": 1796076598
   },
   "systemd-vaultd": {
     "type": "github",

@@ -35,6 +35,7 @@
     scottylabs-infra-01-prometheus
     scottylabs-infra-01-renovate
     scottylabs-infra-01-snot
+    scottylabs-infra-01-symbolon
     scottylabs-infra-01-synapse
     scottylabs-infra-01-tailnet
     scottylabs-infra-01-tempo
