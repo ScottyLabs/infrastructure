@@ -433,6 +433,19 @@ button[data-password-toggle] {
     background: url('../img/CMU_C.png') no-repeat center;
 }
 
+/* graduation-cap from Lucide, ISC licensed */
+#social-university span::before {
+    content: '';
+    display: inline-block;
+    width: 20px;
+    height: 20px;
+    margin-right: 10px;
+    vertical-align: middle;
+    background-color: #333;
+    -webkit-mask: url('../img/graduation-cap.svg') no-repeat center / contain;
+    mask: url('../img/graduation-cap.svg') no-repeat center / contain;
+}
+
 /* MOBILE RESPONSIVE STYLES - Tablet/medium screens */
 @media screen and (max-width: 768px) {
 
