@@ -167,7 +167,7 @@ features:
 
 The key and the gateway URL are written to Vault on every profile.
 
-Point any OpenAI- or Anthropic-compatible client at `LITELLM_BASE_URL` with `LITELLM_API_KEY` as the API key; the gateway offers the latest Anthropic and OpenAI model in each tier and meters spend against your key. Keys are grouped under your team in LiteLLM for spend attribution.
+Point any OpenAI- or Anthropic-compatible client at `LITELLM_BASE_URL` with `LITELLM_API_KEY` as the API key; the gateway offers the latest Anthropic, OpenAI, and xAI model in each tier and meters spend against your key. Keys are grouped under your team in LiteLLM for spend attribution.
 
 The gateway also forwards requests under `/typesafe` to [TypeSafe](https://docs.typesafe.ai)'s API for Jev, so a TypeSafe client works with `LITELLM_BASE_URL/typesafe` as its base URL and `LITELLM_API_KEY` as its key.
 
