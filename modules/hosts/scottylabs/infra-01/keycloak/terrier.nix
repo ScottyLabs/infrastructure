@@ -35,6 +35,38 @@ let
 
   claimAttributes = builtins.filter (a: a ? claim) universityAttributes;
 
+  relay = "https://oauth.scottylabs.org/oauth2/callback";
+  devRelay = "http://localhost:8090/oauth2/callback";
+
+  clients = {
+    terrier = relay;
+    terrier-staging = relay;
+    terrier-dev = devRelay;
+  };
+
+  # Preview shares the staging client
+  profiles = {
+    prod = "terrier";
+    staging = "terrier-staging";
+    preview = "terrier-staging";
+    dev = "terrier-dev";
+  };
+
+  clientKey = builtins.replaceStrings [ "-" ] [ "_" ];
+
+  profileSecrets =
+    clientId:
+    let
+      client = "keycloak_openid_client.${clientKey clientId}";
+    in
+    {
+      OIDC_CLIENT_ID = "${client}.client_id";
+      OIDC_CLIENT_SECRET = "${client}.client_secret";
+      KEYCLOAK_URL = ''"https://idp.scottylabs.org"'';
+      KEYCLOAK_REALM = "keycloak_realm.terrier.realm";
+      OAUTH_RELAY_URL = ''"${clients.${clientId}}"'';
+    };
+
   federatedAttr =
     name: display: extra:
     {
@@ -248,6 +280,45 @@ in
             "\${keycloak_openid_client_scope.terrier_university.name}"
           ];
         };
+
+        resource.keycloak_openid_client = builtins.listToAttrs (
+          builtins.attrValues (
+            builtins.mapAttrs (clientId: redirect: {
+              name = clientKey clientId;
+              value = {
+                realm_id = terrier;
+                client_id = clientId;
+                name = clientId;
+                access_type = "CONFIDENTIAL";
+                standard_flow_enabled = true;
+                direct_access_grants_enabled = false;
+                pkce_code_challenge_method = "S256";
+                valid_redirect_uris = [ redirect ];
+                web_origins = [ "+" ];
+              };
+            }) clients
+          )
+        );
+
+        resource.vault_kv_secret_v2 = builtins.listToAttrs (
+          builtins.concatLists (
+            builtins.attrValues (
+              builtins.mapAttrs (
+                profile: clientId:
+                builtins.attrValues (
+                  builtins.mapAttrs (var: value: {
+                    name = "terrier_${profile}_${var}";
+                    value = {
+                      mount = "secret";
+                      name = "secretspec/terrier/${profile}/${var}";
+                      data_json = "\${jsonencode({ value = ${value} })}";
+                    };
+                  }) (profileSecrets clientId)
+                )
+              ) profiles
+            )
+          )
+        );
       }
     ];
   };
