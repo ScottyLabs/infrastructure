@@ -21,7 +21,7 @@
 
         unitWhitelist = lib.mkOption {
           type = lib.types.str;
-          default = "(kennel.*|caddy|postgresql|valkey|garage|loki|tempo|grafana|prometheus|opentelemetry-collector|promtail)\\.(service|slice)";
+          default = "(kennel.*|caddy|postgresql|valkey|garage|loki|tempo|grafana|prometheus|opentelemetry-collector|promtail|restic-backups-.*)\\.(service|slice)";
           description = "Regex matched against unit names to limit cardinality.";
         };
       };

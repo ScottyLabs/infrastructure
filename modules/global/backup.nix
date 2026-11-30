@@ -1,3 +1,4 @@
+{ grafana, ... }:
 {
   flake.modules.nixos.backup =
     {
@@ -19,7 +20,6 @@
       credentialsFile = "/run/backup/r2.env";
 
       postgres = config.services.postgresql.enable;
-      valkeyServers = lib.filterAttrs (_: server: server.enable) config.services.redis.servers;
       garage = config.scottylabs.garage.enable or false;
 
       garageMirror = "/var/lib/backup-garage";
@@ -43,19 +43,15 @@
         }
         // job;
 
-      valkeyJobs = lib.concatMapAttrs (name: server: {
+      valkeyJobs = lib.concatMapAttrs (name: dir: {
         "valkey-${name}" = resticJob "valkey-${name}" {
-          command = [
-            (lib.getExe' config.services.redis.package "valkey-cli")
-            "-s"
-            server.unixSocket
-            "--rdb"
-            "-"
+          paths = [ dir ];
+          # Only the complete dump.rdb files
+          exclude = [
+            "temp-*"
+            "appendonlydir"
           ];
-          extraBackupArgs = [
-            "--stdin-filename dump.rdb"
-            "--retry-lock 5m"
-          ];
+          extraBackupArgs = [ "--retry-lock 5m" ];
           timerConfig.OnCalendar = "*:0/5";
           pruneOpts = [ ];
         };
@@ -69,7 +65,7 @@
             "--keep-daily ${toString cfg.retention}"
           ];
         };
-      }) valkeyServers;
+      }) cfg.valkey;
 
       sqliteJobs = lib.mapAttrs' (
         name: path:
@@ -128,7 +124,7 @@
         enable = lib.mkOption {
           type = lib.types.bool;
           default = postgres || resticJobs != { };
-          defaultText = lib.literalMD "whether the host runs PostgreSQL, Valkey, or Garage, or registers a SQLite database or paths";
+          defaultText = lib.literalMD "whether the host runs PostgreSQL or Garage, or registers a SQLite database, Valkey directory, or paths";
           description = "Offsite backups to Cloudflare R2";
         };
 
@@ -149,6 +145,12 @@
           type = lib.types.attrsOf lib.types.str;
           default = { };
           description = "SQLite databases dumped daily (name -> database file)";
+        };
+
+        valkey = lib.mkOption {
+          type = lib.types.attrsOf lib.types.str;
+          default = { };
+          description = "Directories of Valkey RDB files backed up every 5 minutes (name -> directory)";
         };
 
         paths = lib.mkOption {
@@ -354,4 +356,20 @@
         ]
       );
     };
+
+  scottylabs.observability.alerts.rules = [
+    {
+      name = "backup-failing";
+      source = grafana.promAlert {
+        name = "backups";
+        uid = "infra-backup-failing";
+        title = "Backup failing";
+        # About four failed runs in a row for the 5-minute jobs
+        expr = "avg_over_time(systemd_unit_state{name=~\"restic-backups-.*\\\\.service\",state=\"failed\"}[30m]) > bool 0.5";
+        severity = "critical";
+        summary = "{{ $labels.name }} on {{ $labels.instance }} has been failing for most of the last 30 minutes";
+        duration = "5m";
+      };
+    }
+  ];
 }

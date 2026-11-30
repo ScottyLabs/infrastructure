@@ -29,7 +29,10 @@
         mode = "0400";
       };
 
-      scottylabs.backup.sqlite.kennel = "/var/lib/kennel/kennel.db";
+      scottylabs.backup = {
+        sqlite.kennel = "/var/lib/kennel/kennel.db";
+        valkey.kennel = "/var/lib/private/kennel-valkey";
+      };
 
       services.kennel = {
         enable = true;
@@ -81,7 +84,6 @@
       };
 
       scottylabs.postgresql.databases = [ "kennel" ];
-      scottylabs.valkey.servers = [ "kennel" ];
 
       services.postgresql.ensureUsers = [
         {

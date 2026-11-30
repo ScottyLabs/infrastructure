@@ -14,6 +14,5 @@
     scottylabs-deploy-01-garage
     scottylabs-deploy-01-kennel
     scottylabs-deploy-01-ricochet
-    scottylabs-deploy-01-valkey
   ];
 }
