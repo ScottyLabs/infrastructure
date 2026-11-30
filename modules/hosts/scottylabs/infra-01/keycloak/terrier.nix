@@ -31,6 +31,11 @@ let
       claim = "eduperson_scoped_affiliation";
       multi = true;
     }
+    {
+      attr = "school";
+      saml = "urn:oid:2.5.4.10";
+      claim = "school";
+    }
   ];
 
   claimAttributes = builtins.filter (a: a ? claim) universityAttributes;
@@ -242,6 +247,7 @@ in
             (federatedAttr "eduPersonPrincipalName" "Principal Name" { })
             (federatedAttr "subjectId" "Subject ID" { })
             (federatedAttr "eduPersonScopedAffiliation" "Affiliations" { multi_valued = true; })
+            (federatedAttr "school" "School" { })
           ];
         };
 
