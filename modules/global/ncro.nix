@@ -26,6 +26,11 @@ let
               priority = 40;
               public_key = "numtide.cachix.org-1:2ps1kLBUWjxIneOy1Ik6cQjb41X0iXVXeHigGmycPPE=";
             }
+            {
+              url = "https://cache.manic.systems";
+              priority = 50;
+              public_key = "cache.manic.systems-1:s6OZanN8Us8vRi0jVivP3qlMn0cYHBjBALKrNe5nH8s=";
+            }
           ];
 
           cache = {
