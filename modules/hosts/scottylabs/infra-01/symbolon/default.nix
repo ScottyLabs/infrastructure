@@ -18,7 +18,14 @@ in
         idpCertFile = ./idp.pem;
         mdqBaseUrl = "https://mdq.incommon.org";
         federationCertFile = ./inc-md-cert-mdq.pem;
-        serviceProviders.${terrierRealm}.acs = "${terrierRealm}/broker/university/endpoint";
+        serviceProviders.${terrierRealm} = {
+          acs = "${terrierRealm}/broker/university/endpoint";
+          fallback = {
+            label = "Continue with Google";
+            idp = "google";
+            logo = "https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg";
+          };
+        };
       };
 
       systemd.services.symbolon.vault.infraSecrets.idp-key = {

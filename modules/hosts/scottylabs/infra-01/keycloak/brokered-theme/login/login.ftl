@@ -1,7 +1,14 @@
-<#-- The stock login.ftl only shows identity providers next to the password form -->
+<#-- Identity providers without the password form -->
 <#import "template.ftl" as layout>
-<@layout.registrationLayout displayMessage=true displayInfo=false; section>
+<#assign fallback = "">
+<#if message?? && social?? && social.providers??>
+    <#list social.providers as p>
+        <#if p.alias == message.summary><#assign fallback = p.loginUrl></#if>
+    </#list>
+</#if>
+<@layout.registrationLayout displayMessage=(fallback == "") displayInfo=false; section>
     <#if section = "header">
+        <#if fallback != ""><meta http-equiv="refresh" content="0;url=${fallback}"></#if>
         ${msg("loginAccountTitle")}
     <#elseif section = "socialProviders">
         <#if social?? && social.providers?has_content>
