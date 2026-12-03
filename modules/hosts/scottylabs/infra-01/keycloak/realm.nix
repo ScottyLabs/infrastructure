@@ -30,6 +30,15 @@
             };
           };
         };
+
+        resource.keycloak_realm_events.scottylabs = {
+          realm_id = "\${keycloak_realm.scottylabs.id}";
+          # ext-event-webhook tells discord-verify when a Discord link is removed
+          events_listeners = [
+            "jboss-logging"
+            "ext-event-webhook"
+          ];
+        };
       }
     ];
   };
