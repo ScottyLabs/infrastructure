@@ -277,9 +277,9 @@
     "type": "git",
     "url": "https://codeberg.org/anish/symbolon",
     "ref": "HEAD",
-    "rev": "11738dd4d3e6a38f341d2c5fae3fef6198352c8d",
-    "narHash": "sha256-/vpgqgwRrk2OL5OGKsqzdaN55jWypn20cuCH5MTACj8=",
-    "lastModified": 1796188832
+    "rev": "f7eac126a11c8b0a08ed636e5ee8af66e3baffc5",
+    "narHash": "sha256-sgyUdsNrvU3JXX5+NkflAUPx/u6eBoorXoQnVijExd0=",
+    "lastModified": 1796288566
   },
   "systemd-vaultd": {
     "type": "github",

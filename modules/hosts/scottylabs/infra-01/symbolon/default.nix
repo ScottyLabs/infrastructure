@@ -1,4 +1,4 @@
-{ config, ... }:
+{ config, grafana, ... }:
 let
   terrierRealm = "https://idp.scottylabs.org/realms/terrier";
 in
@@ -37,6 +37,45 @@ in
         reverse_proxy 127.0.0.1:${toString config.services.symbolon.port}
       '';
     };
+
+  scottylabs.observability.alerts.rules = [
+    {
+      name = "symbolon-logins-failing";
+      source = grafana.thresholdAlert {
+        name = "symbolon-logins-failing";
+        uid = "infra-symbolon-logins-failing";
+        title = "University logins failing";
+        datasource = grafana.lokiDs;
+        expr = ''sum by (idp) (count_over_time({unit="symbolon.service"} |= "request failed" | json idp="span.idp", span="span.name" | span="acs" | idp!="" [1h]))'';
+        threshold = 2;
+        severity = "warning";
+        summary = "Symbolon failed {{ $values.A.Value }} logins from {{ $labels.idp }} in the last hour";
+        duration = "0s";
+        from = 3600;
+        noData = "OK";
+      };
+    }
+    {
+      name = "symbolon-logins-abandoned";
+      source = grafana.thresholdAlert {
+        name = "symbolon-logins-abandoned";
+        uid = "infra-symbolon-logins-abandoned";
+        title = "University logins not completing";
+        datasource = grafana.lokiDs;
+        expr = ''
+          sum by (idp) (count_over_time({unit="symbolon.service"} |= "abandoned at identity provider" | json idp="fields.idp" [1d]))
+          unless
+          sum by (idp) (count_over_time({unit="symbolon.service"} |= "forwarding assertion" | json idp="span.idp" [1d]))
+        '';
+        threshold = 1;
+        severity = "warning";
+        summary = "No logins through {{ $labels.idp }} completed in the last day ({{ $values.A.Value }} attempts)";
+        duration = "0s";
+        from = 86400;
+        noData = "OK";
+      };
+    }
+  ];
 
   perSystem =
     { pkgs, ... }:
