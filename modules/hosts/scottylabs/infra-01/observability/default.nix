@@ -63,12 +63,6 @@
             perms = "0400";
             user = "grafana";
           }
-          {
-            contents = ''{{ with secret "secret/data/infra/slack-webhook-alerts" }}{{ .Data.data.URL }}{{ end }}'';
-            destination = "/run/secrets/slack-webhook-alerts";
-            perms = "0400";
-            user = "grafana";
-          }
         ];
       };
 
@@ -209,51 +203,10 @@
                   settings = {
                     url = "$__file{/run/secrets/discord-webhook-alerts}";
                     use_discord_username = true;
-                  };
-                }
-              ];
-            }
-          ];
-        };
-      }
-      {
-        name = "slack";
-        source = {
-          apiVersion = 1;
-          contactPoints = [
-            {
-              orgId = 1;
-              name = "slack";
-              receivers = [
-                {
-                  uid = "slack-default";
-                  type = "slack";
-                  settings = {
-                    url = "$__file{/run/secrets/slack-webhook-alerts}";
-                    username = "Grafana";
-                  };
-                }
-              ];
-            }
-          ];
-        };
-      }
-      {
-        name = "slack-critical";
-        source = {
-          apiVersion = 1;
-          contactPoints = [
-            {
-              orgId = 1;
-              name = "slack-critical";
-              receivers = [
-                {
-                  uid = "slack-critical";
-                  type = "slack";
-                  settings = {
-                    url = "$__file{/run/secrets/slack-webhook-alerts}";
-                    username = "Grafana";
-                    mention_channel = "channel";
+                    use_embed_description = true;
+                    message = ''
+                      {{ range .Alerts }}{{ .Annotations.summary }}{{ if eq .Status "resolved" }} (resolved){{ end }}
+                      {{ end }}'';
                   };
                 }
               ];
@@ -279,15 +232,6 @@
               group_wait = "30s";
               group_interval = "5m";
               repeat_interval = "4h";
-              routes = [
-                {
-                  receiver = "slack-critical";
-                  matchers = [ "severity = critical" ];
-                }
-                {
-                  receiver = "slack";
-                }
-              ];
             }
           ];
         };
