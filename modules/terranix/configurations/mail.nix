@@ -37,8 +37,8 @@ in
               scottylabs-org-spf = {
                 name = "@";
                 type = "TXT";
-                target = ''"v=spf1 include:_spf.google.com ~all"'';
-                comment = "Google Workspace SPF";
+                target = ''"v=spf1 include:_spf.mx.cloudflare.net include:_spf.google.com ~all"'';
+                comment = "Cloudflare Email Routing and Google Workspace SPF";
               };
               scottylabs-org-dkim = {
                 name = "google._domainkey";
