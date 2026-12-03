@@ -79,8 +79,14 @@
           RestartSec = 5;
         };
 
-        # Issuer for keycloak-events webhook tokens
-        environment.KC_HOSTNAME = config.services.keycloak.settings.hostname;
+        environment = {
+          # Issuer for keycloak-events webhook tokens
+          KC_HOSTNAME = config.services.keycloak.settings.hostname;
+          # keycloak-events catch-all webhook for discord-verify
+          WEBHOOK_URI = "https://verify.scottylabs.org/api/keycloak-events";
+          WEBHOOK_AUTH_TYPE = "bearer";
+          WEBHOOK_AUDIENCE = "https://verify.scottylabs.org";
+        };
 
         # Read by the file vault as ${vault.smtp} in each realm's SMTP password
         vault.infraSecrets = {
