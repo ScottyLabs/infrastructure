@@ -21,6 +21,7 @@
     "nixos-hardware": "github:NixOS/nixos-hardware",
     "nixpkgs": "github:NixOS/nixpkgs/nixos-unstable",
     "nixpkgs-garage": "github:ap-1/nixpkgs/garage-3-webadmin",
+    "nixpkgs-keycloak-events": "github:ap-1/nixpkgs/keycloak-events-init",
     "nixpkgs-pg_jsonschema": "github:ap-1/nixpkgs/init-pg_jsonschema",
     "ricochet": "git+https://codeberg.org/anish/ricochet",
     "snot": "git+https://tangled.org/isabelroses.com/snot",
@@ -227,6 +228,15 @@
     "rev": "8d709c5ffa65ddfd6a9deb51b769769cf3fd1adb",
     "narHash": "sha256-BggMDMrZoiZDYIpvcOaMU3XptYQkAtkEGS7ONxMiCX0=",
     "lastModified": 1795721862,
+    "public": true
+  },
+  "nixpkgs-keycloak-events": {
+    "type": "github",
+    "owner": "ap-1",
+    "repo": "nixpkgs",
+    "rev": "57cfeb34e4f58ab86336e2eb00edda023ac991e1",
+    "narHash": "sha256-soJH2mX16A6iqQ5TQpQIwzUDOahQwPoAfVGKAWZeRYU=",
+    "lastModified": 1796285283,
     "public": true
   },
   "nixpkgs-pg_jsonschema": {

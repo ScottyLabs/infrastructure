@@ -128,6 +128,10 @@ url = "github:ap-1/nixpkgs/garage-3-webadmin"
 [inputs.nixpkgs-pg_jsonschema]
 url = "github:ap-1/nixpkgs/init-pg_jsonschema"
 
+# TODO: https://github.com/NixOS/nixpkgs/pull/596960
+[inputs.nixpkgs-keycloak-events]
+url = "github:ap-1/nixpkgs/keycloak-events-init"
+
 [inputs.nixpkgs]
 url = "github:NixOS/nixpkgs/nixos-unstable"
 

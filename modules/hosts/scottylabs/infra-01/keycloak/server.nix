@@ -1,4 +1,9 @@
-{ config, grafana, ... }:
+{
+  config,
+  grafana,
+  inputs,
+  ...
+}:
 {
   flake.modules.nixos.scottylabs-infra-01-keycloak =
     {
@@ -74,6 +79,9 @@
           RestartSec = 5;
         };
 
+        # Issuer for keycloak-events webhook tokens
+        environment.KC_HOSTNAME = config.services.keycloak.settings.hostname;
+
         # Read by the file vault as ${vault.smtp} in each realm's SMTP password
         vault.infraSecrets = {
           scottylabs_smtp = {
@@ -131,6 +139,10 @@
           keycloak-discord
           keycloak-remember-me-authenticator
           keycloak-minecraft-idp
+          (import inputs.nixpkgs-keycloak-events {
+            inherit (pkgs.stdenv.hostPlatform) system;
+            config.allowUnfree = true;
+          }).keycloak.plugins.keycloak-events
         ];
       };
 
