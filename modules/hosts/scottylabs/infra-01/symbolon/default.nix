@@ -63,7 +63,7 @@ in
         title = "University logins not completing";
         datasource = grafana.lokiDs;
         expr = ''
-          sum by (idp) (count_over_time({unit="symbolon.service"} |= "abandoned at identity provider" | json idp="fields.idp" [1d]))
+          count by (idp) (sum by (idp, session) (count_over_time({unit="symbolon.service"} |= "abandoned at identity provider" | json idp="fields.idp", session="fields.session" [1d])))
           unless
           sum by (idp) (count_over_time({unit="symbolon.service"} |= "forwarding assertion" | json idp="span.idp" [1d]))
         '';
