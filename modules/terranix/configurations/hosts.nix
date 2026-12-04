@@ -38,6 +38,13 @@
               setting_id = "always_use_https";
               value = "on";
             };
+
+            resource.cloudflare_zone_setting.min_tls_version = {
+              for_each = lib.mapAttrs' (_: id: lib.nameValuePair id id) (import ../../../data/zones.nix);
+              zone_id = "\${each.value}";
+              setting_id = "min_tls_version";
+              value = "1.3";
+            };
           }
         ];
       };
