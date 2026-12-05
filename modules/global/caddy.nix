@@ -8,26 +8,41 @@
       ...
     }:
     {
-      services.caddy = {
-        # cloudflare for DNS-01 renewal of proxied vhosts, security for the garage webadmin portal
-        package = pkgs.caddy.withPlugins {
-          plugins = [
-            "github.com/caddy-dns/cloudflare@v0.2.4"
-            "github.com/greenpau/caddy-security@v1.1.62"
-          ];
-          hash = "sha256-PshaL6GkOxtx0Z8sm2+tQiyiFRvQaOWV1dLS/dR7g0M=";
-        };
-        globalConfig = ''
-          metrics
-
-          acme_dns cloudflare {env.CF_DNS_API_TOKEN}
-        '';
+      options.services.caddy.virtualHosts = lib.mkOption {
+        type = lib.types.attrsOf (
+          lib.types.submodule {
+            config.extraConfig = ''
+              tls {
+                protocols tls1.3
+              }
+            '';
+          }
+        );
       };
 
-      systemd.services = lib.mkIf config.services.caddy.enable {
-        caddy.vault.environmentTemplate = ''
-          {{ with secret "secret/data/infra/cloudflare-caddy" }}CF_DNS_API_TOKEN={{ .Data.data.TOKEN }}{{ end }}
-        '';
+      config = {
+        services.caddy = {
+          package = pkgs.caddy.withPlugins {
+            plugins = [
+              # for DNS-01 renewal of proxied vhosts
+              "github.com/caddy-dns/cloudflare@v0.2.4"
+              # for caddy-sso keycloak logins
+              "github.com/greenpau/caddy-security@v1.1.62"
+            ];
+            hash = "sha256-PshaL6GkOxtx0Z8sm2+tQiyiFRvQaOWV1dLS/dR7g0M=";
+          };
+          globalConfig = ''
+            metrics
+
+            acme_dns cloudflare {env.CF_DNS_API_TOKEN}
+          '';
+        };
+
+        systemd.services = lib.mkIf config.services.caddy.enable {
+          caddy.vault.environmentTemplate = ''
+            {{ with secret "secret/data/infra/cloudflare-caddy" }}CF_DNS_API_TOKEN={{ .Data.data.TOKEN }}{{ end }}
+          '';
+        };
       };
     };
 
