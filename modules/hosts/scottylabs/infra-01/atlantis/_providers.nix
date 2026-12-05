@@ -74,6 +74,14 @@ in
         mkProviderGoModule = pkgs.buildGoLatestModule;
       })
       posthog
+      (github {
+        owner = "jianyuan";
+        repo = "terraform-provider-porkbun";
+        rev = "v0.4.0";
+        spdx = "MIT";
+        hash = "sha256-qsRDTOx6WbefAaNcq/WBHn/goX/T773qiSMg6jt8BmE=";
+        vendorHash = "sha256-yuBKPfqDvRGIKXA7Eun9Twl1F66K3thkpwTj2s7Y13E=";
+      })
     ]
     ++ terraform [ garage ]
     ++ [ forgejo ]
