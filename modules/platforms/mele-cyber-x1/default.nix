@@ -27,6 +27,9 @@
       # KMS before plymouth, else simpledrm handover kills the splash
       boot.initrd.kernelModules = [ "i915" ];
 
+      # Mele Cyber X1 has no serial port
+      systemd.services."serial-getty@ttyS0".enable = false;
+
       # QEMU
       virtualisation.vmVariant = {
         virtualisation.qemu.options = [

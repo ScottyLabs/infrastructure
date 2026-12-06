@@ -7,6 +7,7 @@
     # Services
     scottylabs-signage-01-boot-screen
     scottylabs-signage-01-configuration
+    scottylabs-signage-01-display-watchdog
     scottylabs-signage-01-firefox
     scottylabs-signage-01-kiosk
     scottylabs-signage-01-reboot
