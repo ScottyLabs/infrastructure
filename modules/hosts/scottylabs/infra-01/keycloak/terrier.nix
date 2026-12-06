@@ -125,6 +125,7 @@ in
           login_theme = "brokered";
           registration_allowed = false;
           reset_password_allowed = false;
+          verify_email = true;
           remember_me = true;
           default_signature_algorithm = "RS256";
 
