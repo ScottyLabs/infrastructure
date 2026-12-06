@@ -161,8 +161,7 @@ in
           alias = "university";
           display_name = "University";
           gui_order = "0";
-          # symbolon only forwards mail from the IdP's own domains
-          trust_email = true;
+          trust_email = false;
           store_token = false;
           sync_mode = "FORCE";
           entity_id = realmUrl;
