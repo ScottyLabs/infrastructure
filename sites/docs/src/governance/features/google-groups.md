@@ -24,18 +24,17 @@ Request the group with Grouper management, then have its owner add `scottylabs-s
 | `Managers-Include` | `scottylabs-svc`, the tech director, and the project's members for `discussion` and `announce` |
 | `Members-Include` | `committees:tech:teams:<project>:members` |
 
-Grouper controls the group's members, so people outside the project can't be added. Governance doesn't manage the group's settings, so set them manually in [Google Groups](https://groups.google.com) to match its kind before adding it:
+Grouper controls the group's members, so people outside the project can't be added. Governance also sets the group's settings to match its kind:
 
 | Setting | `contact` | `discussion` | `announce` |
 | -- | -- | -- | -- |
 | Who can see group | Organization members | Organization members | Organization members |
 | Who can join group | Only invited users | Only invited users | Only invited users |
-| Who can modify group details | Group managers | Group managers | Group managers |
+| Who can modify group details | Group owners | Group owners | Group owners |
 | Who can view conversations | Group members | Group members | Group members |
 | Who can post | Anyone on the web | Group members | Group managers |
 | Who can view members | Group members | Group members | Group members |
-| Who can manage members | Group managers | Group managers | Group managers |
-| Who can modify custom roles | Group managers | Group managers | Group managers |
+| Who can modify custom roles | Group owners | Group owners | Group owners |
 | Who can contact group owners | Group members | Group members | Group members |
 | Who can view member email addresses | Group members | Group members | Group members |
 | Allow email posting | On | On | On |
@@ -53,6 +52,31 @@ Grouper controls the group's members, so people outside the project can't be add
 | Conversation mode | On | On | On |
 
 Replies sent with "Reply all" also reach the group, so other members see them.
+
+## Organization groups
+
+Each group in [`data/grouper.yaml`](https://git.cmu.dev/ScottyLabs/governance/src/branch/main/data/grouper.yaml) gets its members from one or more [Grouper](../grouper.md) groups in `members` and its settings from its `kind`.
+
+```yaml
+sl-members:
+  members: ref:members
+  managers: ref:roles:exec
+  kind: announce
+sl-ops:
+  # When several are listed, they're combined into access:<name>
+  members:
+    - ref:roles:exec
+    - ref:committees:tech:roles:all
+    - ref:committees:labrador:roles:all
+  kind: contact
+  aliases:
+    - ops@scottylabs.org
+    - "*@scottylabs.org"
+```
+
+Cloudflare forwards mail sent to a group's `aliases` to the group, so a group with aliases must be a `contact` group. An alias can be the catch-all `*@scottylabs.org`. For a new alias to work, its group must also confirm Cloudflare's verification email, as with the [email](email.md) feature.
+
+Governance makes `access:sl-admin` the owners and managers of each of these groups and adds the groups in `managers` as managers. Only managers can post to an `announce` group.
 
 ## Manual groups
 

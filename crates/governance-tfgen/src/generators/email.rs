@@ -48,7 +48,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
         .grouper
         .iter()
         .flat_map(|(name, group)| {
-            group.aliases().iter().filter_map(move |address| {
+            group.aliases.iter().filter_map(move |address| {
                 let (local, domain) = address.split_once('@')?;
                 Some(Route {
                     local,

@@ -94,6 +94,9 @@ pub enum ValidationError {
     #[error("{0} is both a google group's alias and an app's email sender")]
     AliasIsSender(String),
 
+    #[error("google group {0} has aliases but is not a contact group")]
+    AliasedGroupNotContact(String),
+
     #[error("repo {repo}: secrets at secretspec/{repo} but policy grants secretspec/{policy}")]
     SecretNamespaceMismatch { repo: String, policy: String },
 

@@ -309,8 +309,12 @@ fn validate_aliases(data: &GovernanceData, errors: &mut Vec<ValidationError>) {
         .collect();
 
     let mut seen = HashSet::new();
-    for group in data.grouper.values() {
-        for alias in group.aliases() {
+    for (name, group) in &data.grouper {
+        if !group.aliases.is_empty() && group.kind != GoogleGroupKind::Contact {
+            errors.push(ValidationError::AliasedGroupNotContact(name.clone()));
+        }
+
+        for alias in &group.aliases {
             let valid = alias == "*@scottylabs.org"
                 || alias
                     .split_once('@')

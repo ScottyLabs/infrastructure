@@ -8,12 +8,7 @@ use governance_core::loader::GovernanceData;
 use governance_core::validator;
 use governance_tfgen::axes;
 use governance_tfgen::codeowners;
-use governance_tfgen::generators::{
-    app_store, cdn, discord, email, forgejo, github, google_groups, google_play, grouper,
-    identities, keycloak, litellm, matrix_bridges, openbao, posthog, sentry, slack,
-};
 use governance_tfgen::projects;
-use governance_tfgen::tf_json::TfJsonFile;
 
 const CODEOWNERS: &str = ".forgejo/CODEOWNERS";
 const SCHEMAS_DIR: &str = "schemas";
@@ -177,183 +172,19 @@ fn stale_generated_files(data: &GovernanceData) -> anyhow::Result<Vec<String>> {
 
 fn cmd_generate(data_dir: &Path, generated_dir: &Path) -> anyhow::Result<()> {
     let data = GovernanceData::load(data_dir)?;
-    let forgejo_url = data
-        .tech
-        .forgejo
-        .as_ref()
-        .context("tech.forgejo must be set in tech.yaml")?
-        .url
-        .as_str();
-    let identity_locals = identities::generate_identity_locals();
     let output_dir = &generated_dir.join("tofu");
-    std::fs::create_dir_all(output_dir)?;
 
     std::fs::create_dir_all(".forgejo")?;
     std::fs::write(CODEOWNERS, codeowners::generate_codeowners(&data))?;
     eprintln!("wrote {CODEOWNERS}");
 
-    let shared = |name: &str| {
-        let mut tf = TfJsonFile::default();
-        axes::add_shared_data(&mut tf, name);
-        tf
-    };
-
-    let dir = output_dir.join("keycloak");
-    std::fs::create_dir_all(&dir)?;
-    axes::framework("keycloak", &["keycloak", "vault"], &[], forgejo_url)
-        .write_to(&dir.join("providers.tf.json"))?;
-    shared("keycloak_realm").write_to(&dir.join("data.tf.json"))?;
-    identity_locals.write_to(&dir.join("identities.tf.json"))?;
-    keycloak::generate_groups(&data).write_to(&dir.join("keycloak_groups.tf.json"))?;
-    keycloak::generate_group_memberships(&data)
-        .write_to(&dir.join("keycloak_memberships.tf.json"))?;
-    keycloak::generate_clients(&data).write_to(&dir.join("keycloak_clients.tf.json"))?;
-
-    let dir = output_dir.join("git");
-    std::fs::create_dir_all(&dir)?;
-    axes::framework(
-        "git",
-        &["forgejo", "github", "restapi", "random", "null"],
-        &[
-            "kennel_webhook_url",
-            "docs_webhook_url",
-            "atlantis_repos",
-            "nixbot_url",
-        ],
-        forgejo_url,
-    )
-    .write_to(&dir.join("providers.tf.json"))?;
-    shared("forgejo_organization").write_to(&dir.join("data.tf.json"))?;
-    identity_locals.write_to(&dir.join("identities.tf.json"))?;
-    forgejo::generate_repos(&data).write_to(&dir.join("forgejo_repos.tf.json"))?;
-    forgejo::generate_teams(&data).write_to(&dir.join("forgejo_teams.tf.json"))?;
-    forgejo::generate_team_memberships(&data).write_to(&dir.join("forgejo_memberships.tf.json"))?;
-    forgejo::generate_push_mirrors(&data).write_to(&dir.join("forgejo_push_mirrors.tf.json"))?;
-    forgejo::generate_kennel_webhooks(&data)
-        .write_to(&dir.join("forgejo_kennel_webhooks.tf.json"))?;
-    forgejo::generate_docs_webhooks(&data).write_to(&dir.join("forgejo_docs_webhooks.tf.json"))?;
-    forgejo::generate_team_repos(&data).write_to(&dir.join("forgejo_team_repos.tf.json"))?;
-    forgejo::generate_branch_protections(&data)
-        .write_to(&dir.join("forgejo_branch_protections.tf.json"))?;
-    forgejo::generate_nixbot_projects(&data).write_to(&dir.join("forgejo_nixbot.tf.json"))?;
-    github::generate_repos(&data).write_to(&dir.join("github_repos.tf.json"))?;
-
-    let dir = output_dir.join("openbao");
-    std::fs::create_dir_all(&dir)?;
-    axes::framework("openbao", &["vault"], &[], forgejo_url)
-        .write_to(&dir.join("providers.tf.json"))?;
-
-    let mut openbao_data = shared("vault_auth_backend_oidc");
-    axes::add_shared_data(&mut openbao_data, "vault_auth_backend_jwt");
-    openbao_data.write_to(&dir.join("data.tf.json"))?;
-    openbao::generate_project_policies(&data).write_to(&dir.join("openbao.tf.json"))?;
-    openbao::generate_ci_identities(&data).write_to(&dir.join("openbao_ci.tf.json"))?;
-
-    let dir = output_dir.join("google_groups");
-    std::fs::create_dir_all(&dir)?;
-    axes::framework("google_groups", &["google"], &[], forgejo_url)
-        .write_to(&dir.join("providers.tf.json"))?;
-    identity_locals.write_to(&dir.join("identities.tf.json"))?;
-    google_groups::generate(&data).write_to(&dir.join("google_groups.tf.json"))?;
-
-    let dir = output_dir.join("google_play");
-    std::fs::create_dir_all(&dir)?;
-    let developer_id = data
-        .tech
-        .google_play
-        .as_ref()
-        .map_or("", |gp| gp.developer_id.as_str());
-    let mut framework = axes::framework("google_play", &["googleplay"], &[], forgejo_url);
-    framework.add_variable(
-        "googleplay_developer_id",
-        serde_json::json!({ "type": "string", "default": developer_id }),
-    );
-    framework.write_to(&dir.join("providers.tf.json"))?;
-    identity_locals.write_to(&dir.join("identities.tf.json"))?;
-    google_play::generate(&data).write_to(&dir.join("google_play.tf.json"))?;
-
-    let dir = output_dir.join("app_store");
-    std::fs::create_dir_all(&dir)?;
-    axes::framework("app_store", &["apple"], &[], forgejo_url)
-        .write_to(&dir.join("providers.tf.json"))?;
-    identity_locals.write_to(&dir.join("identities.tf.json"))?;
-    app_store::generate(&data).write_to(&dir.join("app_store.tf.json"))?;
-
-    let dir = output_dir.join("discord");
-    std::fs::create_dir_all(&dir)?;
-    axes::framework("discord", &["discord"], &[], forgejo_url)
-        .write_to(&dir.join("providers.tf.json"))?;
-    identity_locals.write_to(&dir.join("identities.tf.json"))?;
-    discord::generate(&data).write_to(&dir.join("discord.tf.json"))?;
-
-    let dir = output_dir.join("slack");
-    std::fs::create_dir_all(&dir)?;
-    axes::framework("slack", &["null"], &[], forgejo_url)
-        .write_to(&dir.join("providers.tf.json"))?;
-    identity_locals.write_to(&dir.join("identities.tf.json"))?;
-    slack::generate(&data).write_to(&dir.join("slack.tf.json"))?;
-
-    let dir = output_dir.join("posthog");
-    std::fs::create_dir_all(&dir)?;
-    axes::framework(
-        "posthog",
-        &["posthog", "vault"],
-        &["posthog_host"],
-        forgejo_url,
-    )
-    .write_to(&dir.join("providers.tf.json"))?;
-    posthog::generate(&data).write_to(&dir.join("posthog.tf.json"))?;
-
-    let dir = output_dir.join("sentry");
-    std::fs::create_dir_all(&dir)?;
-    axes::framework(
-        "sentry",
-        &["sentry", "vault"],
-        &["sentry_organization"],
-        forgejo_url,
-    )
-    .write_to(&dir.join("providers.tf.json"))?;
-    sentry::generate(&data).write_to(&dir.join("sentry.tf.json"))?;
-
-    let dir = output_dir.join("litellm");
-    std::fs::create_dir_all(&dir)?;
-    axes::framework("litellm", &["vault", "litellm"], &[], forgejo_url)
-        .write_to(&dir.join("providers.tf.json"))?;
-    shared("litellm_master_key").write_to(&dir.join("data.tf.json"))?;
-    litellm::generate(&data).write_to(&dir.join("litellm.tf.json"))?;
-
-    let dir = output_dir.join("cdn");
-    std::fs::create_dir_all(&dir)?;
-    axes::framework(
-        "cdn",
-        &["garage", "vault"],
-        &["cdn_base_url", "garage_s3_endpoint"],
-        forgejo_url,
-    )
-    .write_to(&dir.join("providers.tf.json"))?;
-    cdn::generate(&data).write_to(&dir.join("cdn.tf.json"))?;
-
-    let dir = output_dir.join("matrix_bridges");
-    std::fs::create_dir_all(&dir)?;
-    axes::framework("matrix_bridges", &["synapse", "null"], &[], forgejo_url)
-        .write_to(&dir.join("providers.tf.json"))?;
-    matrix_bridges::generate(&data).write_to(&dir.join("matrix_bridges.tf.json"))?;
-
-    let dir = output_dir.join("email");
-    std::fs::create_dir_all(&dir)?;
-    axes::framework("email", &["cloudflare", "vault"], &[], forgejo_url)
-        .write_to(&dir.join("providers.tf.json"))?;
-    shared("cloudflare_token").write_to(&dir.join("data.tf.json"))?;
-    email::generate(&data).write_to(&dir.join("email.tf.json"))?;
-
-    let dir = output_dir.join("grouper");
-    std::fs::create_dir_all(&dir)?;
-    axes::framework("grouper", &["grouper", "vault"], &[], forgejo_url)
-        .write_to(&dir.join("providers.tf.json"))?;
-    shared("grouper_password").write_to(&dir.join("data.tf.json"))?;
-    grouper::generate(&data)
-        .map_err(anyhow::Error::msg)?
-        .write_to(&dir.join("grouper.tf.json"))?;
+    for axis in axes::AXES {
+        let dir = output_dir.join(axis.name);
+        std::fs::create_dir_all(&dir)?;
+        for (file, tf) in axes::files(axis, &data).map_err(anyhow::Error::msg)? {
+            tf.write_to(&dir.join(file))?;
+        }
+    }
 
     eprintln!("wrote {}", generated_dir.display());
     Ok(())

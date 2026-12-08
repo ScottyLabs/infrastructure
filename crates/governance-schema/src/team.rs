@@ -136,15 +136,15 @@ pub struct GoogleGroup {
     pub manual: bool,
 }
 
-/// Posting is configured manually in Google Groups
+/// Decides who can post to the group and its other Google Groups settings
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum GoogleGroupKind {
-    /// Open posting, with project members managing who else joins
+    /// Members post
     Discussion,
-    /// Manager-only posting, with project members managing who else joins
+    /// Managers post
     Announce,
-    /// Open posting, with membership limited to the project's leads and members
+    /// Anyone posts, into a collaborative inbox
     Contact,
 }
 

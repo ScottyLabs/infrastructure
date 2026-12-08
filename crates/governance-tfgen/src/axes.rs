@@ -1,32 +1,142 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::Path;
 
+use governance_core::loader::GovernanceData;
 use serde_json::{Map, Value, json};
 
+use crate::generators::{self, identities};
 use crate::tf_json::TfJsonFile;
 
-pub const AXES: &[&str] = &[
-    "keycloak",
-    "git",
-    "openbao",
-    "google_groups",
-    "google_play",
-    "app_store",
-    "discord",
-    "slack",
-    "posthog",
-    "sentry",
-    "litellm",
-    "cdn",
-    "matrix_bridges",
-    "email",
-    "grouper",
+pub struct Axis {
+    pub name: &'static str,
+    pub providers: &'static [&'static str],
+    /// Variables beyond the providers'
+    pub vars: &'static [&'static str],
+    /// Names passed to `add_shared_data`
+    pub shared: &'static [&'static str],
+    pub identities: bool,
+}
+
+const fn axis(
+    name: &'static str,
+    providers: &'static [&'static str],
+    vars: &'static [&'static str],
+    shared: &'static [&'static str],
+    identities: bool,
+) -> Axis {
+    Axis {
+        name,
+        providers,
+        vars,
+        shared,
+        identities,
+    }
+}
+
+pub const AXES: &[Axis] = &[
+    axis(
+        "keycloak",
+        &["keycloak", "vault"],
+        &[],
+        &["keycloak_realm"],
+        true,
+    ),
+    axis(
+        "git",
+        &["forgejo", "github", "restapi", "random", "null"],
+        &[
+            "kennel_webhook_url",
+            "docs_webhook_url",
+            "atlantis_repos",
+            "nixbot_url",
+        ],
+        &["forgejo_organization"],
+        true,
+    ),
+    axis(
+        "openbao",
+        &["vault"],
+        &[],
+        &["vault_auth_backend_oidc", "vault_auth_backend_jwt"],
+        false,
+    ),
+    axis("google_groups", &["google"], &[], &[], true),
+    axis("google_group_settings", &["googlegroups"], &[], &[], false),
+    axis("google_play", &["googleplay"], &[], &[], true),
+    axis("app_store", &["apple"], &[], &[], true),
+    axis("discord", &["discord"], &[], &[], true),
+    axis("slack", &["null"], &[], &[], true),
+    axis(
+        "posthog",
+        &["posthog", "vault"],
+        &["posthog_host"],
+        &[],
+        false,
+    ),
+    axis(
+        "sentry",
+        &["sentry", "vault"],
+        &["sentry_organization"],
+        &[],
+        false,
+    ),
+    axis(
+        "litellm",
+        &["vault", "litellm"],
+        &[],
+        &["litellm_master_key"],
+        false,
+    ),
+    axis(
+        "cdn",
+        &["garage", "vault"],
+        &["cdn_base_url", "garage_s3_endpoint"],
+        &[],
+        false,
+    ),
+    axis("matrix_bridges", &["synapse", "null"], &[], &[], false),
+    axis(
+        "email",
+        &["cloudflare", "vault"],
+        &[],
+        &["cloudflare_token"],
+        false,
+    ),
+    axis(
+        "grouper",
+        &["grouper", "vault"],
+        &[],
+        &["grouper_password"],
+        false,
+    ),
 ];
 
 /// Axes that plan without refreshing every resource
 const SKIP_REFRESH: &[&str] = &["discord"];
+
+pub fn files(
+    axis: &Axis,
+    data: &GovernanceData,
+) -> Result<Vec<(&'static str, TfJsonFile)>, String> {
+    let mut files = vec![("providers.tf.json", framework(axis, data)?)];
+
+    if !axis.shared.is_empty() {
+        let mut tf = TfJsonFile::default();
+        for name in axis.shared {
+            add_shared_data(&mut tf, name);
+        }
+        files.push(("data.tf.json", tf));
+    }
+
+    if axis.identities {
+        files.push(("identities.tf.json", identities::generate_identity_locals()));
+    }
+
+    files.extend(generators::generate(axis.name, data)?);
+    Ok(files)
+}
 
 fn backend_s3(axis: &str) -> Value {
     json!({
@@ -68,6 +178,7 @@ fn required_provider(name: &str) -> Value {
         "garage" => {
             json!({ "source": "registry.terraform.io/jkossis/garage", "version": "~> 1.0" })
         }
+        "googlegroups" => json!({ "source": "ap-1/googlegroups", "version": "~> 0.1" }),
         "cloudflare" => json!({ "source": "cloudflare/cloudflare", "version": "~> 5.0" }),
         "grouper" => json!({ "source": "ap-1/grouper", "version": "~> 0.1" }),
         other => panic!("unknown provider: {other}"),
@@ -149,6 +260,7 @@ fn provider_config(name: &str) -> Option<Value> {
             "endpoint": "${var.garage_admin_endpoint}",
             "token": "${var.garage_admin_token}",
         }),
+        "googlegroups" => json!({ "exec": { "command": "googlegroups-session" } }),
         "cloudflare" => json!({
             "api_token": "${ephemeral.vault_kv_secret_v2.cloudflare_token.data[\"TOKEN\"]}",
         }),
@@ -201,6 +313,7 @@ fn provider_vars(name: &str) -> &'static [&'static str] {
             "appstore_private_key_base64",
         ],
         "garage" => &["garage_admin_endpoint", "garage_admin_token"],
+        "googlegroups" => &[],
         "grouper" => &["grouper_url", "grouper_username"],
         "random" | "null" | "cloudflare" => &[],
         other => panic!("unknown provider vars: {other}"),
@@ -270,47 +383,54 @@ fn variable_decl(name: &str) -> Value {
     }
 }
 
-pub fn framework(
-    axis: &str,
-    providers: &[&str],
-    extra_vars: &[&str],
-    forgejo_url: &str,
-) -> TfJsonFile {
+fn framework(axis: &Axis, data: &GovernanceData) -> Result<TfJsonFile, String> {
+    let forgejo_url = &data
+        .tech
+        .forgejo
+        .as_ref()
+        .ok_or("tech.forgejo must be set in tech.yaml")?
+        .url;
+    let developer_id = data
+        .tech
+        .google_play
+        .as_ref()
+        .map_or("", |gp| gp.developer_id.as_str());
+
     let mut tf = TfJsonFile::default();
 
     let mut required = Map::new();
-    for p in providers {
+    for p in axis.providers {
         required.insert((*p).to_string(), required_provider(p));
     }
     tf.set_terraform(json!({
-        "backend": { "s3": backend_s3(axis) },
+        "backend": { "s3": backend_s3(axis.name) },
         "required_providers": Value::Object(required),
     }));
 
-    for p in providers {
+    for p in axis.providers {
         if let Some(cfg) = provider_config(p) {
             tf.add_provider(p, cfg);
         }
     }
 
-    let mut vars = std::collections::BTreeSet::new();
-    for p in providers {
+    let mut vars = BTreeSet::new();
+    for p in axis.providers {
         vars.extend(provider_vars(p).iter().copied());
     }
-    vars.extend(extra_vars.iter().copied());
+    vars.extend(axis.vars.iter().copied());
     for v in vars {
-        let decl = if v == "forgejo_url" {
-            json!({ "type": "string", "default": forgejo_url })
-        } else {
-            variable_decl(v)
+        let decl = match v {
+            "forgejo_url" => json!({ "type": "string", "default": forgejo_url }),
+            "googleplay_developer_id" => json!({ "type": "string", "default": developer_id }),
+            _ => variable_decl(v),
         };
         tf.add_variable(v, decl);
     }
 
-    tf
+    Ok(tf)
 }
 
-pub fn add_shared_data(tf: &mut TfJsonFile, name: &str) {
+fn add_shared_data(tf: &mut TfJsonFile, name: &str) {
     match name {
         "keycloak_realm" => tf.add_data("keycloak_realm", "this", json!({ "realm": "scottylabs" })),
         "forgejo_organization" => tf.add_data(
@@ -369,14 +489,15 @@ struct Autoplan {
 
 /// Every axis when there is no base to compare against
 pub fn changed_axes(head: &Path, base: Option<&Path>) -> std::io::Result<Vec<&'static str>> {
+    let names = AXES.iter().map(|axis| axis.name);
     let Some(base) = base else {
-        return Ok(AXES.to_vec());
+        return Ok(names.collect());
     };
 
     let mut changed = Vec::new();
-    for &axis in AXES {
-        if tf_files(&head.join(axis))? != tf_files(&base.join(axis))? {
-            changed.push(axis);
+    for name in names {
+        if tf_files(&head.join(name))? != tf_files(&base.join(name))? {
+            changed.push(name);
         }
     }
 
@@ -410,16 +531,19 @@ pub fn atlantis_yaml(autoplan: &[&str]) -> Result<String, serde_saphyr::Serializ
         parallel_apply: true,
         projects: AXES
             .iter()
+            .map(|axis| axis.name)
             .map(|ax| AtlantisProject {
-                name: (*ax).to_string(),
+                name: ax.to_string(),
                 dir: format!("generated/tofu/{ax}"),
                 autoplan: Autoplan {
-                    enabled: autoplan.contains(ax),
+                    enabled: autoplan.contains(&ax),
                     // Any file in the repo, resolved from the axis dir
                     when_modified: ["../../../**/*"],
                 },
                 apply_requirements: ["mergeable", "undiverged"],
-                workflow: SKIP_REFRESH.contains(ax).then_some("governance-no-refresh"),
+                workflow: SKIP_REFRESH
+                    .contains(&ax)
+                    .then_some("governance-no-refresh"),
             })
             .collect(),
     };

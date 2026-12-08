@@ -47,7 +47,7 @@ pub fn generate(data: &GovernanceData) -> Result<TfJsonFile, String> {
     let tech_director = tech.director;
 
     for (name, group) in &data.grouper {
-        if let Source::Nested(paths) = group.includes() {
+        if let Source::Nested(paths) = &group.members {
             let nested = paths
                 .iter()
                 .map(|path| g.existing_group(path))
@@ -60,11 +60,22 @@ pub fn generate(data: &GovernanceData) -> Result<TfJsonFile, String> {
     let sl_admin = g.existing_group("access:sl-admin")?;
 
     for (name, group) in &data.grouper {
-        let members = match group.includes() {
+        let members = match &group.members {
             Source::Group(path) => g.existing_group(path)?,
             Source::Nested(_) => group_ref(&format!("access:{name}")),
         };
-        g.google_group(name, &members, vec![sl_admin.clone()], &sl_admin);
+
+        let mut managers = vec![sl_admin.clone()];
+        let extra = match &group.managers {
+            Some(Source::Group(path)) => std::slice::from_ref(path),
+            Some(Source::Nested(paths)) => paths.as_slice(),
+            None => &[],
+        };
+        for path in extra {
+            managers.push(g.existing_group(path)?);
+        }
+
+        g.google_group(name, &members, managers, &sl_admin);
     }
 
     for file in &data.teams {
