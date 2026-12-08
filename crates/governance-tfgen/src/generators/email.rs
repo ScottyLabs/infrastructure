@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use governance_core::loader::GovernanceData;
 use serde_json::json;
@@ -12,6 +12,14 @@ struct Sender<'a> {
     from: &'a str,
     domain: &'a str,
     inbox: &'a str,
+}
+
+/// An address forwarded to a Google Group synced from Grouper
+struct Route<'a> {
+    local: &'a str,
+    domain: &'a str,
+    address: &'a str,
+    inbox: String,
 }
 
 pub fn generate(data: &GovernanceData) -> TfJsonFile {
@@ -35,43 +43,71 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
             })
         })
         .collect();
-    if senders.is_empty() {
+
+    let routes: Vec<Route> = data
+        .grouper
+        .iter()
+        .flat_map(|(name, group)| {
+            group.aliases().iter().filter_map(move |address| {
+                let (local, domain) = address.split_once('@')?;
+                Some(Route {
+                    local,
+                    domain,
+                    address,
+                    inbox: format!("{name}@andrew.cmu.edu"),
+                })
+            })
+        })
+        .collect();
+    if senders.is_empty() && routes.is_empty() {
         return tf;
     }
 
-    let zone = |domain: &str| domain.replace(['.', '-'], "_");
-    let account = |domain: &str| format!("data.cloudflare_zone.{}.account.id", zone(domain));
-
-    tf.add_data(
-        "cloudflare_api_token_permission_groups_list",
-        "email_sending",
-        json!({ "name": "Email Sending Write" }),
-    );
-
-    let domains: BTreeMap<&str, ()> = senders.iter().map(|s| (s.domain, ())).collect();
-    for domain in domains.keys() {
+    let sending: BTreeSet<&str> = senders.iter().map(|s| s.domain).collect();
+    let domains: BTreeSet<&str> = sending
+        .iter()
+        .copied()
+        .chain(routes.iter().map(|r| r.domain))
+        .collect();
+    for domain in &domains {
         let key = zone(domain);
+        let zone_id = format!("${{data.cloudflare_zone.{key}.id}}");
         tf.add_data(
             "cloudflare_zone",
             &key,
             json!({ "filter": { "name": domain } }),
         );
-        tf.add_resource(
-            "cloudflare_email_sending_subdomain",
-            &key,
-            json!({
-                "zone_id": format!("${{data.cloudflare_zone.{key}.id}}"),
-                "name": domain,
-            }),
+        if sending.contains(domain) {
+            tf.add_resource(
+                "cloudflare_email_sending_subdomain",
+                &key,
+                json!({ "zone_id": zone_id, "name": domain }),
+            );
+        }
+
+        // Cloudflare refuses to turn on routing while another provider's MX record remains
+        tf.add_data(
+            "cloudflare_dns_records",
+            &format!("{key}_mx"),
+            json!({ "zone_id": zone_id, "type": "MX", "name": { "exact": domain } }),
         );
         tf.add_resource(
             "cloudflare_email_routing_dns",
             &key,
-            json!({ "zone_id": format!("${{data.cloudflare_zone.{key}.id}}") }),
+            json!({
+                "count": format!(
+                    "${{length([for r in data.cloudflare_dns_records.{key}_mx.result : r if !endswith(trimsuffix(r.content, \".\"), \".mx.cloudflare.net\")]) == 0 ? 1 : 0}}"
+                ),
+                "zone_id": zone_id,
+            }),
         );
     }
 
-    let inboxes: BTreeMap<&str, &str> = senders.iter().map(|s| (s.inbox, s.domain)).collect();
+    let inboxes: BTreeMap<&str, &str> = senders
+        .iter()
+        .map(|s| (s.inbox, s.domain))
+        .chain(routes.iter().map(|r| (r.inbox.as_str(), r.domain)))
+        .collect();
     for (inbox, domain) in &inboxes {
         tf.add_resource(
             "cloudflare_email_routing_address",
@@ -83,24 +119,58 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
         );
     }
 
-    for sender in &senders {
-        let zone_key = zone(sender.domain);
-        let key = &sender.key;
-
+    let rules = senders
+        .iter()
+        .map(|s| (s.key.clone(), s.domain, s.from, s.inbox))
+        .chain(routes.iter().filter(|r| r.local != "*").map(|r| {
+            let key = format!(
+                "{}_{}",
+                zone(r.domain),
+                r.local.replace(['.', '+', '-'], "_")
+            );
+            (key, r.domain, r.address, r.inbox.as_str())
+        }));
+    for (key, domain, address, inbox) in rules {
         tf.add_resource(
             "cloudflare_email_routing_rule",
-            key,
+            &key,
             json!({
-                "zone_id": format!("${{data.cloudflare_zone.{zone_key}.id}}"),
-                "name": sender.from,
+                "zone_id": format!("${{data.cloudflare_zone.{}.id}}", zone(domain)),
+                "name": address,
                 "enabled": true,
-                "matchers": [{ "type": "literal", "field": "to", "value": sender.from }],
-                "actions": [{
-                    "type": "forward",
-                    "value": [format!("${{cloudflare_email_routing_address.{}.email}}", inbox_key(sender.inbox))],
-                }],
+                "matchers": [{ "type": "literal", "field": "to", "value": address }],
+                "actions": [{ "type": "forward", "value": [forward_to(inbox)] }],
             }),
         );
+    }
+
+    for route in routes.iter().filter(|r| r.local == "*") {
+        let key = zone(route.domain);
+        tf.add_resource(
+            "cloudflare_email_routing_catch_all",
+            &key,
+            json!({
+                "zone_id": format!("${{data.cloudflare_zone.{key}.id}}"),
+                "name": "catch-all",
+                "enabled": true,
+                "matchers": [{ "type": "all" }],
+                "actions": [{ "type": "forward", "value": [forward_to(&route.inbox)] }],
+            }),
+        );
+    }
+
+    if senders.is_empty() {
+        return tf;
+    }
+
+    tf.add_data(
+        "cloudflare_api_token_permission_groups_list",
+        "email_sending",
+        json!({ "name": "Email Sending Write" }),
+    );
+
+    for sender in &senders {
+        let key = &sender.key;
 
         tf.add_resource(
             "cloudflare_api_token",
@@ -135,6 +205,21 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
     }
 
     tf
+}
+
+fn zone(domain: &str) -> String {
+    domain.replace(['.', '-'], "_")
+}
+
+fn account(domain: &str) -> String {
+    format!("data.cloudflare_zone.{}.account.id", zone(domain))
+}
+
+fn forward_to(inbox: &str) -> String {
+    format!(
+        "${{cloudflare_email_routing_address.{}.email}}",
+        inbox_key(inbox)
+    )
 }
 
 fn inbox_key(inbox: &str) -> String {

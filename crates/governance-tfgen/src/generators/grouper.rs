@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use governance_core::loader::GovernanceData;
 use governance_schema::committees::{Committee, Role};
+use governance_schema::grouper::Source;
 use governance_schema::team::{GoogleGroupKind, Repo, Team};
 use serde_json::{Value, json};
 
@@ -35,7 +36,7 @@ pub fn generate(data: &GovernanceData) -> Result<TfJsonFile, String> {
     }
 
     g.rollup("ref:members", members);
-    let exec = g.rollup("ref:roles:exec", directors);
+    g.rollup("ref:roles:exec", directors);
     g.rollup("ref:roles:officers", officers);
 
     g.folder("access", None);
@@ -43,19 +44,26 @@ pub fn generate(data: &GovernanceData) -> Result<TfJsonFile, String> {
     google_play.extend(tech.google_play);
     g.rollup("access:google-play", google_play);
 
-    let tech_director = tech.director.clone();
-    let mut sl_admin = vec![tech.director];
-    sl_admin.extend(tech.devops_lead);
-    let sl_admin = g.rollup("access:sl-admin", sl_admin);
+    let tech_director = tech.director;
 
-    let mut sl_ops = vec![exec, tech.roles];
-    if data.committees.committees.other.contains_key("labrador") {
-        sl_ops.push(group_ref("ref:committees:labrador:roles:all"));
+    for (name, group) in &data.grouper {
+        if let Source::Nested(paths) = group.includes() {
+            let nested = paths
+                .iter()
+                .map(|path| g.existing_group(path))
+                .collect::<Result<Vec<_>, _>>()?;
+            g.rollup(&format!("access:{name}"), nested);
+        }
     }
-    g.rollup("access:sl-ops", sl_ops);
 
-    for (name, path) in &data.grouper.google_groups {
-        let members = g.existing_group(path)?;
+    // Every synced Google Group is owned and managed by access:sl-admin
+    let sl_admin = g.existing_group("access:sl-admin")?;
+
+    for (name, group) in &data.grouper {
+        let members = match group.includes() {
+            Source::Group(path) => g.existing_group(path)?,
+            Source::Nested(_) => group_ref(&format!("access:{name}")),
+        };
         g.google_group(name, &members, vec![sl_admin.clone()], &sl_admin);
     }
 
@@ -91,7 +99,6 @@ struct TechGroups {
     members: String,
     director: String,
     roles: String,
-    devops_lead: Option<String>,
     google_play: Vec<String>,
 }
 
@@ -163,7 +170,6 @@ impl Grouper {
 
         let mut roles = vec![director.clone()];
         let mut members = Vec::new();
-        let mut devops_lead = None;
         let mut google_play = Vec::new();
 
         for file in &data.teams {
@@ -177,9 +183,6 @@ impl Grouper {
                 .filter(|l| *l != tech_director);
             let lead = self.leaf(&format!("{base}:roles:{slug}-lead"), None, leads);
             roles.push(lead.clone());
-            if slug == "devops" {
-                devops_lead = Some(lead.clone());
-            }
 
             for project in tech_projects(team) {
                 let project_base = format!("{base}:teams:{}", project.slug);
@@ -208,7 +211,6 @@ impl Grouper {
             members: self.rollup(&format!("{base}:members"), members),
             director,
             roles: all,
-            devops_lead,
             google_play,
         }
     }

@@ -63,16 +63,31 @@ tech
 
 ```
 access
-├── google-play       nests committees:tech:roles:director and each committees:tech:teams:<project>:members with a Google Play app
-├── sl-admin          nests committees:tech:roles:director and committees:tech:roles:devops-lead
-└── sl-ops            nests roles:exec, committees:tech:roles:all, and committees:labrador:roles:all
+└── google-play       nests committees:tech:roles:director and each committees:tech:teams:<project>:members with a Google Play app
 ```
 
 `google-play` enables Google Play on its members' accounts. Play Console permissions are set by governance's `google_play` axis.
 
+The other access groups come from Google Groups that list several groups in `includes`, described below.
+
 ## Google Groups
 
-Each Google Group in [`data/grouper.yaml`](https://git.cmu.dev/ScottyLabs/governance/src/branch/main/data/grouper.yaml) is synced from one of the groups above.
+Each Google Group in [`data/grouper.yaml`](https://git.cmu.dev/ScottyLabs/governance/src/branch/main/data/grouper.yaml) gets its members from one or more Grouper groups in `includes`.
+
+```yaml
+sl-exec: ref:roles:exec
+sl-ops:
+  # When several are included, they're combined into access:<name>
+  includes:
+    - ref:roles:exec
+    - ref:committees:tech:roles:all
+    - ref:committees:labrador:roles:all
+  aliases:
+    - ops@scottylabs.org
+    - "*@scottylabs.org"
+```
+
+Cloudflare forwards mail sent to a group's `aliases`, which can include the catch-all `*@scottylabs.org`, to the group. For a new alias to work, its group must accept posts from outside CMU and confirm Cloudflare's verification email.
 
 Governance makes `access:sl-admin` managers of each Google Group so they can change its settings, though its members should only be changed in Grouper.
 

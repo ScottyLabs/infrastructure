@@ -18,6 +18,7 @@ pub fn validate_offline(data: &GovernanceData) -> Vec<ValidationError> {
     validate_groups(data, &mut errors);
     validate_google_groups(data, &mut errors);
     validate_email(data, &mut errors);
+    validate_aliases(data, &mut errors);
     validate_committees(data, &mut errors);
 
     errors
@@ -202,7 +203,6 @@ fn google_group_email_valid(email: &str) -> bool {
 fn validate_google_groups(data: &GovernanceData, errors: &mut Vec<ValidationError>) {
     let mut seen: HashSet<String> = data
         .grouper
-        .google_groups
         .keys()
         .map(|name| format!("{name}@andrew.cmu.edu"))
         .collect();
@@ -229,19 +229,22 @@ fn validate_google_groups(data: &GovernanceData, errors: &mut Vec<ValidationErro
 const RESERVED_EMAIL_DOMAINS: [&str; 3] = ["cmu.dev", "scottylabs.org", "scottylabs.dev"];
 
 fn email_sender_valid(from: &str) -> bool {
-    let Some((local, domain)) = from.split_once('@') else {
-        return false;
-    };
+    from.split_once('@')
+        .is_some_and(|(local, domain)| local_part_valid(local) && domain_valid(domain))
+}
 
-    let local_ok = !local.is_empty()
+fn local_part_valid(local: &str) -> bool {
+    !local.is_empty()
         && local
             .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._+-".contains(c));
-    let domain_ok = domain.contains('.')
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._+-".contains(c))
+}
+
+fn domain_valid(domain: &str) -> bool {
+    domain.contains('.')
         && domain
             .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || ".-".contains(c));
-    local_ok && domain_ok
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || ".-".contains(c))
 }
 
 fn validate_email(data: &GovernanceData, errors: &mut Vec<ValidationError>) {
@@ -290,6 +293,37 @@ fn validate_email(data: &GovernanceData, errors: &mut Vec<ValidationError>) {
                         inbox: email.inbox.clone(),
                     });
                 }
+            }
+        }
+    }
+}
+
+fn validate_aliases(data: &GovernanceData, errors: &mut Vec<ValidationError>) {
+    let senders: HashSet<&str> = data
+        .teams
+        .iter()
+        .flat_map(|t| &t.team.projects)
+        .flat_map(|p| &p.group.repos)
+        .filter_map(|r| r.features.email.as_ref())
+        .map(|e| e.from.as_str())
+        .collect();
+
+    let mut seen = HashSet::new();
+    for group in data.grouper.values() {
+        for alias in group.aliases() {
+            let valid = alias == "*@scottylabs.org"
+                || alias
+                    .split_once('@')
+                    .is_some_and(|(local, domain)| local_part_valid(local) && domain_valid(domain));
+            if !valid {
+                errors.push(ValidationError::InvalidAlias(alias.clone()));
+                continue;
+            }
+            if !seen.insert(alias) {
+                errors.push(ValidationError::DuplicateAlias(alias.clone()));
+            }
+            if senders.contains(alias.as_str()) {
+                errors.push(ValidationError::AliasIsSender(alias.clone()));
             }
         }
     }

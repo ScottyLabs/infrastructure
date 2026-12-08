@@ -85,6 +85,15 @@ pub enum ValidationError {
     #[error("repo {repo}: email inbox {inbox} is not a contact google group of its project")]
     InvalidEmailInbox { repo: String, inbox: String },
 
+    #[error("{0:?} is not a valid address or *@scottylabs.org")]
+    InvalidAlias(String),
+
+    #[error("{0} forwards to more than one google group")]
+    DuplicateAlias(String),
+
+    #[error("{0} is both a google group's alias and an app's email sender")]
+    AliasIsSender(String),
+
     #[error("repo {repo}: secrets at secretspec/{repo} but policy grants secretspec/{policy}")]
     SecretNamespaceMismatch { repo: String, policy: String },
 
