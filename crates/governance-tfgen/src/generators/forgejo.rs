@@ -293,9 +293,6 @@ pub fn generate_push_mirrors(data: &GovernanceData) -> TfJsonFile {
                     "path": format!("/api/v1/repos/{}/{}/push_mirrors", forgejo.org, repo.name),
                     "data": format!("${{jsonencode(local.{local_name})}}"),
                     "id_attribute": "remote_name",
-                    "depends_on": [
-                        format!("forgejo_repository.{key}"),
-                    ],
                 }),
             );
         }
@@ -326,9 +323,6 @@ pub fn generate_nixbot_projects(data: &GovernanceData) -> TfJsonFile {
                                 "command": "governance nixbot-enable --url ${var.nixbot_url} --repo ${self.triggers.repo}",
                             },
                         },
-                    ],
-                    "depends_on": [
-                        format!("forgejo_repository.{key}"),
                     ],
                 }),
             );
@@ -385,9 +379,6 @@ pub fn generate_kennel_webhooks(data: &GovernanceData) -> TfJsonFile {
                     "data": format!("${{jsonencode(local.{local_name})}}"),
                     "id_attribute": "id",
                     "update_method": "PATCH",
-                    "depends_on": [
-                        format!("forgejo_repository.{key}"),
-                    ],
                 }),
             );
         }
@@ -432,9 +423,6 @@ pub fn generate_docs_webhooks(data: &GovernanceData) -> TfJsonFile {
                     "data": format!("${{jsonencode(local.{local_name})}}"),
                     "id_attribute": "id",
                     "update_method": "PATCH",
-                    "depends_on": [
-                        format!("forgejo_repository.{key}"),
-                    ],
                 }),
             );
         }

@@ -35,24 +35,12 @@ pub fn generate(
             ),
             ("keycloak_clients.tf.json", keycloak::generate_clients(data)),
         ],
-        "git" => vec![
+        "forgejo" => vec![
             ("forgejo_repos.tf.json", forgejo::generate_repos(data)),
             ("forgejo_teams.tf.json", forgejo::generate_teams(data)),
             (
                 "forgejo_memberships.tf.json",
                 forgejo::generate_team_memberships(data),
-            ),
-            (
-                "forgejo_push_mirrors.tf.json",
-                forgejo::generate_push_mirrors(data),
-            ),
-            (
-                "forgejo_kennel_webhooks.tf.json",
-                forgejo::generate_kennel_webhooks(data),
-            ),
-            (
-                "forgejo_docs_webhooks.tf.json",
-                forgejo::generate_docs_webhooks(data),
             ),
             (
                 "forgejo_team_repos.tf.json",
@@ -62,11 +50,27 @@ pub fn generate(
                 "forgejo_branch_protections.tf.json",
                 forgejo::generate_branch_protections(data),
             ),
+        ],
+        "github" => vec![
+            (
+                "forgejo_push_mirrors.tf.json",
+                forgejo::generate_push_mirrors(data),
+            ),
+            ("github_repos.tf.json", github::generate_repos(data)),
+        ],
+        "forgejo_hooks" => vec![
+            (
+                "forgejo_kennel_webhooks.tf.json",
+                forgejo::generate_kennel_webhooks(data),
+            ),
+            (
+                "forgejo_docs_webhooks.tf.json",
+                forgejo::generate_docs_webhooks(data),
+            ),
             (
                 "forgejo_nixbot.tf.json",
                 forgejo::generate_nixbot_projects(data),
             ),
-            ("github_repos.tf.json", github::generate_repos(data)),
         ],
         "openbao" => vec![
             ("openbao.tf.json", openbao::generate_project_policies(data)),

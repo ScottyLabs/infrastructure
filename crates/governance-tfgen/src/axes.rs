@@ -44,16 +44,19 @@ pub const AXES: &[Axis] = &[
         true,
     ),
     axis(
-        "git",
-        &["forgejo", "github", "restapi", "random", "null"],
-        &[
-            "kennel_webhook_url",
-            "docs_webhook_url",
-            "atlantis_repos",
-            "nixbot_url",
-        ],
+        "forgejo",
+        &["forgejo"],
+        &["atlantis_repos"],
         &["forgejo_organization"],
         true,
+    ),
+    axis("github", &["github", "restapi"], &[], &[], false),
+    axis(
+        "forgejo_hooks",
+        &["restapi", "random", "null"],
+        &["kennel_webhook_url", "docs_webhook_url", "nixbot_url"],
+        &[],
+        false,
     ),
     axis(
         "openbao",
@@ -115,6 +118,9 @@ pub const AXES: &[Axis] = &[
 
 /// Axes that plan without refreshing every resource
 const SKIP_REFRESH: &[&str] = &["discord"];
+
+/// Axes applied after `forgejo`, which creates the repos they configure
+const AFTER_FORGEJO: &[&str] = &["github", "forgejo_hooks"];
 
 pub fn files(
     axis: &Axis,
@@ -468,6 +474,7 @@ struct AtlantisConfig {
     version: u8,
     parallel_plan: bool,
     parallel_apply: bool,
+    abort_on_execution_order_fail: bool,
     projects: Vec<AtlantisProject>,
 }
 
@@ -477,6 +484,7 @@ struct AtlantisProject {
     dir: String,
     autoplan: Autoplan,
     apply_requirements: [&'static str; 2],
+    execution_order_group: u8,
     #[serde(skip_serializing_if = "Option::is_none")]
     workflow: Option<&'static str>,
 }
@@ -529,6 +537,7 @@ pub fn atlantis_yaml(autoplan: &[&str]) -> Result<String, serde_saphyr::Serializ
         version: 3,
         parallel_plan: true,
         parallel_apply: true,
+        abort_on_execution_order_fail: true,
         projects: AXES
             .iter()
             .map(|axis| axis.name)
@@ -541,6 +550,7 @@ pub fn atlantis_yaml(autoplan: &[&str]) -> Result<String, serde_saphyr::Serializ
                     when_modified: ["../../../**/*"],
                 },
                 apply_requirements: ["mergeable", "undiverged"],
+                execution_order_group: AFTER_FORGEJO.contains(&ax).into(),
                 workflow: SKIP_REFRESH
                     .contains(&ax)
                     .then_some("governance-no-refresh"),
