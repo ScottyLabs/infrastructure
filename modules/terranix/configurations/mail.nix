@@ -27,13 +27,6 @@ in
             };
 
             dns = {
-              scottylabs-org-mx = {
-                name = "@";
-                type = "MX";
-                target = "smtp.google.com";
-                priority = 1;
-                comment = "Google Workspace inbound mail";
-              };
               scottylabs-org-spf = {
                 name = "@";
                 type = "TXT";
