@@ -1,0 +1,59 @@
+# Google Groups
+
+A project can list CMU Google Groups for governance to keep in sync with its leads and members through [Grouper](../grouper.md). Each group has a `kind` that decides who can post to it and who manages it:
+
+```yaml
+google_groups:
+  - email: sl-<project>@andrew.cmu.edu
+    kind: contact
+```
+
+| Kind | Managers | Who can post |
+| -- | -- | -- |
+| `contact` | tech director | Anyone on the web |
+| `discussion` | tech director, leads, and members | Group members |
+| `announce` | tech director, leads, and members | Group managers |
+
+Every kind has the project's leads and members as members, including the parent team's. A project's `sl-<project>` group is its inbox and should be a `contact` group.
+
+Request the group with Grouper management, then have its owner add `scottylabs-svc` to its `Owners-Include` group in Grouper. Governance sets the group's Grouper groups under `Apps:GoogleApps:andrew.cmu.edu:Groups:<group>`:
+
+| Grouper group | Members |
+| -- | -- |
+| `Owners-Include` | `access:sl-admin` and `scottylabs-svc` |
+| `Managers-Include` | the tech director, plus the project's members for `discussion` and `announce` |
+| `Members-Include` | `committees:tech:teams:<project>:members` |
+
+Grouper controls the group's members, so people outside the project can't be added. Governance doesn't manage the group's settings, so set them manually in [Google Groups](https://groups.google.com) to match its kind before adding it:
+
+| Setting | `contact` | `discussion` | `announce` |
+| -- | -- | -- | -- |
+| Who can see group | Organization members | Organization members | Organization members |
+| Who can join group | Only invited users | Only invited users | Only invited users |
+| Who can modify group details | Group managers | Group managers | Group managers |
+| Who can view conversations | Group members | Group members | Group members |
+| Who can post | Anyone on the web | Group members | Group managers |
+| Who can view members | Group members | Group members | Group members |
+| Who can manage members | Group managers | Group managers | Group managers |
+| Who can modify custom roles | Group managers | Group managers | Group managers |
+| Who can contact group owners | Group members | Group members | Group members |
+| Who can view member email addresses | Group members | Group members | Group members |
+| Allow email posting | On | On | On |
+| Allow web posting | On | On | On |
+| Conversation history | On | On | On |
+| Collaborative inbox | On | Off | Off |
+| Who can reply privately to authors | Group members | Group members | Group members |
+| Who can attach files | Anyone on the web | Group members | Group managers |
+| Who can moderate content | Group members | Group managers | Group managers |
+| Who can moderate metadata | Group members | Group managers | Group managers |
+| Who can post as group | Group members | Group managers | Group managers |
+| Default sender | Group address | Author's address | Group address |
+| Subject prefix | `[<group>]` | `[<group>]` | `[<group>]` |
+| Post replies to | The author of the message only | All group members | The author of the message only |
+| Conversation mode | On | On | On |
+
+Replies sent with "Reply all" also reach the group, so other members see them.
+
+## Manual groups
+
+Groups that haven't been converted to Grouper yet have `manual: true`. Governance sets their members directly in Google Groups, which requires `scottylabs-svc@andrew.cmu.edu` as one of the group's managers, and managers of `discussion` and `announce` groups can add people outside the project. This option will be removed once every group is converted.

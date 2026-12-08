@@ -87,8 +87,8 @@ sl-ops:
     - "*@scottylabs.org"
 ```
 
-Cloudflare forwards mail sent to a group's `aliases`, which can include the catch-all `*@scottylabs.org`, to the group. For a new alias to work, its group must accept posts from outside CMU and confirm Cloudflare's verification email.
+Cloudflare forwards mail sent to a group's `aliases`, which can include the catch-all `*@scottylabs.org`, to the group. For a new alias to work, its group must accept posts from outside CMU and confirm Cloudflare's verification email, as with the [email](features/email.md) feature.
 
 Governance makes `access:sl-admin` managers of each Google Group so they can change its settings, though its members should only be changed in Grouper.
 
-A project's [Google Groups](features.md#google-groups) are synced from its `committees:tech:teams:<project>:members` group instead. Their managers are the tech director, plus the project's members for `discussion` and `announce` groups.
+Tech projects declare [Google Groups](features/google-groups.md) in their team files instead.
