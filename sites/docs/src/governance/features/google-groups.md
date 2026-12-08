@@ -21,7 +21,7 @@ Request the group with Grouper management, then have its owner add `scottylabs-s
 | Grouper group | Members |
 | -- | -- |
 | `Owners-Include` | `access:sl-admin` and `scottylabs-svc` |
-| `Managers-Include` | the tech director, plus the project's members for `discussion` and `announce` |
+| `Managers-Include` | `scottylabs-svc`, the tech director, and the project's members for `discussion` and `announce` |
 | `Members-Include` | `committees:tech:teams:<project>:members` |
 
 Grouper controls the group's members, so people outside the project can't be added. Governance doesn't manage the group's settings, so set them manually in [Google Groups](https://groups.google.com) to match its kind before adding it:

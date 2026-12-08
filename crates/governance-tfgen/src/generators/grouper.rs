@@ -291,11 +291,12 @@ impl Grouper {
 
     /// Owners, managers, and members of a Google Group
     fn google_group(&mut self, name: &str, members: &str, managers: Vec<String>, admins: &str) {
-        // Dropping scottylabs-svc would lock governance out
-        let owners = json!({ "groups": [admins], "subjects": { "ldap": ["scottylabs-svc"] } });
+        let svc = json!({ "ldap": ["scottylabs-svc"] });
+        let owners = json!({ "groups": [admins], "subjects": svc });
+        let managers = json!({ "groups": managers, "subjects": svc });
 
         self.google_group_part(name, "Owners-Include", owners);
-        self.google_group_part(name, "Managers-Include", json!({ "groups": managers }));
+        self.google_group_part(name, "Managers-Include", managers);
         self.google_group_part(name, "Members-Include", json!({ "groups": [members] }));
     }
 
