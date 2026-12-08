@@ -40,6 +40,7 @@ in
   "secrets/scottylabs/infra-01/garage.age".publicKeys = admins ++ [ scottylabs.infra-01.ssh ];
   "secrets/scottylabs/infra-01/tofu-providers.age".publicKeys = admins ++ [ scottylabs.infra-01.ssh ];
   "secrets/scottylabs/infra-01/atlantis.age".publicKeys = admins ++ [ scottylabs.infra-01.ssh ];
+  "secrets/scottylabs/infra-01/googlegroups.age".publicKeys = admins ++ [ scottylabs.infra-01.ssh ];
   "secrets/scottylabs/infra-01/bao-role-id.age".publicKeys = admins ++ [ scottylabs.infra-01.ssh ];
   "secrets/scottylabs/infra-01/bao-secret-id.age".publicKeys = admins ++ [ scottylabs.infra-01.ssh ];
   "secrets/scottylabs/infra-01/cli-proxy-api.age".publicKeys = admins ++ [ scottylabs.infra-01.ssh ];

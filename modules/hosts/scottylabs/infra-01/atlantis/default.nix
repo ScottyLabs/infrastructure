@@ -45,6 +45,24 @@ in
 
       plugins = import ./_providers.nix { inherit pkgs forgejoProvider; };
 
+      # TODO: https://github.com/NixOS/nix/issues/9980
+      cmuvpn = pkgs.callPackage "${
+        pkgs.fetchFromGitHub {
+          owner = "ap-1";
+          repo = "cmuvpn";
+          rev = "a177d62c832b22f8c5f5accc521f69fede599da341422ee89d71ea53730c0657";
+          hash = "sha256-HRWyAC9NWXQQLyoRcjpaDKWS3qQaEu0sHE67Z8sZOiQ=";
+        }
+      }/nix/package.nix" { };
+
+      googlegroupsSession = pkgs.writeShellApplication {
+        name = "googlegroups-session";
+        runtimeInputs = [ cmuvpn ];
+        text = ''
+          cmuvpn-cookies https://www.google.com/a/andrew.cmu.edu/ServiceLogin < ${config.age.secrets.googlegroups.path}
+        '';
+      };
+
       domain = "atlantis.scottylabs.org";
     in
     {
@@ -66,6 +84,7 @@ in
           config.nix.package
           pkgs.go
           pkgs.unzip
+          googlegroupsSession
           pkgs.curl
         ];
         settings = {
@@ -114,6 +133,12 @@ in
 
       age.secrets.atlantis = {
         file = ../../../../../secrets/scottylabs/infra-01/atlantis.age;
+        owner = "atlantis";
+        mode = "0400";
+      };
+
+      age.secrets.googlegroups = {
+        file = ../../../../../secrets/scottylabs/infra-01/googlegroups.age;
         owner = "atlantis";
         mode = "0400";
       };

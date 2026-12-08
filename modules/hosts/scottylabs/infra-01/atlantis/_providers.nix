@@ -115,6 +115,15 @@ in
         vendorHash = "sha256-7cXh0VmLAhzc/Hz4/ZTcOmjJJz5J7nBGexVgXCgu4Oo=";
       })
       (github {
+        owner = "ap-1";
+        repo = "terraform-provider-googlegroups";
+        rev = "4c6d047165f6bfe9c455ba97785555380d65cea10fc9da65def63533f7efff6b";
+        version = "0.1.0";
+        spdx = "BSD-3-Clause";
+        hash = "sha256-pWFfgtN11ajAGQb3gTZJIZFilCWaCqCVNYRdbnbEtgI=";
+        vendorHash = "sha256-w+r3hosHZVLbVJNTFZweuUQfU09UYM/aWYzR1s24V6A=";
+      })
+      (github {
         owner = "Lucky3028";
         repo = "terraform-provider-discord";
         # TODO: v2.7.0 doesn't build with go 1.27
