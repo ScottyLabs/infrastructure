@@ -82,7 +82,7 @@ pub enum ValidationError {
     #[error("email sender {0} is declared more than once")]
     DuplicateEmailSender(String),
 
-    #[error("repo {repo}: email inbox {inbox} is not a contact google group of its project")]
+    #[error("repo {repo}: email inbox {inbox} is not a contact google group")]
     InvalidEmailInbox { repo: String, inbox: String },
 
     #[error("{0:?} is not a valid address or *@scottylabs.org")]

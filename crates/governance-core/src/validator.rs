@@ -250,6 +250,13 @@ fn domain_valid(domain: &str) -> bool {
 fn validate_email(data: &GovernanceData, errors: &mut Vec<ValidationError>) {
     let mut seen = HashSet::new();
 
+    let organization_contacts: HashSet<String> = data
+        .grouper
+        .iter()
+        .filter(|(_, group)| group.kind == GoogleGroupKind::Contact)
+        .map(|(name, _)| format!("{name}@andrew.cmu.edu"))
+        .collect();
+
     for team in &data.teams {
         let projects = team
             .team
@@ -284,9 +291,10 @@ fn validate_email(data: &GovernanceData, errors: &mut Vec<ValidationError>) {
                     errors.push(ValidationError::DuplicateEmailSender(email.from.clone()));
                 }
 
-                let inbox_is_contact = google_groups
-                    .iter()
-                    .any(|g| g.email == email.inbox && g.kind == GoogleGroupKind::Contact);
+                let inbox_is_contact = organization_contacts.contains(&email.inbox)
+                    || google_groups
+                        .iter()
+                        .any(|g| g.email == email.inbox && g.kind == GoogleGroupKind::Contact);
                 if !inbox_is_contact {
                     errors.push(ValidationError::InvalidEmailInbox {
                         repo: repo.name.clone(),

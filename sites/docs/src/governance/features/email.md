@@ -1,6 +1,6 @@
 # Email
 
-If your service sends mail, add `email` with the address it sends from and the [Google Group](google-groups.md) that receives replies. The address must be on a domain the project owns in Cloudflare, and the group must be one of the project's `contact` groups:
+If your service sends mail, add `email` with the address it sends from and the [Google Group](google-groups.md) that receives replies. The address must be on a domain the project owns in Cloudflare. The group must be a `contact` group, either the project's own or an [organization group](google-groups.md#organization-groups):
 
 ```yaml
 features:
