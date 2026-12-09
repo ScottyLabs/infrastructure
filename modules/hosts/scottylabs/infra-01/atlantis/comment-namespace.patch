@@ -1,0 +1,1155 @@
+diff --git a/cmd/server.go b/cmd/server.go
+index 3430fc7..73ce98e 100644
+--- a/cmd/server.go
++++ b/cmd/server.go
+@@ -9,6 +9,7 @@ import (
+ 	"net/url"
+ 	"os"
+ 	"path/filepath"
++	"regexp"
+ 	"slices"
+ 	"strings"
+ 
+@@ -153,6 +154,7 @@ const (
+ 	TFDownloadURLFlag                = "tf-download-url"
+ 	UseTFPluginCache                 = "use-tf-plugin-cache"
+ 	VarFileAllowlistFlag             = "var-file-allowlist"
++	VCSCommentNamespaceFlag          = "vcs-comment-namespace"
+ 	VCSStatusName                    = "vcs-status-name"
+ 	IgnoreVCSStatusNames             = "ignore-vcs-status-names"
+ 	LanguageFlag                     = "language"
+@@ -203,6 +205,7 @@ const (
+ 	DefaultTFDownloadURL                = "https://releases.hashicorp.com"
+ 	DefaultTFDownload                   = true
+ 	DefaultTFEHostname                  = "app.terraform.io"
++	DefaultVCSCommentNamespace          = ""
+ 	DefaultVCSStatusName                = "atlantis"
+ 	DefaultWebBasicAuth                 = false
+ 	DefaultWebUsername                  = "atlantis"
+@@ -521,6 +524,11 @@ var stringFlags = map[string]stringFlag{
+ 		description: "Optional path to a custom YAML language catalog that overrides built-in localized strings. " +
+ 			"Supports partial overrides and can be combined with --language.",
+ 	},
++	VCSCommentNamespaceFlag: {
++		description: "Namespace used to identify pull request comments created by this Atlantis instance." +
++			" Set a unique value per instance when multiple Atlantis servers share one VCS identity.",
++		defaultValue: DefaultVCSCommentNamespace,
++	},
+ 	VCSStatusName: {
+ 		description:  "Name used to identify Atlantis for pull request statuses.",
+ 		defaultValue: DefaultVCSStatusName,
+@@ -607,7 +615,7 @@ var boolFlags = map[string]boolFlag{
+ 	},
+ 	HidePrevPlanComments: {
+ 		description: "Hide previous plan comments to reduce clutter in the PR. " +
+-			"VCS support is limited to: GitHub.",
++			"Supported for GitHub, GitLab, Gitea, and Bitbucket Cloud.",
+ 		defaultValue: false,
+ 	},
+ 	IncludeGitUntrackedFiles: {
+@@ -766,6 +774,8 @@ var ValidLogLevels = []string{"debug", "info", "warn", "error"}
+ // automerge-method flag.
+ var ValidAutomergeMethods = []string{"merge", "rebase", "squash"}
+ 
++var validVCSCommentNamespace = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
++
+ type stringFlag struct {
+ 	description  string
+ 	defaultValue string
+@@ -1126,6 +1136,10 @@ func (s *ServerCmd) validate(userConfig server.UserConfig) error {
+ 		return fmt.Errorf("invalid --%s: must be one of %v", AutomergeMethodFlag, ValidAutomergeMethods)
+ 	}
+ 
++	if userConfig.VCSCommentNamespace != "" && !validVCSCommentNamespace.MatchString(userConfig.VCSCommentNamespace) {
++		return fmt.Errorf("invalid --%s: must match %s", VCSCommentNamespaceFlag, validVCSCommentNamespace)
++	}
++
+ 	if (userConfig.SSLKeyFile == "") != (userConfig.SSLCertFile == "") {
+ 		return fmt.Errorf("--%s and --%s are both required for ssl", SSLKeyFileFlag, SSLCertFileFlag)
+ 	}
+diff --git a/cmd/server_test.go b/cmd/server_test.go
+index 8a74e86..c8dcfa6 100644
+--- a/cmd/server_test.go
++++ b/cmd/server_test.go
+@@ -155,6 +155,7 @@ var testFlags = map[string]any{
+ 	TFETokenFlag:                     "my-token",
+ 	UseTFPluginCache:                 true,
+ 	VarFileAllowlistFlag:             "/path",
++	VCSCommentNamespaceFlag:          "instance-a",
+ 	VCSStatusName:                    "my-status",
+ 	IgnoreVCSStatusNames:             "",
+ 	WebhookHttpHeaders:               `{"Authorization":"Bearer some-token","X-Custom-Header":["value1","value2"]}`,
+@@ -674,6 +675,47 @@ func TestExecute_ValidateAutomergeMethod(t *testing.T) {
+ 	}
+ }
+ 
++func TestExecute_ValidateVCSCommentNamespace(t *testing.T) {
++	cases := []struct {
++		name      string
++		namespace string
++		expectErr string
++	}{
++		{
++			name: "empty namespace is disabled",
++		},
++		{
++			name:      "safe namespace",
++			namespace: "prod-us-east-1",
++		},
++		{
++			name:      "namespace cannot contain spaces",
++			namespace: "prod east",
++			expectErr: "invalid --vcs-comment-namespace: must match ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
++		},
++		{
++			name:      "namespace cannot inject an HTML comment",
++			namespace: "prod-->",
++			expectErr: "invalid --vcs-comment-namespace: must match ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
++		},
++	}
++
++	for _, testCase := range cases {
++		t.Run(testCase.name, func(t *testing.T) {
++			c := setupWithDefaults(map[string]any{
++				VCSCommentNamespaceFlag: testCase.namespace,
++			}, t)
++
++			err := c.Execute()
++			if testCase.expectErr != "" {
++				ErrEquals(t, testCase.expectErr, err)
++			} else {
++				Ok(t, err)
++			}
++		})
++	}
++}
++
+ func TestExecute_ValidateSSLConfig(t *testing.T) {
+ 	expErr := "--ssl-key-file and --ssl-cert-file are both required for ssl"
+ 	cases := []struct {
+diff --git a/server/events/command_runner.go b/server/events/command_runner.go
+index 67a089e..398e210 100644
+--- a/server/events/command_runner.go
++++ b/server/events/command_runner.go
+@@ -467,7 +467,11 @@ func (c *DefaultCommandRunner) validateCommentCommand(ctx *command.Context, base
+ // wasteful) call to get the necessary data.
+ func (c *DefaultCommandRunner) RunCommentCommand(baseRepo models.Repo, maybeHeadRepo *models.Repo, maybePull *models.PullRequest, user models.User, pullNum int, cmd *CommentCommand) {
+ 	if opStarted := c.Drainer.StartOp(); !opStarted {
+-		if commentErr := c.VCSClient.CreateComment(c.Logger, baseRepo, pullNum, ShutdownComment, ""); commentErr != nil {
++		commandName := ""
++		if cmd != nil {
++			commandName = cmd.Name.String()
++		}
++		if commentErr := c.VCSClient.CreateComment(c.Logger, baseRepo, pullNum, ShutdownComment, commandName); commentErr != nil {
+ 			c.Logger.Log(logging.Error, "unable to comment that Atlantis is shutting down: %s", commentErr)
+ 		}
+ 		return
+diff --git a/server/events/command_runner_test.go b/server/events/command_runner_test.go
+index d577ec4..366175f 100644
+--- a/server/events/command_runner_test.go
++++ b/server/events/command_runner_test.go
+@@ -2844,12 +2844,30 @@ func TestRunApply_DiscardedProjects(t *testing.T) {
+ }
+ 
+ func TestRunCommentCommand_DrainOngoing(t *testing.T) {
+-	t.Log("if drain is ongoing then a message should be displayed")
+-	vcsClient := setup(t)
+-	drainer.ShutdownBlocking()
+-	ch.RunCommentCommand(testdata.GithubRepo, &testdata.GithubRepo, nil, testdata.User, testdata.Pull.Num, nil)
+-	vcsClient.VerifyWasCalledOnce().CreateComment(
+-		Any[logging.SimpleLogging](), Eq(testdata.GithubRepo), Eq(testdata.Pull.Num), Eq("Atlantis server is shutting down, please try again later."), Eq(""))
++	cases := []struct {
++		name            string
++		cmd             *events.CommentCommand
++		expectedCommand string
++	}{
++		{
++			name: "unknown command",
++		},
++		{
++			name:            "plan command",
++			cmd:             &events.CommentCommand{Name: command.Plan},
++			expectedCommand: "plan",
++		},
++	}
++
++	for _, c := range cases {
++		t.Run(c.name, func(t *testing.T) {
++			vcsClient := setup(t)
++			drainer.ShutdownBlocking()
++			ch.RunCommentCommand(testdata.GithubRepo, &testdata.GithubRepo, nil, testdata.User, testdata.Pull.Num, c.cmd)
++			vcsClient.VerifyWasCalledOnce().CreateComment(
++				Any[logging.SimpleLogging](), Eq(testdata.GithubRepo), Eq(testdata.Pull.Num), Eq("Atlantis server is shutting down, please try again later."), Eq(c.expectedCommand))
++		})
++	}
+ }
+ 
+ func TestRunCommentCommand_DrainNotOngoing(t *testing.T) {
+diff --git a/server/events/vcs/bitbucketcloud/client.go b/server/events/vcs/bitbucketcloud/client.go
+index 3306419..1b4711b 100644
+--- a/server/events/vcs/bitbucketcloud/client.go
++++ b/server/events/vcs/bitbucketcloud/client.go
+@@ -34,6 +34,8 @@ type Client struct {
+ 	BaseURL     string
+ 	atlantisURL string
+ 	identity    common.IdentityCache
++	// CommentNamespace identifies comments created by this Atlantis instance.
++	CommentNamespace common.CommentNamespace
+ }
+ 
+ // NewClient builds a bitbucket cloud client. atlantisURL is the
+@@ -108,7 +110,7 @@ func (b *Client) GetModifiedFiles(logger logging.SimpleLogging, repo models.Repo
+ }
+ 
+ // CreateComment creates a comment on the merge request.
+-func (b *Client) CreateComment(logger logging.SimpleLogging, repo models.Repo, pullNum int, comment string, _ string) error {
++func (b *Client) CreateComment(logger logging.SimpleLogging, repo models.Repo, pullNum int, comment string, command string) error {
+ 	// NOTE: I tried to find the maximum size of a comment for bitbucket.org but
+ 	// I got up to 200k chars without issue so for now I'm not going to bother
+ 	// to detect this.
+@@ -130,6 +132,11 @@ func (b *Client) ReactToComment(_ logging.SimpleLogging, _ models.Repo, _ int, _
+ }
+ 
+ func (b *Client) HidePrevCommandComments(logger logging.SimpleLogging, repo models.Repo, pullNum int, command string, _ string) error {
++	if b.CommentNamespace.Enabled() {
++		logger.Warn("Skipping previous Bitbucket Cloud comment deletion because hidden comment namespaces are unsupported")
++		return nil
++	}
++
+ 	// there is no way to hide comment, so delete them instead
+ 	me, err := b.GetMyUUID()
+ 	if err != nil {
+@@ -144,22 +151,21 @@ func (b *Client) HidePrevCommandComments(logger logging.SimpleLogging, repo mode
+ 
+ 	for _, c := range comments {
+ 		logger.Debug("Comment is %v", c.Content.Raw)
+-		if strings.EqualFold(*c.User.UUID, me) {
+-			// do the same crude filtering as github client does
+-			body := strings.Split(c.Content.Raw, "\n")
+-			logger.Debug("Body is %v", body)
+-			if len(body) == 0 {
+-				continue
+-			}
+-			firstLine := strings.ToLower(body[0])
+-			if strings.Contains(firstLine, strings.ToLower(command)) {
+-				// we found our old comment that references that command
+-				logger.Debug("Deleting comment with id %d", *c.ID)
+-				err = b.DeletePullRequestComment(repo, pullNum, *c.ID)
+-				if err != nil {
+-					return err
+-				}
+-			}
++		if !strings.EqualFold(*c.User.UUID, me) {
++			continue
++		}
++		body := strings.Split(c.Content.Raw, "\n")
++		logger.Debug("Body is %v", body)
++		if len(body) == 0 {
++			continue
++		}
++		firstLine := strings.ToLower(body[0])
++		if !strings.Contains(firstLine, strings.ToLower(command)) {
++			continue
++		}
++		logger.Debug("Deleting comment with id %d", *c.ID)
++		if err = b.DeletePullRequestComment(repo, pullNum, *c.ID); err != nil {
++			return err
+ 		}
+ 	}
+ 	return nil
+diff --git a/server/events/vcs/bitbucketcloud/client_test.go b/server/events/vcs/bitbucketcloud/client_test.go
+index 677ad61..06d0e53 100644
+--- a/server/events/vcs/bitbucketcloud/client_test.go
++++ b/server/events/vcs/bitbucketcloud/client_test.go
+@@ -4,6 +4,7 @@
+ package bitbucketcloud_test
+ 
+ import (
++	"encoding/json"
+ 	"fmt"
+ 	"net/http"
+ 	"net/http/httptest"
+@@ -14,6 +15,7 @@ import (
+ 
+ 	"github.com/runatlantis/atlantis/server/events/models"
+ 	"github.com/runatlantis/atlantis/server/events/vcs/bitbucketcloud"
++	"github.com/runatlantis/atlantis/server/events/vcs/common"
+ 	"github.com/runatlantis/atlantis/server/logging"
+ 	. "github.com/runatlantis/atlantis/testing"
+ )
+@@ -606,6 +608,42 @@ func TestClient_DeleteComment(t *testing.T) {
+ 	Ok(t, err)
+ }
+ 
++func TestClient_CreateCommentNamespaceDoesNotExposeMarker(t *testing.T) {
++	logger := logging.NewNoopLogger(t)
++	const comment = "Ran Plan for 2 projects:"
++	postedComment := ""
++
++	testServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if r.Method != http.MethodPost || r.RequestURI != "/2.0/repositories/myorg/myrepo/pullrequests/5/comments" {
++			t.Errorf("unexpected request %s %s", r.Method, r.RequestURI)
++			http.Error(w, "not found", http.StatusNotFound)
++			return
++		}
++		var request struct {
++			Content struct {
++				Raw string `json:"raw"`
++			} `json:"content"`
++		}
++		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
++			t.Errorf("decode create request: %v", err)
++			http.Error(w, "bad request", http.StatusBadRequest)
++			return
++		}
++		postedComment = request.Content.Raw
++		_, _ = w.Write([]byte(`{}`))
++	}))
++	defer testServer.Close()
++
++	client := bitbucketcloud.New(http.DefaultClient, "user", "pass", "", "runatlantis.io")
++	client.BaseURL = testServer.URL
++	client.CommentNamespace = common.NewCommentNamespace("instance-a")
++
++	err := client.CreateComment(logger, models.Repo{FullName: "myorg/myrepo"}, 5, comment, "plan")
++	Ok(t, err)
++	Equals(t, comment, postedComment)
++	Assert(t, !strings.Contains(postedComment, "atlantis-comment:v1"), "Bitbucket Cloud must not expose the namespace marker")
++}
++
+ func TestClient_HidePRComments(t *testing.T) {
+ 	logger := logging.NewNoopLogger(t)
+ 	comments, err := os.ReadFile(filepath.Join("testdata", "comments.json"))
+@@ -668,3 +706,30 @@ func TestClient_HidePRComments(t *testing.T) {
+ 	Ok(t, err)
+ 	Equals(t, 2, called)
+ }
++
++func TestClient_HidePRCommentsNamespaceFailsClosed(t *testing.T) {
++	logger := logging.NewNoopLogger(t)
++	requests := 0
++	testServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		requests++
++		t.Errorf("namespaced hiding should not call Bitbucket Cloud: %s %s", r.Method, r.RequestURI)
++		http.Error(w, "unexpected request", http.StatusInternalServerError)
++	}))
++	defer testServer.Close()
++
++	client := bitbucketcloud.New(http.DefaultClient, "user", "pass", "", "runatlantis.io")
++	client.BaseURL = testServer.URL
++	client.CommentNamespace = common.NewCommentNamespace("instance-a")
++
++	err := client.HidePrevCommandComments(logger, models.Repo{
++		FullName: "myorg/myrepo",
++		Owner:    "owner",
++		Name:     "myrepo",
++		VCSHost: models.VCSHost{
++			Type:     models.BitbucketCloud,
++			Hostname: "bitbucket.org",
++		},
++	}, 5, "plan", "")
++	Ok(t, err)
++	Equals(t, 0, requests)
++}
+diff --git a/server/events/vcs/common/comment_namespace.go b/server/events/vcs/common/comment_namespace.go
+new file mode 100644
+index 0000000..778048d
+--- /dev/null
++++ b/server/events/vcs/common/comment_namespace.go
+@@ -0,0 +1,123 @@
++// Copyright 2026 The Atlantis Authors
++// SPDX-License-Identifier: Apache-2.0
++
++package common
++
++import (
++	"fmt"
++	"strings"
++	"unicode"
++)
++
++// CommentNamespace identifies comments created by one Atlantis instance when
++// multiple instances share the same VCS identity.
++type CommentNamespace struct {
++	value string
++}
++
++// NewCommentNamespace returns a comment namespace for value. An empty value
++// disables comment namespacing and preserves legacy comment behavior.
++func NewCommentNamespace(value string) CommentNamespace {
++	return CommentNamespace{value: value}
++}
++
++// Enabled reports whether comments should be tagged and matched by namespace.
++func (n CommentNamespace) Enabled() bool {
++	return n.value != ""
++}
++
++// Marker returns the hidden marker for command, or an empty string when
++// namespacing is disabled.
++func (n CommentNamespace) Marker(command string) string {
++	if !n.Enabled() {
++		return ""
++	}
++	return fmt.Sprintf("<!-- atlantis-comment:v1 namespace=%s command=%s -->", n.value, normalizeCommentCommand(command))
++}
++
++// Tag appends the namespace marker as the final line of body. It returns body
++// unchanged when namespacing is disabled or body already has the marker.
++func (n CommentNamespace) Tag(body, command string) string {
++	marker := n.Marker(command)
++	if marker == "" {
++		return body
++	}
++	if markerCommand, ok := n.markerCommand(body); ok && markerCommand == normalizeCommentCommand(command) {
++		return body
++	}
++	if strings.HasSuffix(body, "\n") {
++		return body + marker
++	}
++	return body + "\n" + marker
++}
++
++// Owns reports whether body's final marker belongs to this namespace. A
++// disabled namespace imposes no ownership check so providers retain legacy
++// matching.
++func (n CommentNamespace) Owns(body string) bool {
++	if !n.Enabled() {
++		return true
++	}
++	_, ok := n.markerCommand(body)
++	return ok
++}
++
++// MatchesCommand reports whether body belongs to command. A non-empty marker
++// command is authoritative. Empty marker commands and disabled namespaces use
++// the legacy first-line match.
++func (n CommentNamespace) MatchesCommand(body, command string) bool {
++	if n.Enabled() {
++		markerCommand, ok := n.markerCommand(body)
++		if !ok {
++			return false
++		}
++		if markerCommand != "" {
++			return markerCommand == normalizeCommentCommand(command)
++		}
++	}
++	return firstLineMatchesCommand(body, command)
++}
++
++// ContentLimit reserves enough space to append a marker and newline while
++// keeping a comment within maxLength. It returns maxLength when disabled.
++func (n CommentNamespace) ContentLimit(maxLength int, command string) int {
++	marker := n.Marker(command)
++	if marker == "" {
++		return maxLength
++	}
++	return maxLength - len(marker) - 1
++}
++
++func (n CommentNamespace) markerCommand(body string) (string, bool) {
++	trimmedBody := strings.TrimRight(body, "\r\n")
++	lastLineStart := strings.LastIndexByte(trimmedBody, '\n') + 1
++	markerLine := trimmedBody[lastLineStart:]
++
++	payload, ok := strings.CutPrefix(markerLine, "<!-- atlantis-comment:v1 namespace=")
++	if !ok {
++		return "", false
++	}
++	payload, ok = strings.CutSuffix(payload, " -->")
++	if !ok {
++		return "", false
++	}
++	namespace, command, ok := strings.Cut(payload, " command=")
++	if !ok || namespace != n.value {
++		return "", false
++	}
++	return command, true
++}
++
++func firstLineMatchesCommand(body, command string) bool {
++	firstLine, _, _ := strings.Cut(body, "\n")
++	return strings.Contains(strings.ToLower(firstLine), strings.ToLower(command))
++}
++
++func normalizeCommentCommand(command string) string {
++	return strings.Map(func(r rune) rune {
++		if unicode.IsLetter(r) || unicode.IsNumber(r) {
++			return unicode.ToLower(r)
++		}
++		return -1
++	}, command)
++}
+diff --git a/server/events/vcs/common/comment_namespace_test.go b/server/events/vcs/common/comment_namespace_test.go
+new file mode 100644
+index 0000000..bd0aa3d
+--- /dev/null
++++ b/server/events/vcs/common/comment_namespace_test.go
+@@ -0,0 +1,98 @@
++// Copyright 2026 The Atlantis Authors
++// SPDX-License-Identifier: Apache-2.0
++
++package common_test
++
++import (
++	"strings"
++	"testing"
++
++	"github.com/runatlantis/atlantis/server/events/vcs/common"
++	. "github.com/runatlantis/atlantis/testing"
++)
++
++func TestCommentNamespaceDisabled(t *testing.T) {
++	namespace := common.NewCommentNamespace("")
++	body := "Ran Plan for 2 projects:"
++
++	Assert(t, !namespace.Enabled(), "expected empty namespace to be disabled")
++	Equals(t, "", namespace.Marker("plan"))
++	Equals(t, body, namespace.Tag(body, "plan"))
++	Assert(t, namespace.Owns(body), "disabled namespace should impose no ownership check")
++	Assert(t, namespace.MatchesCommand(body, "plan"), "disabled namespace should preserve legacy command matching")
++	Assert(t, !namespace.MatchesCommand(body, "apply"), "disabled namespace should reject a different command")
++	Equals(t, 100, namespace.ContentLimit(100, "plan"))
++}
++
++func TestCommentNamespaceMarkerNormalizesCommand(t *testing.T) {
++	namespace := common.NewCommentNamespace("prod-us-east-1")
++
++	Equals(t, namespace.Marker("approve_policies"), namespace.Marker("Approve Policies"))
++	Equals(t, namespace.Marker("plan"), namespace.Marker("Plan"))
++}
++
++func TestCommentNamespaceTagsOwnsAndMatches(t *testing.T) {
++	namespace := common.NewCommentNamespace("prod-us-east-1")
++	body := "Ran Plan for 2 projects:"
++	tagged := namespace.Tag(body, "plan")
++
++	Assert(t, namespace.Enabled(), "expected namespace to be enabled")
++	Assert(t, strings.HasPrefix(tagged, body+"\n"), "expected marker on a new final line")
++	Assert(t, namespace.Owns(tagged), "expected namespace to own tagged comment")
++	Assert(t, namespace.MatchesCommand(tagged, "Plan"), "expected title-form command to match canonical marker")
++	Assert(t, !namespace.MatchesCommand(tagged, "apply"), "non-empty marker command should be authoritative")
++	Equals(t, tagged, namespace.Tag(tagged, "plan"))
++	Assert(t, !common.NewCommentNamespace("prod-us-west-2").Owns(tagged), "wrong namespace must not own comment")
++	Assert(t, !namespace.Owns(body), "unmarked comment must not be claimed")
++}
++
++func TestCommentNamespaceEmptyCommandFallsBackToFirstLine(t *testing.T) {
++	namespace := common.NewCommentNamespace("prod-us-east-1")
++	tagged := namespace.Tag("Ran Plan for 2 projects:", "")
++
++	Assert(t, namespace.Owns(tagged), "expected namespace to own empty-command marker")
++	Assert(t, namespace.MatchesCommand(tagged, "plan"), "expected first-line command match")
++	Assert(t, !namespace.MatchesCommand(tagged, "apply"), "expected first-line command mismatch")
++}
++
++func TestCommentNamespaceMarkerCommandOverridesFirstLine(t *testing.T) {
++	namespace := common.NewCommentNamespace("prod-us-east-1")
++	tagged := namespace.Tag("Ran Apply for 2 projects:", "plan")
++
++	Assert(t, namespace.MatchesCommand(tagged, "plan"), "expected marker command match")
++	Assert(t, !namespace.MatchesCommand(tagged, "apply"), "expected marker to override first-line prose")
++}
++
++func TestCommentNamespaceTagRequiresExactMarker(t *testing.T) {
++	namespace := common.NewCommentNamespace("prod-us-east-1")
++	applyTagged := namespace.Tag("Ran Apply for 2 projects:", "apply")
++	planTagged := namespace.Tag(applyTagged, "plan")
++
++	Assert(t, planTagged != applyTagged, "different command marker must not make tagging idempotent")
++	Assert(t, strings.HasSuffix(planTagged, namespace.Marker("plan")), "expected requested marker to be final")
++}
++
++func TestCommentNamespaceTagRejectsInlineMarkerSuffix(t *testing.T) {
++	namespace := common.NewCommentNamespace("prod-us-east-1")
++	marker := namespace.Marker("plan")
++	body := "command output ending with " + marker
++	tagged := namespace.Tag(body, "plan")
++
++	Assert(t, tagged != body, "inline marker suffix must not make tagging idempotent")
++	Assert(t, strings.HasSuffix(tagged, "\n"+marker), "expected marker on its own final line")
++	Assert(t, namespace.Owns(tagged), "tagged body must be recognized as owned")
++}
++
++func TestCommentNamespaceTagsBodyEndingInNewline(t *testing.T) {
++	namespace := common.NewCommentNamespace("prod")
++	body := "Ran Plan\n"
++
++	Equals(t, body+namespace.Marker("plan"), namespace.Tag(body, "plan"))
++}
++
++func TestCommentNamespaceContentLimit(t *testing.T) {
++	namespace := common.NewCommentNamespace("prod")
++	marker := namespace.Marker("plan")
++
++	Equals(t, 100-len(marker)-1, namespace.ContentLimit(100, "plan"))
++}
+diff --git a/server/events/vcs/gitea/client.go b/server/events/vcs/gitea/client.go
+index 1873c1a..06e0415 100644
+--- a/server/events/vcs/gitea/client.go
++++ b/server/events/vcs/gitea/client.go
+@@ -30,6 +30,8 @@ type Client struct {
+ 	ctx         context.Context
+ 	baseURL     string
+ 	identity    common.IdentityCache
++	// CommentNamespace identifies comments created by this Atlantis instance.
++	CommentNamespace common.CommentNamespace
+ }
+ 
+ type GiteaPRReviewSummary struct {
+@@ -140,6 +142,7 @@ func (c *Client) GetModifiedFiles(logger logging.SimpleLogging, repo models.Repo
+ // CreateComment creates a comment on the merge request. As far as we're aware, Gitea has no built in max comment length right now.
+ func (c *Client) CreateComment(logger logging.SimpleLogging, repo models.Repo, pullNum int, comment string, command string) error {
+ 	logger.Debug("Creating comment on Gitea pull request %d", pullNum)
++	comment = c.CommentNamespace.Tag(comment, command)
+ 
+ 	opt := gitea.CreateIssueCommentOption{
+ 		Body: comment,
+@@ -251,7 +254,8 @@ func (c *Client) HidePrevCommandComments(logger logging.SimpleLogging, repo mode
+ 		return err
+ 	}
+ 
+-	summaryHeader := fmt.Sprintf("<!--- +-Superseded Command-+ ---><details><summary>Superseded Atlantis %s</summary>", command)
++	const supersededCommentPrefix = "<!--- +-Superseded Command-+ --->"
++	summaryHeader := fmt.Sprintf("%s<details><summary>Superseded Atlantis %s</summary>", supersededCommentPrefix, command)
+ 	summaryFooter := "</details>"
+ 	lineFeed := "\n"
+ 
+@@ -261,7 +265,20 @@ func (c *Client) HidePrevCommandComments(logger logging.SimpleLogging, repo mode
+ 		}
+ 
+ 		body := strings.Split(comment.Body, "\n")
+-		if len(body) == 0 || (!strings.Contains(strings.ToLower(body[0]), strings.ToLower(command)) && dir != "" && !strings.Contains(strings.ToLower(body[0]), strings.ToLower(dir))) {
++		if len(body) == 0 {
++			continue
++		}
++		firstLine := strings.ToLower(body[0])
++		if strings.HasPrefix(firstLine, strings.ToLower(supersededCommentPrefix)) {
++			continue
++		}
++		if !c.CommentNamespace.Owns(comment.Body) {
++			continue
++		}
++		if !c.CommentNamespace.MatchesCommand(comment.Body, command) {
++			continue
++		}
++		if dir != "" && !strings.Contains(firstLine, strings.ToLower(dir)) {
+ 			continue
+ 		}
+ 
+diff --git a/server/events/vcs/gitea/client_test.go b/server/events/vcs/gitea/client_test.go
+index 09c2237..456432d 100644
+--- a/server/events/vcs/gitea/client_test.go
++++ b/server/events/vcs/gitea/client_test.go
+@@ -4,6 +4,7 @@
+ package gitea_test
+ 
+ import (
++	"encoding/json"
+ 	"fmt"
+ 	"net/http"
+ 	"net/http/httptest"
+@@ -15,6 +16,7 @@ import (
+ 	"time"
+ 
+ 	"github.com/runatlantis/atlantis/server/events/models"
++	"github.com/runatlantis/atlantis/server/events/vcs/common"
+ 	"github.com/runatlantis/atlantis/server/events/vcs/gitea"
+ 	"github.com/runatlantis/atlantis/server/logging"
+ 	. "github.com/runatlantis/atlantis/testing"
+@@ -544,6 +546,83 @@ func TestClient_GetModifiedFilesPaginationEmergencyBreak(t *testing.T) {
+ 	Equals(t, 500, pages[len(pages)-1])
+ }
+ 
++func TestClient_HidePrevCommandCommentsNamespace(t *testing.T) {
++	logger := logging.NewNoopLogger(t)
++	edited := make([]string, 0, 2)
++
++	client := newTestClient(t, 10, func(w http.ResponseWriter, r *http.Request) {
++		switch {
++		case r.Method == http.MethodGet && r.URL.Path == "/repos/owner/repo/issues/1/comments":
++			_, _ = w.Write([]byte(`[
++				{"id":1,"body":"Ran Plan for dir: stack1\n<!-- atlantis-comment:v1 namespace=instance-a command=plan -->","user":{"login":"user"}},
++				{"id":2,"body":"Ran Plan for dir: stack1\n<!-- atlantis-comment:v1 namespace=instance-b command=plan -->","user":{"login":"user"}},
++				{"id":3,"body":"Ran Plan for dir: stack1","user":{"login":"user"}},
++				{"id":4,"body":"Ran Plan for dir: stack2\n<!-- atlantis-comment:v1 namespace=instance-a command=plan -->","user":{"login":"user"}},
++				{"id":5,"body":"Ran Plan for dir: stack1\n<!-- atlantis-comment:v1 namespace=instance-a command= -->","user":{"login":"user"}},
++				{"id":6,"body":"Ran Plan for dir: stack1\n<!-- atlantis-comment:v1 namespace=instance-a command=apply -->","user":{"login":"user"}}
++			]`))
++		case r.Method == http.MethodGet && r.URL.Path == "/user":
++			_, _ = w.Write([]byte(`{"login":"user"}`))
++		case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, "/repos/owner/repo/issues/comments/"):
++			edited = append(edited, strings.TrimPrefix(r.URL.Path, "/repos/owner/repo/issues/comments/"))
++			_, _ = w.Write([]byte(`{}`))
++		default:
++			t.Errorf("unexpected request: %s %s", r.Method, r.URL.String())
++			http.Error(w, "not found", http.StatusNotFound)
++		}
++	})
++	client.CommentNamespace = common.NewCommentNamespace("instance-a")
++
++	err := client.HidePrevCommandComments(logger, models.Repo{Owner: "owner", Name: "repo"}, 1, "plan", "stack1")
++	Ok(t, err)
++	Equals(t, []string{"1", "5"}, edited)
++}
++
++func TestClient_HidePrevCommandCommentsLegacySkipsUnrelatedAndSuperseded(t *testing.T) {
++	logger := logging.NewNoopLogger(t)
++	comments := map[string]string{
++		"1": "Ran Plan for 2 projects:",
++		"2": "Ran Apply for 2 projects:",
++		"3": "<!--- +-Superseded Command-+ ---><details><summary>Superseded Atlantis plan</summary>\nRan Plan for 2 projects:\n</details>\n",
++	}
++	edited := make([]string, 0, 1)
++
++	client := newTestClient(t, 10, func(w http.ResponseWriter, r *http.Request) {
++		switch {
++		case r.Method == http.MethodGet && r.URL.Path == "/repos/owner/repo/issues/1/comments":
++			_, _ = fmt.Fprintf(w, `[
++				{"id":1,"body":%q,"user":{"login":"user"}},
++				{"id":2,"body":%q,"user":{"login":"user"}},
++				{"id":3,"body":%q,"user":{"login":"user"}}
++			]`, comments["1"], comments["2"], comments["3"])
++		case r.Method == http.MethodGet && r.URL.Path == "/user":
++			_, _ = w.Write([]byte(`{"login":"user"}`))
++		case r.Method == http.MethodPatch && r.URL.Path == "/repos/owner/repo/issues/comments/1":
++			var request struct {
++				Body string `json:"body"`
++			}
++			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
++				t.Errorf("decode edit request: %v", err)
++				http.Error(w, "bad request", http.StatusBadRequest)
++				return
++			}
++			comments["1"] = request.Body
++			edited = append(edited, "1")
++			_, _ = w.Write([]byte(`{}`))
++		default:
++			t.Errorf("unexpected request: %s %s", r.Method, r.URL.String())
++			http.Error(w, "not found", http.StatusNotFound)
++		}
++	})
++
++	repo := models.Repo{Owner: "owner", Name: "repo"}
++	Ok(t, client.HidePrevCommandComments(logger, repo, 1, "plan", ""))
++	Ok(t, client.HidePrevCommandComments(logger, repo, 1, "plan", ""))
++
++	Equals(t, []string{"1"}, edited)
++	Equals(t, 1, strings.Count(comments["1"], "<details>"))
++}
++
+ func newTestClient(t *testing.T, pageSize int, apiHandler http.HandlerFunc) *gitea.Client {
+ 	t.Helper()
+ 	versionResponse := mustReadTestData(t, "version-response.json")
+diff --git a/server/events/vcs/github/client.go b/server/events/vcs/github/client.go
+index 89ab6cf..ccb26bc 100644
+--- a/server/events/vcs/github/client.go
++++ b/server/events/vcs/github/client.go
+@@ -237,8 +237,10 @@ listloop:
+ func (g *Client) CreateComment(logger logging.SimpleLogging, repo models.Repo, pullNum int, comment string, command string) error {
+ 	logger.Debug("Creating comment on GitHub pull request %d", pullNum)
+ 
+-	comments := common.SplitComment(logger, comment, maxCommentLength, g.maxCommentsPerCommand, command)
++	commentLimit := g.config.CommentNamespace.ContentLimit(maxCommentLength, command)
++	comments := common.SplitComment(logger, comment, commentLimit, g.maxCommentsPerCommand, command)
+ 	for i := range comments {
++		comments[i] = g.config.CommentNamespace.Tag(comments[i], command)
+ 		_, resp, err := g.client.Issues.CreateComment(g.ctx, repo.Owner, repo.Name, pullNum, &github.IssueComment{Body: &comments[i]})
+ 		if resp != nil {
+ 			logger.Debug("POST /repos/%v/%v/issues/%d/comments returned: %v", repo.Owner, repo.Name, pullNum, resp.StatusCode)
+@@ -299,7 +301,10 @@ func (g *Client) HidePrevCommandComments(logger logging.SimpleLogging, repo mode
+ 			continue
+ 		}
+ 		firstLine := strings.ToLower(body[0])
+-		if !strings.Contains(firstLine, strings.ToLower(command)) {
++		if !g.config.CommentNamespace.Owns(comment.GetBody()) {
++			continue
++		}
++		if !g.config.CommentNamespace.MatchesCommand(comment.GetBody(), command) {
+ 			continue
+ 		}
+ 
+diff --git a/server/events/vcs/github/client_test.go b/server/events/vcs/github/client_test.go
+index 06cfc16..66ca79f 100644
+--- a/server/events/vcs/github/client_test.go
++++ b/server/events/vcs/github/client_test.go
+@@ -19,6 +19,7 @@ import (
+ 
+ 	"github.com/runatlantis/atlantis/server/events/command"
+ 	"github.com/runatlantis/atlantis/server/events/models"
++	"github.com/runatlantis/atlantis/server/events/vcs/common"
+ 	"github.com/runatlantis/atlantis/server/events/vcs/github"
+ 	"github.com/runatlantis/atlantis/server/logging"
+ 	. "github.com/runatlantis/atlantis/testing"
+@@ -288,7 +289,12 @@ func TestClient_HideOldComments(t *testing.T) {
+ 	{"node_id": "7", "body": "Ran Apply for 2 projects:", "user": {"login": "AtlantisUser"}},
+ 	{"node_id": "8", "body": "Ran Plan for dir: 'stack1' workspace: 'default'", "user": {"login": "AtlantisUser"}},
+ 	{"node_id": "9", "body": "Ran Plan for dir: 'stack2' workspace: 'default'", "user": {"login": "AtlantisUser"}},
+-	{"node_id": "10", "body": "Continued Plan from previous comment\nasd", "user": {"login": "AtlantisUser"}}
++	{"node_id": "10", "body": "Continued Plan from previous comment\nasd", "user": {"login": "AtlantisUser"}},
++	{"node_id": "11", "body": "Ran Plan for dir: 'stack1' workspace: 'default'\n<!-- atlantis-comment:v1 namespace=instance-a command=plan -->", "user": {"login": "AtlantisUser"}},
++	{"node_id": "12", "body": "Ran Plan for dir: 'stack2' workspace: 'default'\n<!-- atlantis-comment:v1 namespace=instance-b command=plan -->", "user": {"login": "AtlantisUser"}},
++	{"node_id": "13", "body": "Continued Plan output from previous comment.\nasd\n<!-- atlantis-comment:v1 namespace=instance-a command=plan -->", "user": {"login": "AtlantisUser"}},
++	{"node_id": "14", "body": "Ran Plan for 2 projects:\n<!-- atlantis-comment:v1 namespace=instance-a command= -->", "user": {"login": "AtlantisUser"}},
++	{"node_id": "15", "body": "Ran Plan for 2 projects:\n<!-- atlantis-comment:v1 namespace=instance-a command=apply -->", "user": {"login": "AtlantisUser"}}
+ ]`, "'", "`")
+ 	minimizeResp := "{}"
+ 	type graphQLCall struct {
+@@ -298,32 +304,45 @@ func TestClient_HideOldComments(t *testing.T) {
+ 	}
+ 
+ 	cases := []struct {
++		name                string
++		namespace           string
+ 		dir                 string
+ 		processedComments   int
+ 		processedCommentIds []string
+ 	}{
+ 		{
+-			// With no dir specified, comments 6, 8, 9 and 10 should be minimized.
+-			"",
+-			4,
+-			[]string{"6", "8", "9", "10"},
++			name:                "legacy matching",
++			processedComments:   9,
++			processedCommentIds: []string{"6", "8", "9", "10", "11", "12", "13", "14", "15"},
++		},
++		{
++			name:                "legacy matching with stack1",
++			dir:                 "stack1",
++			processedComments:   2,
++			processedCommentIds: []string{"8", "11"},
+ 		},
+ 		{
+-			// With a dir of "stack1", comment 8 should be minimized.
+-			"stack1",
+-			1,
+-			[]string{"8"},
++			name:                "legacy matching with stack2",
++			dir:                 "stack2",
++			processedComments:   2,
++			processedCommentIds: []string{"9", "12"},
+ 		},
+ 		{
+-			// With a dir of "stack2", comment 9 should be minimized.
+-			"stack2",
+-			1,
+-			[]string{"9"},
++			name:                "instance A owns only its comments",
++			namespace:           "instance-a",
++			processedComments:   3,
++			processedCommentIds: []string{"11", "13", "14"},
++		},
++		{
++			name:                "instance B owns only its comments",
++			namespace:           "instance-b",
++			processedComments:   1,
++			processedCommentIds: []string{"12"},
+ 		},
+ 	}
+ 
+ 	for _, c := range cases {
+-		t.Run(c.dir, func(t *testing.T) {
++		t.Run(c.name, func(t *testing.T) {
+ 			gotMinimizeCalls := make([]graphQLCall, 0, 1)
+ 			testServer := httptest.NewTLSServer(
+ 				http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+@@ -361,8 +380,9 @@ func TestClient_HideOldComments(t *testing.T) {
+ 			testServerURL, err := url.Parse(testServer.URL)
+ 			Ok(t, err)
+ 
+-			client, err := github.New(testServerURL.Host, &github.UserCredentials{atlantisUser, "pass", ""}, github.Config{}, 0,
+-				logging.NewNoopLogger(t))
++			client, err := github.New(testServerURL.Host, &github.UserCredentials{atlantisUser, "pass", ""}, github.Config{
++				CommentNamespace: common.NewCommentNamespace(c.namespace),
++			}, 0, logging.NewNoopLogger(t))
+ 			Ok(t, err)
+ 			defer disableSSLVerification()()
+ 
+@@ -1756,7 +1776,9 @@ func TestClient_SplitComments(t *testing.T) {
+ 
+ 	testServerURL, err := url.Parse(testServer.URL)
+ 	Ok(t, err)
+-	client, err := github.New(testServerURL.Host, &github.UserCredentials{"user", "pass", ""}, github.Config{}, 0, logging.NewNoopLogger(t))
++	client, err := github.New(testServerURL.Host, &github.UserCredentials{"user", "pass", ""}, github.Config{
++		CommentNamespace: common.NewCommentNamespace("instance-a"),
++	}, 0, logging.NewNoopLogger(t))
+ 	Ok(t, err)
+ 	defer disableSSLVerification()()
+ 	pull := models.PullRequest{Num: 1}
+@@ -1784,6 +1806,10 @@ func TestClient_SplitComments(t *testing.T) {
+ 	secondSplit := strings.ToLower(body[0])
+ 
+ 	Equals(t, 4, len(githubComments))
++	for _, comment := range githubComments {
++		Assert(t, len(comment.Body) <= 65536, "comment should stay within GitHub's size limit")
++		Assert(t, strings.Contains(comment.Body, "namespace=instance-a"), "every split comment should contain the namespace marker")
++	}
+ 	Assert(t, strings.Contains(firstSplit, command.Plan.String()), fmt.Sprintf("comment should contain the command name but was %q", firstSplit))
+ 	Assert(t, strings.Contains(secondSplit, "continued from previous comment"), fmt.Sprintf("comment should contain no reference to the command name but was %q", secondSplit))
+ }
+diff --git a/server/events/vcs/github/config.go b/server/events/vcs/github/config.go
+index 52a6b15..d056456 100644
+--- a/server/events/vcs/github/config.go
++++ b/server/events/vcs/github/config.go
+@@ -3,7 +3,10 @@
+ 
+ package github
+ 
++import "github.com/runatlantis/atlantis/server/events/vcs/common"
++
+ // GithubConfig allows for custom github-specific functionality and behavior
+ type Config struct {
+ 	AllowMergeableBypassApply bool
++	CommentNamespace          common.CommentNamespace
+ }
+diff --git a/server/events/vcs/gitlab/client.go b/server/events/vcs/gitlab/client.go
+index 7cbdc0d..188738b 100644
+--- a/server/events/vcs/gitlab/client.go
++++ b/server/events/vcs/gitlab/client.go
+@@ -43,6 +43,8 @@ type Client struct {
+ 	PollingTimeout time.Duration
+ 	// StatusRetryEnabled enables enhanced retry logic for pipeline status updates.
+ 	StatusRetryEnabled bool
++	// CommentNamespace identifies comments created by this Atlantis instance.
++	CommentNamespace common.CommentNamespace
+ }
+ 
+ // legacyMergeRequest captures fields that GitLab still returns in the API but
+@@ -198,8 +200,10 @@ func (g *Client) GetModifiedFiles(logger logging.SimpleLogging, repo models.Repo
+ // CreateComment creates a comment on the merge request.
+ func (g *Client) CreateComment(logger logging.SimpleLogging, repo models.Repo, pullNum int, comment string, command string) error {
+ 	logger.Debug("Creating comment on GitLab merge request %d", pullNum)
+-	comments := common.SplitComment(logger, comment, maxCommentLength, 0, command)
++	commentLimit := g.CommentNamespace.ContentLimit(maxCommentLength, command)
++	comments := common.SplitComment(logger, comment, commentLimit, 0, command)
+ 	for _, c := range comments {
++		c = g.CommentNamespace.Tag(c, command)
+ 		_, resp, err := g.Client.Notes.CreateMergeRequestNote(repo.FullName, pullNum, &gitlab.CreateMergeRequestNoteOptions{Body: gitlab.Ptr(c)})
+ 		if resp != nil {
+ 			logger.Debug("POST /projects/%s/merge_requests/%d/notes returned: %d", repo.FullName, pullNum, resp.StatusCode)
+@@ -273,7 +277,8 @@ func (g *Client) HidePrevCommandComments(logger logging.SimpleLogging, repo mode
+ 		return fmt.Errorf("error getting currentuser: %w", err)
+ 	}
+ 
+-	summaryHeader := fmt.Sprintf("<!--- +-Superseded Command-+ ---><details><summary>Superseded Atlantis %s</summary>", command)
++	const supersededCommentPrefix = "<!--- +-Superseded Command-+ --->"
++	summaryHeader := fmt.Sprintf("%s<details><summary>Superseded Atlantis %s</summary>", supersededCommentPrefix, command)
+ 	summaryFooter := "</details>"
+ 	lineFeed := "\n"
+ 
+@@ -288,8 +293,13 @@ func (g *Client) HidePrevCommandComments(logger logging.SimpleLogging, repo mode
+ 			continue
+ 		}
+ 		firstLine := strings.ToLower(body[0])
+-		// Skip processing comments that don't contain the command or contain the summary header in the first line
+-		if !strings.Contains(firstLine, strings.ToLower(command)) || firstLine == strings.ToLower(summaryHeader) {
++		if strings.HasPrefix(firstLine, strings.ToLower(supersededCommentPrefix)) {
++			continue
++		}
++		if !g.CommentNamespace.Owns(comment.Body) {
++			continue
++		}
++		if !g.CommentNamespace.MatchesCommand(comment.Body, command) {
+ 			continue
+ 		}
+ 
+diff --git a/server/events/vcs/gitlab/client_test.go b/server/events/vcs/gitlab/client_test.go
+index 03c0116..b55d04c 100644
+--- a/server/events/vcs/gitlab/client_test.go
++++ b/server/events/vcs/gitlab/client_test.go
+@@ -20,6 +20,7 @@ import (
+ 	"github.com/hashicorp/go-version"
+ 	"github.com/runatlantis/atlantis/server/events/command"
+ 	"github.com/runatlantis/atlantis/server/events/models"
++	"github.com/runatlantis/atlantis/server/events/vcs/common"
+ 	"github.com/runatlantis/atlantis/server/logging"
+ 	gitlab "gitlab.com/gitlab-org/api/client-go"
+ 
+@@ -2087,10 +2088,18 @@ func TestClient_HideOldComments(t *testing.T) {
+ 	pullNum := 123
+ 
+ 	userCommentIDs := [1]string{"1"}
+-	planCommentIDs := [2]string{"3", "5"}
++	planCommentIDs := [6]string{"3", "5", "6", "7", "8", "9"}
+ 	systemCommentIDs := [1]string{"4"}
+ 	summaryCommentIDs := [1]string{"2"}
+-	planComments := [3]string{"Ran Plan for 2 projects:", "Ran Plan for dir: `stack1` workspace: `default`", "Ran Plan for 2 projects:"}
++	planComments := [7]string{
++		"Ran Plan for 2 projects:",
++		"Ran Plan for dir: `stack1` workspace: `default`",
++		"Ran Plan for 2 projects:",
++		"Ran Plan for dir: `stack1` workspace: `default`\n<!-- atlantis-comment:v1 namespace=instance-a command=plan -->",
++		"Ran Plan for dir: `stack2` workspace: `default`\n<!-- atlantis-comment:v1 namespace=instance-b command=plan -->",
++		"Ran Plan for 2 projects:\n<!-- atlantis-comment:v1 namespace=instance-a command= -->",
++		"Ran Plan for 2 projects:\n<!-- atlantis-comment:v1 namespace=instance-a command=apply -->",
++	}
+ 	summaryHeader := fmt.Sprintf("<!--- +-Superseded Command-+ ---><details><summary>Superseded Atlantis %s</summary>",
+ 		command.Plan.TitleString())
+ 	summaryFooter := "</details>"
+@@ -2106,7 +2115,15 @@ func TestClient_HideOldComments(t *testing.T) {
+ 		fmt.Sprintf(`{"id":%s,"body":"System comment","author":{"id": %d, "username":"%s", "email":"%s"},"system": true,"project_id": %d}`,
+ 			systemCommentIDs[0], authorID, authorUserName, authorEmail, pullNum) + "," +
+ 		fmt.Sprintf(`{"id":%s,"body":"%s","author":{"id": %d, "username":"%s", "email":"%s"},"system": false,"project_id": %d}`,
+-			planCommentIDs[1], planComments[1], authorID, authorUserName, authorEmail, pullNum) +
++			planCommentIDs[1], planComments[1], authorID, authorUserName, authorEmail, pullNum) + "," +
++		fmt.Sprintf(`{"id":%s,"body":%q,"author":{"id": %d, "username":"%s", "email":"%s"},"system": false,"project_id": %d}`,
++			planCommentIDs[2], planComments[3], authorID, authorUserName, authorEmail, pullNum) + "," +
++		fmt.Sprintf(`{"id":%s,"body":%q,"author":{"id": %d, "username":"%s", "email":"%s"},"system": false,"project_id": %d}`,
++			planCommentIDs[3], planComments[4], authorID, authorUserName, authorEmail, pullNum) + "," +
++		fmt.Sprintf(`{"id":%s,"body":%q,"author":{"id": %d, "username":"%s", "email":"%s"},"system": false,"project_id": %d}`,
++			planCommentIDs[4], planComments[5], authorID, authorUserName, authorEmail, pullNum) + "," +
++		fmt.Sprintf(`{"id":%s,"body":%q,"author":{"id": %d, "username":"%s", "email":"%s"},"system": false,"project_id": %d}`,
++			planCommentIDs[5], planComments[6], authorID, authorUserName, authorEmail, pullNum) +
+ 		"]"
+ 
+ 	repo := models.Repo{
+@@ -2120,33 +2137,51 @@ func TestClient_HideOldComments(t *testing.T) {
+ 	}
+ 
+ 	cases := []struct {
++		name                 string
++		namespace            string
+ 		dir                  string
+ 		processedComments    int
+ 		processedCommentIds  []string
+ 		processedPlanComment []string
+ 	}{
+ 		{
+-			"",
+-			2,
+-			[]string{planCommentIDs[0], planCommentIDs[1]},
+-			[]string{planComments[0], planComments[1]},
++			name:                 "legacy matching",
++			processedComments:    6,
++			processedCommentIds:  []string{planCommentIDs[0], planCommentIDs[1], planCommentIDs[2], planCommentIDs[3], planCommentIDs[4], planCommentIDs[5]},
++			processedPlanComment: []string{planComments[0], planComments[1], planComments[3], planComments[4], planComments[5], planComments[6]},
++		},
++		{
++			name:                 "legacy matching with stack1",
++			dir:                  "stack1",
++			processedComments:    2,
++			processedCommentIds:  []string{planCommentIDs[1], planCommentIDs[2]},
++			processedPlanComment: []string{planComments[1], planComments[3]},
+ 		},
+ 		{
+-			"stack1",
+-			1,
+-			[]string{planCommentIDs[1]},
+-			[]string{planComments[1]},
++			name:                 "legacy matching with stack2",
++			dir:                  "stack2",
++			processedComments:    1,
++			processedCommentIds:  []string{planCommentIDs[3]},
++			processedPlanComment: []string{planComments[4]},
+ 		},
+ 		{
+-			"stack2",
+-			0,
+-			[]string{},
+-			[]string{},
++			name:                 "instance A owns only its comment",
++			namespace:            "instance-a",
++			processedComments:    2,
++			processedCommentIds:  []string{planCommentIDs[2], planCommentIDs[4]},
++			processedPlanComment: []string{planComments[3], planComments[5]},
++		},
++		{
++			name:                 "instance B owns only its comment",
++			namespace:            "instance-b",
++			processedComments:    1,
++			processedCommentIds:  []string{planCommentIDs[3]},
++			processedPlanComment: []string{planComments[4]},
+ 		},
+ 	}
+ 
+ 	for _, c := range cases {
+-		t.Run(c.dir, func(t *testing.T) {
++		t.Run(c.name, func(t *testing.T) {
+ 			gitlabClientUnderTest = true
+ 			defer func() { gitlabClientUnderTest = false }()
+ 			gotNotePutCalls := make([]notePutCallDetails, 0, 1)
+@@ -2198,6 +2233,7 @@ func TestClient_HideOldComments(t *testing.T) {
+ 				Client:  internalClient,
+ 				Version: nil,
+ 			}
++			client.CommentNamespace = common.NewCommentNamespace(c.namespace)
+ 
+ 			err = client.HidePrevCommandComments(logger, repo, pullNum, command.Plan.TitleString(), c.dir)
+ 			Ok(t, err)
+@@ -2208,8 +2244,8 @@ func TestClient_HideOldComments(t *testing.T) {
+ 			for i := 0; i < c.processedComments; i++ {
+ 				Equals(t, c.processedCommentIds[i], gotNotePutCalls[i].noteID)
+ 				Equals(t, summaryHeader, gotNotePutCalls[i].comment[0])
+-				Equals(t, c.processedPlanComment[i], gotNotePutCalls[i].comment[1])
+-				Equals(t, summaryFooter, gotNotePutCalls[i].comment[2])
++				Equals(t, c.processedPlanComment[i], strings.Join(gotNotePutCalls[i].comment[1:len(gotNotePutCalls[i].comment)-2], "\n"))
++				Equals(t, summaryFooter, gotNotePutCalls[i].comment[len(gotNotePutCalls[i].comment)-2])
+ 			}
+ 		})
+ 	}
+diff --git a/server/server.go b/server/server.go
+index 7a4081e..9677eec 100644
+--- a/server/server.go
++++ b/server/server.go
+@@ -184,7 +184,11 @@ func NewServer(userConfig UserConfig, config Config) (*Server, error) {
+ 	var supportedVCSHosts []models.VCSHostType
+ 	var githubClient github.IGithubClient
+ 	var githubAppEnabled bool
+-	var githubConfig github.Config
++	commentNamespace := common.NewCommentNamespace(userConfig.VCSCommentNamespace)
++	githubConfig := github.Config{
++		AllowMergeableBypassApply: userConfig.GithubAllowMergeableBypassApply,
++		CommentNamespace:          commentNamespace,
++	}
+ 	var githubCredentials github.Credentials
+ 	var gitlabClient *gitlab.Client
+ 	var bitbucketCloudClient *bitbucketcloud.Client
+@@ -229,11 +233,6 @@ func NewServer(userConfig UserConfig, config Config) (*Server, error) {
+ 	}
+ 
+ 	if userConfig.GithubUser != "" || userConfig.GithubAppID != 0 {
+-		if userConfig.GithubAllowMergeableBypassApply {
+-			githubConfig = github.Config{
+-				AllowMergeableBypassApply: true,
+-			}
+-		}
+ 		supportedVCSHosts = append(supportedVCSHosts, models.Github)
+ 		if userConfig.GithubUser != "" {
+ 			githubCredentials = &github.UserCredentials{
+@@ -289,6 +288,7 @@ func NewServer(userConfig UserConfig, config Config) (*Server, error) {
+ 			return nil, err
+ 		}
+ 		gitlabClient.StatusRetryEnabled = userConfig.GitlabStatusRetryEnabled
++		gitlabClient.CommentNamespace = commentNamespace
+ 	}
+ 	if userConfig.BitbucketUser != "" {
+ 		if userConfig.BitbucketBaseURL == bitbucketcloud.BaseURL {
+@@ -299,6 +299,7 @@ func NewServer(userConfig UserConfig, config Config) (*Server, error) {
+ 				userConfig.BitbucketToken,
+ 				userConfig.BitbucketApiUser,
+ 				userConfig.AtlantisURL)
++			bitbucketCloudClient.CommentNamespace = commentNamespace
+ 		} else {
+ 			supportedVCSHosts = append(supportedVCSHosts, models.BitbucketServer)
+ 			var err error
+@@ -332,6 +333,7 @@ func NewServer(userConfig UserConfig, config Config) (*Server, error) {
+ 		} else {
+ 			logger.Info("gitea client configured successfully")
+ 		}
++		giteaClient.CommentNamespace = commentNamespace
+ 	}
+ 
+ 	var supportedVCSHostsStr []string
+diff --git a/server/user_config.go b/server/user_config.go
+index 1afde63..2664eba 100644
+--- a/server/user_config.go
++++ b/server/user_config.go
+@@ -137,6 +137,7 @@ type UserConfig struct {
+ 	TFELocalExecutionMode      bool            `mapstructure:"tfe-local-execution-mode"`
+ 	TFEToken                   string          `mapstructure:"tfe-token"`
+ 	VarFileAllowlist           string          `mapstructure:"var-file-allowlist"`
++	VCSCommentNamespace        string          `mapstructure:"vcs-comment-namespace"`
+ 	VCSStatusName              string          `mapstructure:"vcs-status-name"`
+ 	DefaultTFDistribution      string          `mapstructure:"default-tf-distribution"`
+ 	DefaultTFVersion           string          `mapstructure:"default-tf-version"`

@@ -29,7 +29,7 @@
               # for caddy-sso keycloak logins
               "github.com/greenpau/caddy-security@v1.1.62"
             ];
-            hash = "sha256-PshaL6GkOxtx0Z8sm2+tQiyiFRvQaOWV1dLS/dR7g0M=";
+            hash = "sha256-J8DyAZdIEM1aQcdGVYnjYeaTrAdH1WjsU+OXeec1DJI=";
           };
           globalConfig = ''
             metrics
