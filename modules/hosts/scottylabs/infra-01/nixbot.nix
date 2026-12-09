@@ -17,6 +17,7 @@
     let
       domain = "nixbot.scottylabs.org";
       inherit (config.services.nixbot) port;
+      vendorSsh = "/run/nixbot/vendor-ssh";
       systems = [
         "x86_64-linux"
         "aarch64-linux"
@@ -94,7 +95,12 @@
             "--cache-dir"
             "/var/lib/nixbot/eval-cache"
           ];
-          evalWritablePaths = [ "/var/lib/nixbot/eval-cache" ];
+          evalWritablePaths = [
+            "/var/lib/nixbot/eval-cache"
+            # ssh for private tack pins
+            "/etc/ssh"
+            vendorSsh
+          ];
           evalConcurrency = 16;
           # nixbuild's maxJobs
           buildConcurrency = 100;
@@ -207,6 +213,19 @@
             key = "PRIVATE_KEY";
           };
         };
+
+        systemd.services.nixbot.preStart = ''
+          install -d -m 0700 ${vendorSsh}
+          rm -f ${vendorSsh}/id_ed25519
+          install -m 0400 "$CREDENTIALS_DIRECTORY/gitea-ssh-key" ${vendorSsh}/id_ed25519
+        '';
+
+        # vendor key for nixbot's evaluators
+        programs.ssh.extraConfig = ''
+          Match host git.cmu.dev localuser nixbot
+            IdentityFile ${vendorSsh}/id_ed25519
+            IdentitiesOnly yes
+        '';
 
         systemd.tmpfiles.rules = [
           # nixbot only writes its forge netrc at startup
