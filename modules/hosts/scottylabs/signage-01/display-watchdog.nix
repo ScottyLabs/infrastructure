@@ -33,13 +33,14 @@
           echo "Display pipeline stuck ($failures swapchain failures in 10s), saving diagnostics to $dir"
 
           cat /sys/kernel/debug/dri/0/i915_display_info >"$dir/i915_display_info" || true
+          cat /sys/kernel/debug/dri/0/clients >"$dir/drm-clients" || true
           cat /sys/class/drm/card0/error >"$dir/gpu-error" || true
           grep -H . /sys/class/drm/card0-*/{status,enabled,dpms} >"$dir/connectors" || true
           journalctl --since=-30min --output=short-iso --no-pager >"$dir/journal.log"
 
-          # Log why the kernel rejects the buffers
+          # Log DRM ioctls and their errors
           trap 'echo 0 >/sys/module/drm/parameters/debug' EXIT
-          echo 0x1e >/sys/module/drm/parameters/debug
+          echo 0x1f >/sys/module/drm/parameters/debug
           timeout 5 dmesg --follow-new --time-format=iso >"$dir/drm-debug.log" || true
           echo 0 >/sys/module/drm/parameters/debug
 
