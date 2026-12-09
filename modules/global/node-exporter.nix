@@ -34,6 +34,20 @@
       };
     };
 
+  flake.modules.darwin.node-exporter =
+    { lib, pkgs, ... }:
+    {
+      launchd.daemons.node-exporter.serviceConfig = {
+        ProgramArguments = [
+          (lib.getExe pkgs.prometheus-node-exporter)
+          "--web.listen-address=:9100"
+        ];
+        UserName = "nobody";
+        RunAtLoad = true;
+        KeepAlive = true;
+      };
+    };
+
   scottylabs.observability = {
     dashboards = [
       {

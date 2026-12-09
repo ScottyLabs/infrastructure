@@ -46,6 +46,7 @@
       config.flake.modules.darwin.ip-address
       config.flake.modules.darwin.ncro
       config.flake.modules.darwin.nixbuild
+      config.flake.modules.darwin.node-exporter
       config.flake.modules.darwin.shell
       config.flake.modules.darwin.tailnet-client
       inputs.home-manager.darwinModules.home-manager

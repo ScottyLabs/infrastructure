@@ -7,5 +7,7 @@
       sleep.computer = "never";
       restartAfterFreeze = true;
     };
+
+    system.defaults.SoftwareUpdate.AutomaticallyInstallMacOSUpdates = false;
   };
 }

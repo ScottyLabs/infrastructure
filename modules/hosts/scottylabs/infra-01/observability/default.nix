@@ -7,8 +7,11 @@
       hostnames = map (host: host.config.networking.hostName) (
         builtins.attrValues inputs.self.nixosConfigurations
       );
+      darwinHostnames = map (host: host.config.networking.hostName) (
+        builtins.attrValues inputs.self.darwinConfigurations
+      );
 
-      nodeTargets = map (h: "${h}:9100") hostnames;
+      nodeTargets = map (h: "${h}:9100") (hostnames ++ darwinHostnames);
       systemdTargets = map (h: "${h}:9558") hostnames;
       cadvisorTargets = map (h: "${h}:4194") hostnames;
     in
