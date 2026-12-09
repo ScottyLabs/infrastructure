@@ -2,7 +2,7 @@
 {
   flake.modules.darwin.scottylabs-mac-02.imports = with config.flake.modules.darwin; [
     # Platform
-    darwin
+    occ
 
     # Common
     darwin-builder

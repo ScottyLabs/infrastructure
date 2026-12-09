@@ -35,4 +35,15 @@
         };
       };
     };
+
+  flake.modules.darwin.occ =
+    { lib, ... }:
+    {
+      imports = [ config.flake.modules.darwin.darwin ];
+
+      # thermal collector hangs on vmapple guests
+      launchd.daemons.node-exporter.serviceConfig.ProgramArguments = lib.mkAfter [
+        "--no-collector.thermal"
+      ];
+    };
 }
