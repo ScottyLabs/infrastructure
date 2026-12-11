@@ -8,7 +8,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
 
     let synced = data
-        .grouper
+        .groups
         .iter()
         .map(|(name, group)| (format!("{name}@andrew.cmu.edu"), group.kind));
     let projects = data

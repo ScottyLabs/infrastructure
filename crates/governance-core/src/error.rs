@@ -20,8 +20,8 @@ pub enum GovernanceError {
     #[error("missing committees.yaml in {0}")]
     MissingCommitteesFile(PathBuf),
 
-    #[error("missing grouper.yaml in {0}")]
-    MissingGrouperFile(PathBuf),
+    #[error("missing groups.yaml in {0}")]
+    MissingGroupsFile(PathBuf),
 
     #[error("no team files found in {0}")]
     NoTeamFiles(PathBuf),

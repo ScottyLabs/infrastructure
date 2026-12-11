@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use governance_schema::committees::CommitteesFile;
-use governance_schema::grouper::GrouperFile;
+use governance_schema::groups::GroupsFile;
 use governance_schema::team::{Repo, TeamFile};
 use governance_schema::tech::{TechConfig, TechFile};
 use serde::de::DeserializeOwned;
@@ -13,7 +13,7 @@ use crate::error::GovernanceError;
 pub struct GovernanceData {
     pub tech: TechConfig,
     pub committees: CommitteesFile,
-    pub grouper: GrouperFile,
+    pub groups: GroupsFile,
     pub teams: Vec<TeamFile>,
 }
 
@@ -21,7 +21,7 @@ impl GovernanceData {
     pub fn load(data_dir: &Path) -> Result<Self, GovernanceError> {
         let tech = load_tech(data_dir)?;
         let mut committees = load_committees(data_dir)?;
-        let grouper = load_grouper(data_dir)?;
+        let groups = load_groups(data_dir)?;
         let mut teams = load_teams(data_dir)?;
         normalize_andrew_ids(&mut committees, &mut teams);
 
@@ -33,7 +33,7 @@ impl GovernanceData {
         Ok(Self {
             tech,
             committees,
-            grouper,
+            groups,
             teams,
         })
     }
@@ -90,10 +90,10 @@ fn load_committees(data_dir: &Path) -> Result<CommitteesFile, GovernanceError> {
     read_yaml(&path)
 }
 
-fn load_grouper(data_dir: &Path) -> Result<GrouperFile, GovernanceError> {
-    let path = data_dir.join("grouper.yaml");
+fn load_groups(data_dir: &Path) -> Result<GroupsFile, GovernanceError> {
+    let path = data_dir.join("groups.yaml");
     if !path.exists() {
-        return Err(GovernanceError::MissingGrouperFile(data_dir.to_path_buf()));
+        return Err(GovernanceError::MissingGroupsFile(data_dir.to_path_buf()));
     }
     read_yaml(&path)
 }

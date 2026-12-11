@@ -55,7 +55,7 @@ Replies sent with "Reply all" also reach the group, so other members see them.
 
 ## Organization groups
 
-Each group in [`data/grouper.yaml`](https://git.cmu.dev/ScottyLabs/governance/src/branch/main/data/grouper.yaml) gets its members from one or more [Grouper](../grouper.md) groups in `members` and its settings from its `kind`.
+Each group in [`data/groups.yaml`](https://git.cmu.dev/ScottyLabs/governance/src/branch/main/data/groups.yaml) gets its members from one or more [Grouper](../grouper.md) groups in `members` and its settings from its `kind`.
 
 ```yaml
 sl-members:

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use governance_core::loader::GovernanceData;
 use governance_schema::committees::{Committee, Role};
-use governance_schema::grouper::Source;
+use governance_schema::groups::Source;
 use governance_schema::team::{GoogleGroupKind, Repo, Team};
 use serde_json::{Value, json};
 
@@ -46,7 +46,7 @@ pub fn generate(data: &GovernanceData) -> Result<TfJsonFile, String> {
 
     let tech_director = tech.director;
 
-    for (name, group) in &data.grouper {
+    for (name, group) in &data.groups {
         if let Source::Nested(paths) = &group.members {
             let nested = paths
                 .iter()
@@ -59,7 +59,7 @@ pub fn generate(data: &GovernanceData) -> Result<TfJsonFile, String> {
     // Every synced Google Group is owned and managed by access:sl-admin
     let sl_admin = g.existing_group("access:sl-admin")?;
 
-    for (name, group) in &data.grouper {
+    for (name, group) in &data.groups {
         let members = match &group.members {
             Source::Group(path) => g.existing_group(path)?,
             Source::Nested(_) => group_ref(&format!("access:{name}")),
@@ -252,7 +252,7 @@ impl Grouper {
         let groups = self.tf.resource.get("grouper_group");
         if !groups.is_some_and(|groups| groups.contains_key(&key(path))) {
             return Err(format!(
-                "grouper.yaml: governance doesn't create a group at {path}"
+                "groups.yaml: governance doesn't create a group at {path}"
             ));
         }
 

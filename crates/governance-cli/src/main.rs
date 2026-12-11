@@ -213,7 +213,7 @@ fn cmd_schema(output_dir: &Path) -> anyhow::Result<()> {
 }
 
 fn schemas() -> serde_json::Result<[(&'static str, String); 4]> {
-    use governance_schema::{committees, grouper, team, tech};
+    use governance_schema::{committees, groups, team, tech};
 
     Ok([
         (
@@ -229,8 +229,8 @@ fn schemas() -> serde_json::Result<[(&'static str, String); 4]> {
             serde_json::to_string_pretty(&schemars::schema_for!(committees::CommitteesFile))?,
         ),
         (
-            "grouper.schema.json",
-            serde_json::to_string_pretty(&schemars::schema_for!(grouper::GrouperFile))?,
+            "groups.schema.json",
+            serde_json::to_string_pretty(&schemars::schema_for!(groups::GroupsFile))?,
         ),
     ])
 }

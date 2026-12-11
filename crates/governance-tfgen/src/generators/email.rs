@@ -45,7 +45,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
         .collect();
 
     let routes: Vec<Route> = data
-        .grouper
+        .groups
         .iter()
         .flat_map(|(name, group)| {
             group.aliases.iter().filter_map(move |address| {

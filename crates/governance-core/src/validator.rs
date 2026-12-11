@@ -202,7 +202,7 @@ fn google_group_email_valid(email: &str) -> bool {
 
 fn validate_google_groups(data: &GovernanceData, errors: &mut Vec<ValidationError>) {
     let mut seen: HashSet<String> = data
-        .grouper
+        .groups
         .keys()
         .map(|name| format!("{name}@andrew.cmu.edu"))
         .collect();
@@ -251,7 +251,7 @@ fn validate_email(data: &GovernanceData, errors: &mut Vec<ValidationError>) {
     let mut seen = HashSet::new();
 
     let organization_contacts: HashSet<String> = data
-        .grouper
+        .groups
         .iter()
         .filter(|(_, group)| group.kind == GoogleGroupKind::Contact)
         .map(|(name, _)| format!("{name}@andrew.cmu.edu"))
@@ -317,7 +317,7 @@ fn validate_aliases(data: &GovernanceData, errors: &mut Vec<ValidationError>) {
         .collect();
 
     let mut seen = HashSet::new();
-    for (name, group) in &data.grouper {
+    for (name, group) in &data.groups {
         if !group.aliases.is_empty() && group.kind != GoogleGroupKind::Contact {
             errors.push(ValidationError::AliasedGroupNotContact(name.clone()));
         }

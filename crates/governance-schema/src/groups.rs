@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::team::GoogleGroupKind;
 
 /// Google Group name to the Grouper group it's synced from
-pub type GrouperFile = BTreeMap<String, SyncedGroup>;
+pub type GroupsFile = BTreeMap<String, SyncedGroup>;
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
