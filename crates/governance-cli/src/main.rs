@@ -6,9 +6,12 @@ use clap::{Parser, Subcommand};
 
 use governance_core::loader::GovernanceData;
 use governance_core::validator;
+use governance_schema::groups::Source;
 use governance_tfgen::axes;
 use governance_tfgen::codeowners;
+use governance_tfgen::generators::grouper;
 use governance_tfgen::projects;
+use serde_json::json;
 
 const CODEOWNERS: &str = ".forgejo/CODEOWNERS";
 const SCHEMAS_DIR: &str = "schemas";
@@ -102,7 +105,7 @@ fn main() -> anyhow::Result<()> {
         Command::Validate { only } => cmd_validate(&cli.data_dir, only),
         Command::Generate { output_dir } => cmd_generate(&cli.data_dir, &output_dir),
         Command::Atlantis { base, output_dir } => cmd_atlantis(&output_dir, base.as_deref()),
-        Command::Schema { output_dir } => cmd_schema(&output_dir),
+        Command::Schema { output_dir } => cmd_schema(&cli.data_dir, &output_dir),
         Command::GenerateBridgeIdentityMap { output } => {
             cmd_bridge_identity_map(&cli.data_dir, &output)
         }
@@ -127,6 +130,7 @@ fn cmd_validate(data_dir: &Path, only: Option<Checks>) -> anyhow::Result<()> {
                 .iter()
                 .map(ToString::to_string),
         );
+        errors.extend(unknown_grouper_groups(&data));
         errors.extend(stale_generated_files(&data)?);
     }
     if only != Some(Checks::Offline) {
@@ -148,8 +152,31 @@ fn cmd_validate(data_dir: &Path, only: Option<Checks>) -> anyhow::Result<()> {
     Ok(())
 }
 
+fn unknown_grouper_groups(data: &GovernanceData) -> Vec<String> {
+    let known = grouper::group_paths(data);
+
+    let mut errors = Vec::new();
+    for (name, group) in &data.groups {
+        let fields = [
+            ("members", Some(&group.members)),
+            ("managers", group.managers.as_ref()),
+        ];
+        for (field, source) in fields {
+            for path in source.into_iter().flat_map(Source::paths) {
+                if !known.contains(path) {
+                    errors.push(format!(
+                        "groups.yaml: {name} {field}: unknown Grouper group {path}"
+                    ));
+                }
+            }
+        }
+    }
+
+    errors
+}
+
 fn stale_generated_files(data: &GovernanceData) -> anyhow::Result<Vec<String>> {
-    let expected = schemas()?
+    let expected = schemas(data)?
         .into_iter()
         .map(|(name, schema)| (Path::new(SCHEMAS_DIR).join(name), schema))
         .chain([(
@@ -201,10 +228,11 @@ fn cmd_atlantis(generated_dir: &Path, base: Option<&Path>) -> anyhow::Result<()>
     Ok(())
 }
 
-fn cmd_schema(output_dir: &Path) -> anyhow::Result<()> {
+fn cmd_schema(data_dir: &Path, output_dir: &Path) -> anyhow::Result<()> {
+    let data = GovernanceData::load(data_dir)?;
     std::fs::create_dir_all(output_dir)?;
 
-    for (name, schema) in schemas()? {
+    for (name, schema) in schemas(&data)? {
         std::fs::write(output_dir.join(name), schema)?;
     }
 
@@ -212,8 +240,8 @@ fn cmd_schema(output_dir: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn schemas() -> serde_json::Result<[(&'static str, String); 4]> {
-    use governance_schema::{committees, groups, team, tech};
+fn schemas(data: &GovernanceData) -> serde_json::Result<[(&'static str, String); 4]> {
+    use governance_schema::{committees, team, tech};
 
     Ok([
         (
@@ -228,11 +256,30 @@ fn schemas() -> serde_json::Result<[(&'static str, String); 4]> {
             "committees.schema.json",
             serde_json::to_string_pretty(&schemars::schema_for!(committees::CommitteesFile))?,
         ),
-        (
-            "groups.schema.json",
-            serde_json::to_string_pretty(&schemars::schema_for!(groups::GroupsFile))?,
-        ),
+        ("groups.schema.json", groups_schema(data)?),
     ])
+}
+
+/// Limits `members` and `managers` to the groups governance creates
+fn groups_schema(data: &GovernanceData) -> serde_json::Result<String> {
+    let mut schema =
+        serde_json::to_value(schemars::schema_for!(governance_schema::groups::GroupsFile))?;
+
+    let defs = &mut schema["$defs"];
+    defs["GrouperGroup"] = json!({
+        "description": "Grouper group",
+        "type": "string",
+        "enum": grouper::group_paths(data),
+        "errorMessage": "Unknown Grouper group",
+    });
+    defs["Source"] = json!({
+        "anyOf": [
+            { "$ref": "#/$defs/GrouperGroup" },
+            { "type": "array", "items": { "$ref": "#/$defs/GrouperGroup" } },
+        ],
+    });
+
+    serde_json::to_string_pretty(&schema)
 }
 
 fn cmd_bridge_identity_map(data_dir: &Path, output: &Path) -> anyhow::Result<()> {

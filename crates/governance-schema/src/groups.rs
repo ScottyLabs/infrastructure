@@ -13,7 +13,7 @@ pub type GroupsFile = BTreeMap<String, SyncedGroup>;
 pub struct SyncedGroup {
     /// Several groups are nested in a new access:<name> group
     pub members: Source,
-    /// Managers beside access:sl-admin
+    /// Groups added as managers beside access:sl-admin
     pub managers: Option<Source>,
     pub kind: GoogleGroupKind,
     /// Forwarded addresses, with *@scottylabs.org as the catch-all
@@ -26,4 +26,13 @@ pub struct SyncedGroup {
 pub enum Source {
     Group(String),
     Nested(Vec<String>),
+}
+
+impl Source {
+    pub fn paths(&self) -> &[String] {
+        match self {
+            Self::Group(path) => std::slice::from_ref(path),
+            Self::Nested(paths) => paths,
+        }
+    }
 }

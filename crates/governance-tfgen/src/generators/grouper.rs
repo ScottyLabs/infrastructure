@@ -12,94 +12,31 @@ const ROOT: &str = "Community:Department:ScottyLabs";
 const GOOGLE_GROUPS_ROOT: &str = "Apps:GoogleApps:andrew.cmu.edu:Groups";
 
 pub fn generate(data: &GovernanceData) -> Result<TfJsonFile, String> {
-    let mut g = Grouper::default();
-
-    g.folder("ref", None);
-    g.folder("ref:roles", None);
-    g.folder("ref:committees", None);
-    let director = g.leaf(
-        "ref:roles:director",
-        None,
-        [data.committees.director.as_str()],
-    );
-
-    let tech = g.tech(data);
-    let mut members = vec![tech.members];
-    let mut directors = vec![director.clone(), tech.director.clone()];
-    let mut officers = vec![director, tech.roles.clone()];
-
-    for (slug, committee) in &data.committees.committees.other {
-        let c = g.committee(slug, committee);
-        members.push(c.members);
-        directors.push(c.director);
-        officers.push(c.roles);
-    }
-
-    g.rollup("ref:members", members);
-    g.rollup("ref:roles:exec", directors);
-    g.rollup("ref:roles:officers", officers);
-
-    g.folder("access", None);
-    let mut google_play = vec![tech.director.clone()];
-    google_play.extend(tech.google_play);
-    g.rollup("access:google-play", google_play);
-
-    let tech_director = tech.director;
-
-    for (name, group) in &data.groups {
-        if let Source::Nested(paths) = &group.members {
-            let nested = paths
-                .iter()
-                .map(|path| g.existing_group(path))
-                .collect::<Result<Vec<_>, _>>()?;
-            g.rollup(&format!("access:{name}"), nested);
-        }
-    }
-
-    // Every synced Google Group is owned and managed by access:sl-admin
-    let sl_admin = g.existing_group("access:sl-admin")?;
-
-    for (name, group) in &data.groups {
-        let members = match &group.members {
-            Source::Group(path) => g.existing_group(path)?,
-            Source::Nested(_) => group_ref(&format!("access:{name}")),
-        };
-
-        let mut managers = vec![sl_admin.clone()];
-        let extra = match &group.managers {
-            Some(Source::Group(path)) => std::slice::from_ref(path),
-            Some(Source::Nested(paths)) => paths.as_slice(),
-            None => &[],
-        };
-        for path in extra {
-            managers.push(g.existing_group(path)?);
-        }
-
-        g.google_group(name, &members, managers, &sl_admin);
-    }
-
-    for file in &data.teams {
-        for project in &file.team.projects {
-            for group in project.google_groups.iter().filter(|g| !g.manual) {
-                let name = group.email.split('@').next().unwrap_or_default();
-                let path = format!("ref:committees:tech:teams:{}:members", project.group.slug);
-                let members = g.existing_group(&path)?;
-
-                let managers = match group.kind {
-                    GoogleGroupKind::Contact => vec![tech_director.clone()],
-                    GoogleGroupKind::Discussion | GoogleGroupKind::Announce => {
-                        vec![tech_director.clone(), members.clone()]
-                    }
-                };
-                g.google_group(name, &members, managers, &sl_admin);
-            }
-        }
-    }
+    let mut g = Grouper::new(data);
+    g.access_groups(data)?;
+    g.google_groups(data)?;
 
     Ok(g.tf)
 }
 
-/// References to the groups of a committee that `ref` and `access` nest
+/// Groups that groups.yaml's `members` and `managers` can name
+pub fn group_paths(data: &GovernanceData) -> BTreeSet<String> {
+    let mut paths = Grouper::new(data).paths;
+    paths.extend(nested_access(data).map(|(path, _)| path));
+
+    paths
+}
+
+/// Each `access:<name>` group and the groups it combines
+fn nested_access(data: &GovernanceData) -> impl Iterator<Item = (String, &[String])> {
+    data.groups
+        .iter()
+        .filter_map(|(name, group)| match &group.members {
+            Source::Nested(paths) => Some((format!("access:{name}"), paths.as_slice())),
+            Source::Group(_) => None,
+        })
+}
+
 struct CommitteeGroups {
     members: String,
     director: String,
@@ -124,9 +61,99 @@ struct TechProject<'a> {
 #[derive(Default)]
 struct Grouper {
     tf: TfJsonFile,
+    paths: BTreeSet<String>,
 }
 
 impl Grouper {
+    /// Every group that comes from committees.yaml and the team files
+    fn new(data: &GovernanceData) -> Self {
+        let mut g = Self::default();
+
+        g.folder("ref", None);
+        g.folder("ref:roles", None);
+        g.folder("ref:committees", None);
+        let director = g.leaf(
+            "ref:roles:director",
+            None,
+            [data.committees.director.as_str()],
+        );
+
+        let tech = g.tech(data);
+        let mut members = vec![tech.members];
+        let mut directors = vec![director.clone(), tech.director.clone()];
+        let mut officers = vec![director, tech.roles];
+
+        for (slug, committee) in &data.committees.committees.other {
+            let c = g.committee(slug, committee);
+            members.push(c.members);
+            directors.push(c.director);
+            officers.push(c.roles);
+        }
+
+        g.rollup("ref:members", members);
+        g.rollup("ref:roles:exec", directors);
+        g.rollup("ref:roles:officers", officers);
+
+        g.folder("access", None);
+        let mut google_play = vec![tech.director];
+        google_play.extend(tech.google_play);
+        g.rollup("access:google-play", google_play);
+
+        g
+    }
+
+    fn access_groups(&mut self, data: &GovernanceData) -> Result<(), String> {
+        for (path, nested) in nested_access(data) {
+            let nested = nested
+                .iter()
+                .map(|nested| self.existing_group(nested))
+                .collect::<Result<Vec<_>, _>>()?;
+            self.rollup(&path, nested);
+        }
+
+        Ok(())
+    }
+
+    /// Sets each Google Group's owners, managers, and members through Grouper
+    fn google_groups(&mut self, data: &GovernanceData) -> Result<(), String> {
+        let sl_admin = self.existing_group("access:sl-admin")?;
+        let tech_director = self.existing_group("ref:committees:tech:roles:director")?;
+
+        for (name, group) in &data.groups {
+            let members = match &group.members {
+                Source::Group(path) => self.existing_group(path)?,
+                Source::Nested(_) => group_ref(&format!("access:{name}")),
+            };
+
+            let mut managers = vec![sl_admin.clone()];
+            for path in group.managers.iter().flat_map(Source::paths) {
+                managers.push(self.existing_group(path)?);
+            }
+
+            self.google_group(name, &members, managers, &sl_admin);
+        }
+
+        for file in &data.teams {
+            for project in &file.team.projects {
+                for group in project.google_groups.iter().filter(|g| !g.manual) {
+                    let name = group.email.split('@').next().unwrap_or_default();
+                    let path = format!("ref:committees:tech:teams:{}:members", project.group.slug);
+                    let members = self.existing_group(&path)?;
+
+                    let managers = match group.kind {
+                        GoogleGroupKind::Contact => vec![tech_director.clone()],
+                        GoogleGroupKind::Discussion | GoogleGroupKind::Announce => {
+                            vec![tech_director.clone(), members.clone()]
+                        }
+                    };
+                    self.google_group(name, &members, managers, &sl_admin);
+                }
+            }
+        }
+
+        Ok(())
+    }
+
     fn committee(&mut self, slug: &str, committee: &Committee) -> CommitteeGroups {
         let base = format!("ref:committees:{slug}");
         self.folder(&base, Some(&committee.name));
@@ -247,10 +274,8 @@ impl Grouper {
         self.tf.add_resource("grouper_folder", &key(path), body);
     }
 
-    /// Reference to a group governance creates
     fn existing_group(&self, path: &str) -> Result<String, String> {
-        let groups = self.tf.resource.get("grouper_group");
-        if !groups.is_some_and(|groups| groups.contains_key(&key(path))) {
+        if !self.paths.contains(path) {
             return Err(format!(
                 "groups.yaml: governance doesn't create a group at {path}"
             ));
@@ -259,7 +284,7 @@ impl Grouper {
         Ok(group_ref(path))
     }
 
-    /// A group whose members are edited in the Grouper UI
+    /// A group whose members governance doesn't set
     fn group(&mut self, path: &str, display: Option<&str>) -> String {
         let (folder, _) = path.rsplit_once(':').expect("groups are inside a folder");
         let mut body = json!({
@@ -270,6 +295,7 @@ impl Grouper {
             body["display_extension"] = json!(display);
         }
         self.tf.add_resource("grouper_group", &key(path), body);
+        self.paths.insert(path.to_string());
         group_ref(path)
     }
 
@@ -300,7 +326,7 @@ impl Grouper {
         group
     }
 
-    /// Owners, managers, and members of a Google Group
+    /// Owners, managers, and members of a Google Group, with scottylabs-svc as an owner and manager
     fn google_group(&mut self, name: &str, members: &str, managers: Vec<String>, admins: &str) {
         let svc = json!({ "ldap": ["scottylabs-svc"] });
         let owners = json!({ "groups": [admins], "subjects": svc });
@@ -362,7 +388,7 @@ fn group_ref(path: &str) -> String {
     format!("${{grouper_group.{}.id}}", key(path))
 }
 
-// The resource key inside a `${grouper_group.<key>.id}` reference
+/// The resource key inside a `${grouper_group.<key>.id}` reference
 fn ref_key(group: &str) -> &str {
     group
         .trim_start_matches("${grouper_group.")
