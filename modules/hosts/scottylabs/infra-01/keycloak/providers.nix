@@ -125,6 +125,28 @@ in
           default_scopes = "openid profile email";
         };
 
+        resource.keycloak_authentication_flow.ldap_users_only = {
+          realm_id = "\${data.keycloak_realm.scottylabs.id}";
+          alias = "LDAP users only";
+          description = "Link a brokered login to its existing LDAP user";
+        };
+
+        resource.keycloak_authentication_execution.ldap_users_only_detect = {
+          realm_id = "\${data.keycloak_realm.scottylabs.id}";
+          parent_flow_alias = "\${keycloak_authentication_flow.ldap_users_only.alias}";
+          authenticator = "idp-detect-existing-broker-user";
+          requirement = "REQUIRED";
+          priority = 10;
+        };
+
+        resource.keycloak_authentication_execution.ldap_users_only_link = {
+          realm_id = "\${data.keycloak_realm.scottylabs.id}";
+          parent_flow_alias = "\${keycloak_authentication_flow.ldap_users_only.alias}";
+          authenticator = "idp-auto-link";
+          requirement = "REQUIRED";
+          priority = 20;
+        };
+
         resource.keycloak_oidc_identity_provider.cmu = {
           realm = "\${data.keycloak_realm.scottylabs.id}";
           alias = "cmu";
@@ -133,7 +155,7 @@ in
           store_token = true;
           trust_email = true;
           sync_mode = "IMPORT";
-          first_broker_login_flow_alias = "Auto-link LDAP users";
+          first_broker_login_flow_alias = "\${keycloak_authentication_flow.ldap_users_only.alias}";
           post_broker_login_flow_alias = "SAML post login";
           backchannel_supported = false;
           validate_signature = true;
@@ -168,7 +190,7 @@ in
           hide_on_login_page = true;
           sync_mode = "FORCE";
           gui_order = "7";
-          first_broker_login_flow_alias = "Auto-link LDAP users";
+          first_broker_login_flow_alias = "\${keycloak_authentication_flow.ldap_users_only.alias}";
           post_broker_login_flow_alias = "SAML post login";
           entity_id = "https://idp.scottylabs.org/realms/scottylabs";
           single_sign_on_service_url = "https://login.cmu.edu/idp/profile/SAML2/POST/SSO";
