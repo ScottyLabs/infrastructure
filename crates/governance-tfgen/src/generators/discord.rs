@@ -5,48 +5,59 @@ use governance_core::org::services;
 use governance_schema::team::TeamFile;
 use serde_json::json;
 
-use super::identities;
+use super::{grouper, identities};
 use crate::tf_json::TfJsonFile;
 
 pub fn generate(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    let Some(comm) = data.tech.communication.as_ref() else {
-        return tf;
-    };
     let guild = services::DISCORD.account;
+    let team_groups = grouper::team_groups(data);
 
-    // "Tech" role for all members
-    tf.add_resource(
-        "discord_role",
-        "tech",
-        json!({
-            "server_id": guild,
-            "name": "Tech",
-        }),
-    );
-
-    // Tech role gives access to hub channel
-    tf.add_resource(
-        "discord_channel_permission",
-        "tech_hub",
-        json!({
-            "channel_id": comm.discord_hub_channel_id,
-            "type": "role",
-            "overwrite_id": "${discord_role.tech.id}",
-            "allow": 1024,
-        }),
-    );
-
-    // user_key -> ordered list of role expressions; one resource per user.
     let mut roles_by_user: BTreeMap<String, Vec<String>> = BTreeMap::new();
 
-    // Tech role for everyone
-    for username in data.all_members() {
-        let key = username.replace('-', "_");
-        roles_by_user
-            .entry(key)
-            .or_default()
-            .push("${discord_role.tech.id}".to_string());
+    for (name, group) in &data.groups {
+        let Some(role_name) = &group.discord_role else {
+            continue;
+        };
+        let role_key = role_name.to_lowercase().replace(' ', "_");
+
+        tf.add_resource(
+            "discord_role",
+            &role_key,
+            json!({
+                "server_id": guild,
+                "name": role_name,
+            }),
+        );
+
+        let role_ref = format!("${{discord_role.{role_key}.id}}");
+        let channels = data
+            .tech
+            .communication
+            .channels
+            .iter()
+            .filter(|c| c.members.as_ref() == Some(name));
+        for channel in channels {
+            let Some(discord) = &channel.discord else {
+                continue;
+            };
+            tf.add_resource(
+                "discord_channel_permission",
+                &format!("{role_key}_{}", channel.slug),
+                json!({
+                    "channel_id": discord,
+                    "type": "role",
+                    "overwrite_id": role_ref,
+                    "allow": 1024,
+                }),
+            );
+        }
+
+        let members = grouper::team_members(&team_groups, group);
+        for username in members.into_iter().flatten() {
+            let key = username.replace('-', "_");
+            roles_by_user.entry(key).or_default().push(role_ref.clone());
+        }
     }
 
     // Per-team roles
@@ -83,23 +94,6 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
             let key = username.replace('-', "_");
             roles_by_user.entry(key).or_default().push(role_ref.clone());
         }
-    }
-
-    // "Tech Lead" role for all team and project leads
-    tf.add_resource(
-        "discord_role",
-        "tech_lead",
-        json!({
-            "server_id": guild,
-            "name": "Tech Lead",
-        }),
-    );
-    for lead in data.all_leads() {
-        let key = lead.replace('-', "_");
-        roles_by_user
-            .entry(key)
-            .or_default()
-            .push("${discord_role.tech_lead.id}".to_string());
     }
 
     for (user_key, role_ids) in roles_by_user {

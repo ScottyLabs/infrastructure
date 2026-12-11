@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use governance_core::loader::GovernanceData;
 use governance_core::org::{cmu, services};
 use governance_schema::committees::{Committee, Role};
-use governance_schema::groups::Source;
+use governance_schema::groups::{Source, SyncedGroup};
 use governance_schema::team::{GoogleGroupKind, Repo, Team};
 use serde_json::{Value, json};
 
@@ -26,6 +26,30 @@ pub fn group_paths(data: &GovernanceData) -> BTreeSet<String> {
     paths.extend(nested_access(data).map(|(path, _)| path));
 
     paths
+}
+
+/// Members of each group made up only of team members
+pub fn team_groups(data: &GovernanceData) -> BTreeMap<String, BTreeSet<String>> {
+    let g = Grouper::new(data);
+
+    g.paths
+        .iter()
+        .filter_map(|path| {
+            let members = g.team_members.get(&group_ref(path))?;
+            Some((path.clone(), members.clone()))
+        })
+        .collect()
+}
+
+/// Team members of a groups.yaml entry backed by one team group
+pub fn team_members<'a>(
+    team_groups: &'a BTreeMap<String, BTreeSet<String>>,
+    group: &SyncedGroup,
+) -> Option<&'a BTreeSet<String>> {
+    match &group.members {
+        Source::Group(path) => team_groups.get(path),
+        Source::Nested(_) => None,
+    }
 }
 
 /// Each `access:<name>` group and the groups it combines
@@ -63,6 +87,7 @@ struct TechProject<'a> {
 struct Grouper {
     tf: TfJsonFile,
     paths: BTreeSet<String>,
+    team_members: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Grouper {
@@ -157,8 +182,10 @@ impl Grouper {
 
     fn committee(&mut self, slug: &str, committee: &Committee) -> CommitteeGroups {
         let base = format!("ref:committees:{slug}");
+
         self.folder(&base, Some(&committee.name));
         self.folder(&format!("{base}:roles"), None);
+
         let general = self.group(&format!("{base}:general"), None);
         let director = self.leaf(
             &format!("{base}:roles:director"),
@@ -176,8 +203,10 @@ impl Grouper {
         }
         for (team_slug, team) in &committee.teams {
             let team_base = format!("{base}:teams:{team_slug}");
+
             self.folder(&team_base, Some(&team.name));
             self.folder(&format!("{team_base}:roles"), None);
+
             let team_general = self.group(&format!("{team_base}:general"), None);
             self.privileges(&team_general, &director);
 
@@ -192,6 +221,7 @@ impl Grouper {
 
         let all = self.rollup(&format!("{base}:roles:all"), roles);
         members.push(all.clone());
+
         CommitteeGroups {
             members: self.rollup(&format!("{base}:members"), members),
             director,
@@ -202,10 +232,12 @@ impl Grouper {
     fn tech(&mut self, data: &GovernanceData) -> TechGroups {
         let base = "ref:committees:tech";
         let tech_director = data.tech_director();
+
         self.folder(base, Some(&data.committees.committees.tech.name));
         self.folder(&format!("{base}:roles"), None);
         self.folder(&format!("{base}:teams"), None);
-        let director = self.leaf(&format!("{base}:roles:director"), None, [tech_director]);
+
+        let director = self.team_leaf(&format!("{base}:roles:director"), [tech_director]);
 
         let mut roles = vec![director.clone()];
         let mut members = Vec::new();
@@ -220,19 +252,21 @@ impl Grouper {
                 .iter()
                 .map(String::as_str)
                 .filter(|l| *l != tech_director);
-            let lead = self.leaf(&format!("{base}:roles:{slug}-lead"), None, leads);
+            let lead = self.team_leaf(&format!("{base}:roles:{slug}-lead"), leads);
             roles.push(lead.clone());
 
             for project in tech_projects(team) {
                 let project_base = format!("{base}:teams:{}", project.slug);
                 self.folder(&project_base, Some(project.name));
+
                 let general = project
                     .people
                     .into_iter()
                     .filter(|p| !team.leads.contains(*p));
-                let general = self.leaf(&format!("{project_base}:general"), None, general);
+                let general = self.team_leaf(&format!("{project_base}:general"), general);
                 let nested = vec![general, lead.clone(), director.clone()];
                 let project_members = self.rollup(&format!("{project_base}:members"), nested);
+
                 if project
                     .repos
                     .iter()
@@ -246,6 +280,7 @@ impl Grouper {
 
         let all = self.rollup(&format!("{base}:roles:all"), roles);
         members.push(all.clone());
+
         TechGroups {
             members: self.rollup(&format!("{base}:members"), members),
             director,
@@ -316,12 +351,30 @@ impl Grouper {
         group
     }
 
+    /// A group of team members
+    fn team_leaf<'a>(&mut self, path: &str, members: impl IntoIterator<Item = &'a str>) -> String {
+        let members: BTreeSet<&str> = members.into_iter().collect();
+        let group = self.leaf(path, None, members.iter().copied());
+        let members = members.into_iter().map(String::from).collect();
+        self.team_members.insert(group.clone(), members);
+        group
+    }
+
     /// A group that only nests other groups
     fn rollup(&mut self, path: &str, groups: Vec<String>) -> String {
+        let team_members = groups
+            .iter()
+            .map(|g| self.team_members.get(g))
+            .collect::<Option<Vec<_>>>()
+            .map(|sets| sets.into_iter().flatten().cloned().collect());
+
         let group = self.group(path, None);
         let body = json!({ "group": group, "groups": groups });
         self.tf
             .add_resource("grouper_group_members", &key(path), body);
+        if let Some(members) = team_members {
+            self.team_members.insert(group.clone(), members);
+        }
         group
     }
 

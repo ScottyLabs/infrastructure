@@ -2,34 +2,32 @@ use governance_core::loader::GovernanceData;
 use governance_schema::team::TeamFile;
 use serde_json::json;
 
-use super::identities;
+use super::{grouper, identities};
 use crate::tf_json::TfJsonFile;
 
 pub fn generate(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    let Some(comm) = &data.tech.communication else {
-        return tf;
-    };
+    let team_groups = grouper::team_groups(data);
 
-    let hub_channel = &comm.slack_hub_channel_id;
+    for channel in &data.tech.communication.channels {
+        let (Some(slack), Some(name)) = (&channel.slack, &channel.members) else {
+            continue;
+        };
+        let members = data
+            .groups
+            .get(name)
+            .and_then(|group| grouper::team_members(&team_groups, group));
 
-    for username in data.all_members() {
-        let key = username.replace('-', "_");
-        let slack_id = identities::identity_link(&key, "slack_id");
-
-        emit_channel_invite(&mut tf, &format!("slack_hub_{key}"), hub_channel, &slack_id);
-    }
-
-    let leads_channel = &comm.slack_leads_channel_id;
-    for lead in data.all_leads() {
-        let key = lead.replace('-', "_");
-        let slack_id = identities::identity_link(&key, "slack_id");
-        emit_channel_invite(
-            &mut tf,
-            &format!("slack_leads_{key}"),
-            leads_channel,
-            &slack_id,
-        );
+        for username in members.into_iter().flatten() {
+            let key = username.replace('-', "_");
+            let slack_id = identities::identity_link(&key, "slack_id");
+            emit_channel_invite(
+                &mut tf,
+                &format!("slack_{}_{key}", channel.slug),
+                slack,
+                &slack_id,
+            );
+        }
     }
 
     for team in &data.teams {

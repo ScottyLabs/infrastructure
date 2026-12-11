@@ -19,6 +19,8 @@ pub struct SyncedGroup {
     /// Forwarded addresses, with *@scottylabs.org as the catch-all
     #[serde(default)]
     pub aliases: Vec<String>,
+    /// Discord role given to the group's members
+    pub discord_role: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]

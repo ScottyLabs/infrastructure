@@ -122,6 +122,7 @@ fn cmd_validate(data_dir: &Path, only: Option<Checks>) -> anyhow::Result<()> {
                 .map(ToString::to_string),
         );
         errors.extend(unknown_grouper_groups(&data));
+        errors.extend(invalid_audiences(&data));
         errors.extend(stale_generated_files(&data)?);
     }
     if only != Some(Checks::Offline) {
@@ -163,6 +164,46 @@ fn unknown_grouper_groups(data: &GovernanceData) -> Vec<String> {
                 }
             }
         }
+    }
+
+    errors
+}
+
+fn invalid_audiences(data: &GovernanceData) -> Vec<String> {
+    let team_groups = grouper::team_groups(data);
+    let groups_file = data.dir.join("groups.yaml");
+    let tech_file = data.dir.join("tech.yaml");
+
+    let mut errors = Vec::new();
+    for (name, group) in &data.groups {
+        if group.discord_role.is_some() && grouper::team_members(&team_groups, group).is_none() {
+            errors.push(format!(
+                "{}: {name}: a group with a Discord role must have one group of team members as its members",
+                groups_file.display()
+            ));
+        }
+    }
+
+    for channel in &data.tech.communication.channels {
+        let Some(name) = &channel.members else {
+            continue;
+        };
+
+        let error = match data.groups.get(name) {
+            None => format!("{name} is not a group in groups.yaml"),
+            Some(group) if grouper::team_members(&team_groups, group).is_none() => {
+                format!("{name}'s members aren't one group of team members")
+            }
+            Some(group) if channel.discord.is_some() && group.discord_role.is_none() => {
+                format!("{name} has no Discord role")
+            }
+            Some(_) => continue,
+        };
+        errors.push(format!(
+            "{}: {}: {error}",
+            tech_file.display(),
+            channel.slug
+        ));
     }
 
     errors
@@ -234,13 +275,10 @@ fn cmd_schema(data_dir: &Path, output_dir: &Path) -> anyhow::Result<()> {
 }
 
 fn schemas(data: &GovernanceData) -> serde_json::Result<[(&'static str, String); 4]> {
-    use governance_schema::{committees, team, tech};
+    use governance_schema::{committees, team};
 
     Ok([
-        (
-            "tech.schema.json",
-            serde_json::to_string_pretty(&schemars::schema_for!(tech::TechFile))?,
-        ),
+        ("tech.schema.json", tech_schema(data)?),
         (
             "team.schema.json",
             serde_json::to_string_pretty(&schemars::schema_for!(team::TeamFile))?,
@@ -251,6 +289,28 @@ fn schemas(data: &GovernanceData) -> serde_json::Result<[(&'static str, String);
         ),
         ("groups.schema.json", groups_schema(data)?),
     ])
+}
+
+/// Limits `members` to groups of team members
+fn tech_schema(data: &GovernanceData) -> serde_json::Result<String> {
+    let mut schema =
+        serde_json::to_value(schemars::schema_for!(governance_schema::tech::TechFile))?;
+
+    let team_groups = grouper::team_groups(data);
+    let audiences: Vec<&String> = data
+        .groups
+        .iter()
+        .filter(|(_, group)| grouper::team_members(&team_groups, group).is_some())
+        .map(|(name, _)| name)
+        .collect();
+    schema["$defs"]["TechChannel"]["properties"]["members"] = json!({
+        "description": "Group in groups.yaml to add to the channel",
+        "type": "string",
+        "enum": audiences,
+        "errorMessage": "Not a group in groups.yaml made up of team members",
+    });
+
+    serde_json::to_string_pretty(&schema)
 }
 
 /// Limits `members` and `managers` to the groups governance creates
@@ -265,24 +325,37 @@ fn groups_schema(data: &GovernanceData) -> serde_json::Result<String> {
         "enum": grouper::group_paths(data),
         "errorMessage": "Unknown Grouper group",
     });
+    defs["TeamGroup"] = json!({
+        "type": "string",
+        "enum": grouper::team_groups(data).into_keys().collect::<Vec<_>>(),
+        "errorMessage": "A group with a Discord role must have one group of team members as its members",
+    });
     defs["Source"] = json!({
         "anyOf": [
             { "$ref": "#/$defs/GrouperGroup" },
             { "type": "array", "items": { "$ref": "#/$defs/GrouperGroup" } },
         ],
     });
-    defs["SyncedGroup"]["if"] = json!({
-        "required": ["aliases"],
-        "properties": { "aliases": { "minItems": 1 } },
-    });
-    defs["SyncedGroup"]["then"] = json!({
-        "properties": {
-            "kind": {
-                "const": "contact",
-                "errorMessage": "A group with aliases must be a contact group",
+    defs["SyncedGroup"]["allOf"] = json!([
+        {
+            "if": {
+                "required": ["aliases"],
+                "properties": { "aliases": { "minItems": 1 } },
+            },
+            "then": {
+                "properties": {
+                    "kind": {
+                        "const": "contact",
+                        "errorMessage": "A group with aliases must be a contact group",
+                    },
+                },
             },
         },
-    });
+        {
+            "if": { "required": ["discord_role"] },
+            "then": { "properties": { "members": { "$ref": "#/$defs/TeamGroup" } } },
+        },
+    ]);
 
     serde_json::to_string_pretty(&schema)
 }

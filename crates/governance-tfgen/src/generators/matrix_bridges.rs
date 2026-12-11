@@ -1,7 +1,6 @@
 use governance_core::loader::GovernanceData;
 use governance_core::org;
 use governance_schema::team::Channel;
-use governance_schema::tech::TechChannel;
 use serde_json::json;
 
 use crate::tf_json::TfJsonFile;
@@ -11,7 +10,19 @@ const ORG_SLUG: &str = "org";
 pub fn generate(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
 
-    emit_org_bridges(&mut tf, data);
+    for channel in &data.tech.communication.channels {
+        emit_channel_pairs(
+            &mut tf,
+            org::NAME,
+            ORG_SLUG,
+            Some(channel.name.as_str()),
+            Some(channel.slug.as_str()),
+            &[Channel {
+                slack: channel.slack.clone(),
+                discord: channel.discord.clone(),
+            }],
+        );
+    }
 
     for team in &data.teams {
         let group = &team.team.group;
@@ -38,71 +49,6 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
     }
 
     tf
-}
-
-fn emit_org_bridges(tf: &mut TfJsonFile, data: &GovernanceData) {
-    let Some(comm) = data.tech.communication.as_ref() else {
-        return;
-    };
-    let org_name = org::NAME;
-
-    emit_org_pair(
-        tf,
-        org_name,
-        "Hub",
-        "hub",
-        &comm.slack_hub_channel_id,
-        &comm.discord_hub_channel_id,
-    );
-
-    // Tech leads channel
-    emit_org_pair(
-        tf,
-        org_name,
-        "Tech Leads",
-        "leads",
-        &comm.slack_leads_channel_id,
-        &comm.discord_leads_channel_id,
-    );
-
-    for channel in &comm.channels {
-        emit_org_channel(tf, org_name, channel);
-    }
-}
-
-fn emit_org_pair(
-    tf: &mut TfJsonFile,
-    org_name: &str,
-    channel_name: &str,
-    channel_slug: &str,
-    slack: &str,
-    discord: &str,
-) {
-    emit_channel_pairs(
-        tf,
-        org_name,
-        ORG_SLUG,
-        Some(channel_name),
-        Some(channel_slug),
-        &[Channel {
-            slack: Some(slack.to_string()),
-            discord: Some(discord.to_string()),
-        }],
-    );
-}
-
-fn emit_org_channel(tf: &mut TfJsonFile, org_name: &str, channel: &TechChannel) {
-    emit_channel_pairs(
-        tf,
-        org_name,
-        ORG_SLUG,
-        Some(channel.name.as_str()),
-        Some(channel.slug.as_str()),
-        &[Channel {
-            slack: channel.slack.clone(),
-            discord: channel.discord.clone(),
-        }],
-    );
 }
 
 fn emit_channel_pairs(
