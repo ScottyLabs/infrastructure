@@ -53,10 +53,10 @@ pub enum ValidationError {
     #[error("group {group}: duplicate oidc group {name}")]
     DuplicateOidcGroup { group: String, name: String },
 
-    #[error("committees.yaml: invalid slug at {0} (use lowercase letters, digits, and dashes)")]
+    #[error("invalid slug at {0} (use lowercase letters, digits, and dashes)")]
     InvalidCommitteeSlug(String),
 
-    #[error("committees.yaml: {0} is reserved by governance")]
+    #[error("{0} is reserved by governance")]
     ReservedCommitteeSlug(String),
 
     #[error(
@@ -94,7 +94,7 @@ pub enum ValidationError {
     #[error("{0} is both a google group's alias and an app's email sender")]
     AliasIsSender(String),
 
-    #[error("groups.yaml: {0}: a group with aliases must be a contact group")]
+    #[error("{0}: a group with aliases must be a contact group")]
     AliasedGroupNotContact(String),
 
     #[error("repo {repo}: secrets at secretspec/{repo} but policy grants secretspec/{policy}")]
@@ -141,4 +141,34 @@ pub enum ValidationError {
 
     #[error("keycloak API error: {0}")]
     KeycloakApiError(String),
+}
+
+#[derive(Debug)]
+pub struct Issue {
+    pub file: Option<PathBuf>,
+    pub error: ValidationError,
+}
+
+impl Issue {
+    pub fn at(file: &std::path::Path, error: ValidationError) -> Self {
+        Self {
+            file: Some(file.to_path_buf()),
+            error,
+        }
+    }
+}
+
+impl From<ValidationError> for Issue {
+    fn from(error: ValidationError) -> Self {
+        Self { file: None, error }
+    }
+}
+
+impl std::fmt::Display for Issue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.file {
+            Some(file) => write!(f, "{}: {}", file.display(), self.error),
+            None => write!(f, "{}", self.error),
+        }
+    }
 }

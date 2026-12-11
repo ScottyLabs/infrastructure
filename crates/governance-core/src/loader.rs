@@ -11,6 +11,7 @@ use crate::error::GovernanceError;
 
 /// Loaded and normalized data
 pub struct GovernanceData {
+    pub dir: PathBuf,
     pub tech: TechConfig,
     pub committees: CommitteesFile,
     pub groups: GroupsFile,
@@ -31,6 +32,7 @@ impl GovernanceData {
         }
 
         Ok(Self {
+            dir: data_dir.to_path_buf(),
             tech,
             committees,
             groups,
@@ -116,9 +118,12 @@ fn load_teams(data_dir: &Path) -> Result<Vec<TeamFile>, GovernanceError> {
     entries.sort();
 
     let teams = entries
-        .iter()
-        .map(|path| read_yaml(path))
-        .collect::<Result<Vec<_>, _>>()?;
+        .into_iter()
+        .map(|path| {
+            let team: TeamFile = read_yaml(&path)?;
+            Ok(TeamFile { path, ..team })
+        })
+        .collect::<Result<Vec<_>, GovernanceError>>()?;
 
     if teams.is_empty() {
         return Err(GovernanceError::NoTeamFiles(teams_dir));

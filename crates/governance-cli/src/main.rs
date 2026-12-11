@@ -144,6 +144,7 @@ fn cmd_validate(data_dir: &Path, only: Option<Checks>) -> anyhow::Result<()> {
 
 fn unknown_grouper_groups(data: &GovernanceData) -> Vec<String> {
     let known = grouper::group_paths(data);
+    let file = data.dir.join("groups.yaml");
 
     let mut errors = Vec::new();
     for (name, group) in &data.groups {
@@ -155,7 +156,8 @@ fn unknown_grouper_groups(data: &GovernanceData) -> Vec<String> {
             for path in source.into_iter().flat_map(Source::paths) {
                 if !known.contains(path) {
                     errors.push(format!(
-                        "groups.yaml: {name} {field}: unknown Grouper group {path}"
+                        "{}: {name} {field}: unknown Grouper group {path}",
+                        file.display()
                     ));
                 }
             }
