@@ -20,7 +20,6 @@ team:
 - `posthog` with `introspect: true` also writes the project's ID to Vault as `POSTHOG_PROJECT_ID` on the `prod` profile, for services that query their own events
 - [`cdn`](cdn.md) provisions a per-project public-read [Garage](https://garagehq.deuxfleurs.fr/) bucket and writes `CDN_S3_ENDPOINT`, `CDN_S3_BUCKET`, `CDN_ACCESS_KEY_ID`, `CDN_SECRET_ACCESS_KEY`, and `CDN_PUBLIC_URL` to Vault on the `prod` profile
 - [`oidc_client`](oidc.md) provisions prod, staging, and dev Keycloak OIDC clients and writes `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `KEYCLOAK_URL`, `KEYCLOAK_REALM`, `OAUTH_RELAY_URL`, `PROJECT_GROUP`, and `PROJECT_ADMIN_GROUP` to Vault for each profile
-- `oidc_client` with `admin: true` also provisions a service-account client with the `view-users`, `manage-users`, and `view-identity-providers` roles, written to Vault as `KEYCLOAK_ADMIN_CLIENT_ID` and `KEYCLOAK_ADMIN_CLIENT_SECRET`
 - `oidc_client` with `groups` also creates extra Keycloak groups under the project group, left empty for you to manage
 - `oidc_client` with `public: true` provisions public clients that have no secret, so `OIDC_CLIENT_SECRET` is not written
 - [`ai_gateway`](ai-gateway.md) creates budgeted [LiteLLM](https://docs.litellm.ai) API keys under your team and writes `LITELLM_API_KEY` and `LITELLM_BASE_URL` to Vault on every profile

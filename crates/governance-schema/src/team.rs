@@ -216,8 +216,6 @@ pub struct EmailFeature {
 #[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct OidcClientFeature {
-    /// Also provision a Keycloak admin client with realm-management access
-    pub admin: bool,
     /// Provision public clients without a client secret, e.g. for SPAs and mobile apps
     pub public: bool,
     /// Override the shared redirect URI for this repository's OIDC clients.

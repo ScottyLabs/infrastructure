@@ -162,7 +162,6 @@ pub fn generate_group_memberships(data: &GovernanceData) -> TfJsonFile {
 pub fn generate_clients(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
     let realm_id = "${data.keycloak_realm.this.id}";
-    let mut needs_realm_management = false;
 
     for team in &data.teams {
         // Direct repos belong to the team's own group, project repos to theirs
@@ -189,7 +188,6 @@ pub fn generate_clients(data: &GovernanceData) -> TfJsonFile {
                 let dev_key = format!("{key}_dev");
                 let staging_id = format!("{name}-staging");
                 let dev_id = format!("{name}-dev");
-                let admin_key = format!("{key}_admin");
 
                 let clients = [
                     (&key, name, OAUTH2_PROXY_CALLBACK),
@@ -198,11 +196,6 @@ pub fn generate_clients(data: &GovernanceData) -> TfJsonFile {
                 ];
                 for (client_key, client_id, redirect) in clients {
                     add_client(&mut tf, realm_id, client_key, client_id, redirect, oidc);
-                }
-
-                if oidc.admin {
-                    needs_realm_management = true;
-                    add_admin_client(&mut tf, realm_id, &admin_key, &format!("{name}-admin"));
                 }
 
                 // Preview reuses the staging client
@@ -241,36 +234,9 @@ pub fn generate_clients(data: &GovernanceData) -> TfJsonFile {
                         let secret_key = format!("{key}_{profile}_{}", var.to_lowercase());
                         add_secret(&mut tf, &secret_key, name, profile, var, &value);
                     }
-
-                    if oidc.admin {
-                        let admin = format!("keycloak_openid_client.{admin_key}");
-                        for (suffix, var, field) in [
-                            ("admin_client_id", "KEYCLOAK_ADMIN_CLIENT_ID", "client_id"),
-                            (
-                                "admin_client_secret",
-                                "KEYCLOAK_ADMIN_CLIENT_SECRET",
-                                "client_secret",
-                            ),
-                        ] {
-                            let secret_key = format!("{key}_{profile}_{suffix}");
-                            let value = format!("{admin}.{field}");
-                            add_secret(&mut tf, &secret_key, name, profile, var, &value);
-                        }
-                    }
                 }
             }
         }
-    }
-
-    if needs_realm_management {
-        tf.add_data(
-            "keycloak_openid_client",
-            "realm_management",
-            json!({
-                "realm_id": realm_id,
-                "client_id": "realm-management",
-            }),
-        );
     }
 
     tf
@@ -333,59 +299,6 @@ fn add_client(
             "add_to_userinfo": true,
         }),
     );
-}
-
-fn add_admin_client(tf: &mut TfJsonFile, realm_id: &str, key: &str, client_id: &str) {
-    tf.add_resource(
-        "keycloak_openid_client",
-        key,
-        json!({
-            "realm_id": realm_id,
-            "client_id": client_id,
-            "name": client_id,
-            "access_type": "CONFIDENTIAL",
-            "standard_flow_enabled": false,
-            "direct_access_grants_enabled": false,
-            "service_accounts_enabled": true,
-            "valid_redirect_uris": [],
-            "web_origins": [],
-        }),
-    );
-
-    // Grant admin API access
-    tf.add_resource(
-        "keycloak_openid_client_default_scopes",
-        key,
-        json!({
-            "realm_id": realm_id,
-            "client_id": format!("${{keycloak_openid_client.{key}.id}}"),
-            "default_scopes": [
-                "acr",
-                "basic",
-                "email",
-                "kc-admin-api",
-                "profile",
-                "roles",
-                "service_account",
-                "web-origins",
-            ],
-        }),
-    );
-
-    for role in ["view-users", "manage-users", "view-identity-providers"] {
-        tf.add_resource(
-            "keycloak_openid_client_service_account_role",
-            &format!("{key}_{}", role.replace('-', "_")),
-            json!({
-                "realm_id": realm_id,
-                "service_account_user_id": format!(
-                    "${{keycloak_openid_client.{key}.service_account_user_id}}"
-                ),
-                "client_id": "${data.keycloak_openid_client.realm_management.id}",
-                "role": role,
-            }),
-        );
-    }
 }
 
 #[cfg(test)]
