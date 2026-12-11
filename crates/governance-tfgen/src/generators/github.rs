@@ -1,23 +1,16 @@
 use governance_core::loader::GovernanceData;
+use governance_core::org::services::FORGEJO;
 use serde_json::json;
 
 use crate::tf_json::TfJsonFile;
 
 pub fn generate_repos(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    let tech = &data.tech;
-    if tech.github.is_none() {
-        return tf;
-    }
-    let forgejo = tech
-        .forgejo
-        .as_ref()
-        .expect("tech.forgejo required for mirrors");
 
     for team in &data.teams {
         for repo in team.team.repos() {
             let key = format!("{}_{}", team.team.group.slug, repo.name.replace('-', "_"));
-            let source_url = format!("{}/{}/{}", forgejo.url, forgejo.org, repo.name);
+            let source_url = format!("{}/{}/{}", FORGEJO.base_url, FORGEJO.account, repo.name);
 
             tf.add_resource(
                 "github_repository",

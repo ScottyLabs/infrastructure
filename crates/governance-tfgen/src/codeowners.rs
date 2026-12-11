@@ -1,11 +1,8 @@
 use governance_core::loader::GovernanceData;
+use governance_core::org::services::FORGEJO;
 
 pub fn generate_codeowners(data: &GovernanceData) -> String {
-    let org = data
-        .tech
-        .forgejo
-        .as_ref()
-        .map_or("ScottyLabs", |f| f.org.as_str());
+    let org = FORGEJO.account;
     let director_paths = [
         r"data/(tech|committees|grouper)\.yaml",
         r"(crates|\.forgejo)/.*",

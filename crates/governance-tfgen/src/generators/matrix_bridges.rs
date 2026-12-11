@@ -1,4 +1,5 @@
 use governance_core::loader::GovernanceData;
+use governance_core::org;
 use governance_schema::team::Channel;
 use governance_schema::tech::TechChannel;
 use serde_json::json;
@@ -10,7 +11,6 @@ const ORG_SLUG: &str = "org";
 pub fn generate(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
 
-    emit_matrix_locals(&mut tf, data);
     emit_org_bridges(&mut tf, data);
 
     for team in &data.teams {
@@ -40,18 +40,11 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
     tf
 }
 
-fn emit_matrix_locals(tf: &mut TfJsonFile, data: &GovernanceData) {
-    let Some(comm) = data.tech.communication.as_ref() else {
-        return;
-    };
-    tf.add_local("matrix_slack_team_id", json!(comm.slack_team_id));
-}
-
 fn emit_org_bridges(tf: &mut TfJsonFile, data: &GovernanceData) {
     let Some(comm) = data.tech.communication.as_ref() else {
         return;
     };
-    let org_name = &data.tech.name;
+    let org_name = org::NAME;
 
     emit_org_pair(
         tf,

@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use governance_core::loader::GovernanceData;
+use governance_core::org::services::{FORGEJO, GITHUB};
 use governance_schema::team::Repo;
 use serde_json::json;
 
@@ -43,9 +44,6 @@ fn required_status_checks(repo: &Repo) -> String {
 
 pub fn generate_repos(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    let Some(forgejo) = &data.tech.forgejo else {
-        return tf;
-    };
 
     for team in &data.teams {
         for group in team.team.groups() {
@@ -70,7 +68,7 @@ pub fn generate_repos(data: &GovernanceData) -> TfJsonFile {
                         "name": repo.name,
                         "description": description,
                         "website": website,
-                        "owner": forgejo.org,
+                        "owner": FORGEJO.account,
                         "auto_init": true,
                         "default_branch": DEFAULT_BRANCH,
                         "private": repo.private,
@@ -99,9 +97,6 @@ pub fn generate_repos(data: &GovernanceData) -> TfJsonFile {
 
 pub fn generate_teams(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    if data.tech.forgejo.is_none() {
-        return tf;
-    }
 
     for team in &data.teams {
         let slug = &team.team.group.slug;
@@ -193,9 +188,6 @@ pub fn generate_teams(data: &GovernanceData) -> TfJsonFile {
 
 pub fn generate_team_memberships(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    if data.tech.forgejo.is_none() {
-        return tf;
-    }
 
     for team in &data.teams {
         let slug = &team.team.group.slug;
@@ -261,14 +253,7 @@ pub fn generate_team_memberships(data: &GovernanceData) -> TfJsonFile {
 
 pub fn generate_push_mirrors(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    let tech = &data.tech;
-    let Some(forgejo) = &tech.forgejo else {
-        return tf;
-    };
-    let Some(github) = &tech.github else {
-        return tf;
-    };
-    let github_org = github.org.as_str();
+    let github_org = GITHUB.account;
 
     for team in &data.teams {
         for repo in team.team.repos() {
@@ -290,7 +275,7 @@ pub fn generate_push_mirrors(data: &GovernanceData) -> TfJsonFile {
                 "restapi_object",
                 &format!("{key}_push_mirror"),
                 json!({
-                    "path": format!("/api/v1/repos/{}/{}/push_mirrors", forgejo.org, repo.name),
+                    "path": format!("/api/v1/repos/{}/{}/push_mirrors", FORGEJO.account, repo.name),
                     "data": format!("${{jsonencode(local.{local_name})}}"),
                     "id_attribute": "remote_name",
                 }),
@@ -303,9 +288,6 @@ pub fn generate_push_mirrors(data: &GovernanceData) -> TfJsonFile {
 
 pub fn generate_nixbot_projects(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    let Some(forgejo) = &data.tech.forgejo else {
-        return tf;
-    };
 
     for team in &data.teams {
         for repo in team.team.repos() {
@@ -315,7 +297,7 @@ pub fn generate_nixbot_projects(data: &GovernanceData) -> TfJsonFile {
                 &format!("{key}_nixbot"),
                 json!({
                     "triggers": {
-                        "repo": format!("{}/{}", forgejo.org, repo.name),
+                        "repo": format!("{}/{}", FORGEJO.account, repo.name),
                     },
                     "provisioner": [
                         {
@@ -334,9 +316,6 @@ pub fn generate_nixbot_projects(data: &GovernanceData) -> TfJsonFile {
 
 pub fn generate_kennel_webhooks(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    let Some(forgejo) = &data.tech.forgejo else {
-        return tf;
-    };
 
     tf.add_resource(
         "random_password",
@@ -375,7 +354,7 @@ pub fn generate_kennel_webhooks(data: &GovernanceData) -> TfJsonFile {
                 "restapi_object",
                 &format!("{key}_kennel_webhook"),
                 json!({
-                    "path": format!("/api/v1/repos/{}/{}/hooks", forgejo.org, repo.name),
+                    "path": format!("/api/v1/repos/{}/{}/hooks", FORGEJO.account, repo.name),
                     "data": format!("${{jsonencode(local.{local_name})}}"),
                     "id_attribute": "id",
                     "update_method": "PATCH",
@@ -389,9 +368,6 @@ pub fn generate_kennel_webhooks(data: &GovernanceData) -> TfJsonFile {
 
 pub fn generate_docs_webhooks(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    let Some(forgejo) = &data.tech.forgejo else {
-        return tf;
-    };
 
     for team in &data.teams {
         for repo in team.team.repos() {
@@ -419,7 +395,7 @@ pub fn generate_docs_webhooks(data: &GovernanceData) -> TfJsonFile {
                 "restapi_object",
                 &format!("{key}_docs_webhook"),
                 json!({
-                    "path": format!("/api/v1/repos/{}/{}/hooks", forgejo.org, repo.name),
+                    "path": format!("/api/v1/repos/{}/{}/hooks", FORGEJO.account, repo.name),
                     "data": format!("${{jsonencode(local.{local_name})}}"),
                     "id_attribute": "id",
                     "update_method": "PATCH",
@@ -433,9 +409,6 @@ pub fn generate_docs_webhooks(data: &GovernanceData) -> TfJsonFile {
 
 pub fn generate_team_repos(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    if data.tech.forgejo.is_none() {
-        return tf;
-    }
 
     for team in &data.teams {
         let slug = &team.team.group.slug;
@@ -497,9 +470,6 @@ pub fn generate_team_repos(data: &GovernanceData) -> TfJsonFile {
 
 pub fn generate_branch_protections(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    if data.tech.forgejo.is_none() {
-        return tf;
-    }
 
     for team in &data.teams {
         let slug = &team.team.group.slug;

@@ -5,6 +5,7 @@ use anyhow::Context;
 use clap::{Parser, Subcommand};
 
 use governance_core::loader::GovernanceData;
+use governance_core::org::services;
 use governance_core::validator;
 use governance_schema::groups::Source;
 use governance_tfgen::axes;
@@ -288,26 +289,18 @@ fn groups_schema(data: &GovernanceData) -> serde_json::Result<String> {
 
 fn cmd_resolve_identities(data_dir: &Path) -> anyhow::Result<()> {
     let data = GovernanceData::load(data_dir)?;
-    let keycloak_conf = data
-        .tech
-        .keycloak
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("keycloak not configured in tech.yaml"))?;
-
     let client_id = std::env::var("KEYCLOAK_CLIENT_ID")
         .map_err(|_| anyhow::anyhow!("KEYCLOAK_CLIENT_ID not set"))?;
     let client_secret = std::env::var("KEYCLOAK_CLIENT_SECRET")
         .map_err(|_| anyhow::anyhow!("KEYCLOAK_CLIENT_SECRET not set"))?;
 
     let kc = governance_core::keycloak::KeycloakClient::connect(
-        &keycloak_conf.url,
-        &keycloak_conf.realm,
+        services::KEYCLOAK.base_url,
+        services::KEYCLOAK.account,
         &client_id,
         &client_secret,
     )
     .map_err(|e| anyhow::anyhow!(e))?;
-
-    let forgejo_url = data.tech.forgejo.as_ref().map(|f| f.url.as_str());
 
     let mut andrew_ids = data.all_members();
     andrew_ids.push(data.tech_director());
@@ -318,7 +311,7 @@ fn cmd_resolve_identities(data_dir: &Path) -> anyhow::Result<()> {
         let kc = &kc;
         let lookups: Vec<_> = andrew_ids
             .iter()
-            .map(|&andrew_id| s.spawn(move || resolve_identity(kc, forgejo_url, andrew_id)))
+            .map(|&andrew_id| s.spawn(move || resolve_identity(kc, andrew_id)))
             .collect();
 
         lookups
@@ -343,7 +336,6 @@ fn cmd_resolve_identities(data_dir: &Path) -> anyhow::Result<()> {
 
 fn resolve_identity(
     kc: &governance_core::keycloak::KeycloakClient,
-    forgejo_url: Option<&str>,
     andrew_id: &str,
 ) -> anyhow::Result<(String, serde_json::Value)> {
     let mut links = kc
@@ -351,11 +343,12 @@ fn resolve_identity(
         .map_err(|e| anyhow::anyhow!(e))?;
 
     // Keycloak's linked login goes stale when a Forgejo user renames
-    if let (Some(url), Some(id)) = (forgejo_url, links.get("cmu-dev_id").cloned()) {
-        let body: serde_json::Value = ureq::get(&format!("{url}/api/v1/users/search?uid={id}"))
-            .call()?
-            .body_mut()
-            .read_json()?;
+    if let Some(id) = links.get("cmu-dev_id").cloned() {
+        let url = format!(
+            "{}/api/v1/users/search?uid={id}",
+            services::FORGEJO.base_url
+        );
+        let body: serde_json::Value = ureq::get(&url).call()?.body_mut().read_json()?;
         let login = body["data"][0]["login"]
             .as_str()
             .with_context(|| format!("no forgejo user has id {id}"))?;

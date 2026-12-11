@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use governance_core::loader::GovernanceData;
+use governance_core::org::services;
 use governance_schema::team::TeamFile;
 use serde_json::json;
 
@@ -9,11 +10,10 @@ use crate::tf_json::TfJsonFile;
 
 pub fn generate(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    let comm = match data.tech.communication.as_ref() {
-        Some(c) if !c.discord_guild_id.is_empty() => c,
-        _ => return tf,
+    let Some(comm) = data.tech.communication.as_ref() else {
+        return tf;
     };
-    let guild = &comm.discord_guild_id;
+    let guild = services::DISCORD.account;
 
     // "Tech" role for all members
     tf.add_resource(

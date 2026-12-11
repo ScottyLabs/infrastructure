@@ -9,6 +9,7 @@ use governance_schema::team::{Channel, GoogleGroupKind, GroupFields};
 
 use crate::error::{Issue, ValidationError};
 use crate::loader::GovernanceData;
+use crate::org::{cmu, email, services};
 
 pub fn validate_offline(data: &GovernanceData) -> Vec<Issue> {
     let mut errors = Vec::new();
@@ -220,7 +221,8 @@ fn validate_oidc_groups(file: &Path, group: &GroupFields, errors: &mut Vec<Issue
 }
 
 fn google_group_email_valid(email: &str) -> bool {
-    email.strip_suffix("@andrew.cmu.edu").is_some_and(|local| {
+    let suffix = format!("@{}", cmu::GOOGLE_DOMAIN);
+    email.strip_suffix(suffix.as_str()).is_some_and(|local| {
         !local.is_empty()
             && local
                 .chars()
@@ -229,11 +231,7 @@ fn google_group_email_valid(email: &str) -> bool {
 }
 
 fn validate_google_groups(data: &GovernanceData, errors: &mut Vec<Issue>) {
-    let mut seen: HashSet<String> = data
-        .groups
-        .keys()
-        .map(|name| format!("{name}@andrew.cmu.edu"))
-        .collect();
+    let mut seen: HashSet<String> = data.groups.keys().map(|name| cmu::address(name)).collect();
 
     for team in &data.teams {
         for project in &team.team.projects {
@@ -257,9 +255,6 @@ fn validate_google_groups(data: &GovernanceData, errors: &mut Vec<Issue>) {
         }
     }
 }
-
-// Domains infrastructure sends from
-const RESERVED_EMAIL_DOMAINS: [&str; 3] = ["cmu.dev", "scottylabs.org", "scottylabs.dev"];
 
 fn email_sender_valid(from: &str) -> bool {
     from.split_once('@')
@@ -287,7 +282,7 @@ fn validate_email(data: &GovernanceData, errors: &mut Vec<Issue>) {
         .groups
         .iter()
         .filter(|(_, group)| group.kind == GoogleGroupKind::Contact)
-        .map(|(name, _)| format!("{name}@andrew.cmu.edu"))
+        .map(|(name, _)| cmu::address(name))
         .collect();
 
     for team in &data.teams {
@@ -314,7 +309,7 @@ fn validate_email(data: &GovernanceData, errors: &mut Vec<Issue>) {
                 }
 
                 let domain = email.from.split_once('@').map_or("", |(_, d)| d);
-                if RESERVED_EMAIL_DOMAINS.contains(&domain) {
+                if email::RESERVED_DOMAINS.contains(&domain) {
                     let error = ValidationError::ReservedEmailDomain {
                         repo: repo.name.clone(),
                         from: email.from.clone(),
@@ -367,7 +362,7 @@ fn validate_aliases(data: &GovernanceData, errors: &mut Vec<Issue>) {
         }
 
         for alias in &group.aliases {
-            let valid = alias == "*@scottylabs.org"
+            let valid = alias == email::CATCH_ALL
                 || alias
                     .split_once('@')
                     .is_some_and(|(local, domain)| local_part_valid(local) && domain_valid(domain));
@@ -447,7 +442,7 @@ fn validate_channels(data: &GovernanceData, errors: &mut Vec<Issue>) {
 }
 
 fn check_discord_channel(channel_id: &str, token: &str) -> Result<(), ValidationError> {
-    let url = format!("https://discord.com/api/v10/channels/{channel_id}");
+    let url = format!("{}/channels/{channel_id}", services::DISCORD.base_url);
     let response = ureq::get(&url)
         .header("Authorization", &format!("Bot {token}"))
         .call();
@@ -464,7 +459,10 @@ fn check_discord_channel(channel_id: &str, token: &str) -> Result<(), Validation
 }
 
 fn check_slack_channel(channel_id: &str, token: &str) -> Result<(), ValidationError> {
-    let url = format!("https://slack.com/api/conversations.info?channel={channel_id}");
+    let url = format!(
+        "{}/conversations.info?channel={channel_id}",
+        services::SLACK.base_url
+    );
     let mut response = ureq::get(&url)
         .header("Authorization", &format!("Bearer {token}"))
         .call()
@@ -485,10 +483,6 @@ fn check_slack_channel(channel_id: &str, token: &str) -> Result<(), ValidationEr
 }
 
 fn validate_identities(data: &GovernanceData, errors: &mut Vec<Issue>) {
-    let Some(keycloak_conf) = &data.tech.keycloak else {
-        return;
-    };
-
     let client_id = std::env::var("KEYCLOAK_CLIENT_ID");
     let client_secret = std::env::var("KEYCLOAK_CLIENT_SECRET");
     let (Ok(client_id), Ok(client_secret)) = (client_id, client_secret) else {
@@ -497,8 +491,8 @@ fn validate_identities(data: &GovernanceData, errors: &mut Vec<Issue>) {
     };
 
     let kc = match crate::keycloak::KeycloakClient::connect(
-        &keycloak_conf.url,
-        &keycloak_conf.realm,
+        services::KEYCLOAK.base_url,
+        services::KEYCLOAK.account,
         &client_id,
         &client_secret,
     ) {
@@ -509,25 +503,7 @@ fn validate_identities(data: &GovernanceData, errors: &mut Vec<Issue>) {
         }
     };
 
-    let tech = &data.tech;
-    let mut required_providers: Vec<&str> = Vec::new();
-    if tech.forgejo.is_some() {
-        required_providers.push("cmu-dev");
-    }
-    if tech
-        .communication
-        .as_ref()
-        .is_some_and(|c| !c.discord_guild_id.is_empty())
-    {
-        required_providers.push("discord");
-    }
-    if tech
-        .communication
-        .as_ref()
-        .is_some_and(|c| !c.slack_workspace.is_empty())
-    {
-        required_providers.push("slack");
-    }
+    let required_providers = ["cmu-dev", "discord", "slack"];
 
     let apple_users = crate::app_store::grants(data);
     let mut members = data.all_members();

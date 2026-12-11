@@ -1,5 +1,7 @@
 use serde_json::json;
 
+use crate::org::services::SLACK;
+
 pub fn invite(channel: &str, user: &str) -> Result<(), String> {
     let token = token()?;
     // Best-effort self-join so a freshly authed relay user can invite others
@@ -53,7 +55,7 @@ fn token() -> Result<String, String> {
 }
 
 fn post(token: &str, method: &str, body: &serde_json::Value) -> Result<serde_json::Value, String> {
-    ureq::post(&format!("https://slack.com/api/{method}"))
+    ureq::post(&format!("{}/{method}", SLACK.base_url))
         .header("Authorization", &format!("Bearer {token}"))
         .send_json(body)
         .map_err(|e| format!("slack {method} request failed: {e}"))?
@@ -63,7 +65,7 @@ fn post(token: &str, method: &str, body: &serde_json::Value) -> Result<serde_jso
 }
 
 fn get(token: &str, method: &str, query: &[(&str, &str)]) -> Result<serde_json::Value, String> {
-    let mut req = ureq::get(&format!("https://slack.com/api/{method}"))
+    let mut req = ureq::get(&format!("{}/{method}", SLACK.base_url))
         .header("Authorization", &format!("Bearer {token}"));
     for (k, v) in query {
         req = req.query(*k, *v);

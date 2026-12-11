@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use governance_core::loader::GovernanceData;
+use governance_core::org::cmu;
 use governance_schema::team::Repo;
 use serde_json::json;
 
@@ -31,10 +32,6 @@ fn user_key(username: &str) -> String {
 
 pub fn generate(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    if data.tech.google_play.is_none() {
-        return tf;
-    }
-
     let tech_director = data.tech_director();
 
     let member_perms: BTreeSet<&str> = MEMBER_PERMISSIONS.iter().copied().collect();
@@ -82,7 +79,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
             "googleplay_user",
             &user_key(username),
             json!({
-                "email": format!("{username}@andrew.cmu.edu"),
+                "email": cmu::address(username),
                 "global_permissions": global,
             }),
         );

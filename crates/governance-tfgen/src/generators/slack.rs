@@ -10,9 +10,6 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
     let Some(comm) = &data.tech.communication else {
         return tf;
     };
-    if comm.slack_workspace.is_empty() {
-        return tf;
-    }
 
     let hub_channel = &comm.slack_hub_channel_id;
 

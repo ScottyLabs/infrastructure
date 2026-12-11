@@ -1,4 +1,6 @@
 use governance_core::loader::GovernanceData;
+use governance_core::org::endpoints::{OAUTH2_PROXY_CALLBACK, OAUTH2_PROXY_DEV_CALLBACK};
+use governance_core::org::services::KEYCLOAK;
 use governance_schema::team::{GroupFields, OidcClientFeature};
 use serde_json::json;
 
@@ -7,9 +9,6 @@ use crate::tf_json::TfJsonFile;
 
 pub fn generate_groups(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    if data.tech.keycloak.is_none() {
-        return tf;
-    }
     let realm_id = "${data.keycloak_realm.this.id}";
     let projects_id = "${keycloak_group.projects.id}".to_string();
 
@@ -100,9 +99,6 @@ fn add_group(
 
 pub fn generate_group_memberships(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    if data.tech.keycloak.is_none() {
-        return tf;
-    }
     let realm_id = "${data.keycloak_realm.this.id}";
 
     let mut emit = |group_key: &str, members: Vec<String>, leads: Vec<String>| {
@@ -165,9 +161,6 @@ pub fn generate_group_memberships(data: &GovernanceData) -> TfJsonFile {
 
 pub fn generate_clients(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    let Some(keycloak) = &data.tech.keycloak else {
-        return tf;
-    };
     let realm_id = "${data.keycloak_realm.this.id}";
     let mut needs_realm_management = false;
 
@@ -199,9 +192,9 @@ pub fn generate_clients(data: &GovernanceData) -> TfJsonFile {
                 let admin_key = format!("{key}_admin");
 
                 let clients = [
-                    (&key, name, &keycloak.redirect_uri),
-                    (&staging_key, staging_id.as_str(), &keycloak.redirect_uri),
-                    (&dev_key, dev_id.as_str(), &keycloak.dev_redirect_uri),
+                    (&key, name, OAUTH2_PROXY_CALLBACK),
+                    (&staging_key, staging_id.as_str(), OAUTH2_PROXY_CALLBACK),
+                    (&dev_key, dev_id.as_str(), OAUTH2_PROXY_DEV_CALLBACK),
                 ];
                 for (client_key, client_id, redirect) in clients {
                     add_client(&mut tf, realm_id, client_key, client_id, redirect, oidc);
@@ -214,17 +207,17 @@ pub fn generate_clients(data: &GovernanceData) -> TfJsonFile {
 
                 // Preview reuses the staging client
                 let profiles = [
-                    ("prod", &key, &keycloak.redirect_uri),
-                    ("staging", &staging_key, &keycloak.redirect_uri),
-                    ("preview", &staging_key, &keycloak.redirect_uri),
-                    ("dev", &dev_key, &keycloak.dev_redirect_uri),
+                    ("prod", &key, OAUTH2_PROXY_CALLBACK),
+                    ("staging", &staging_key, OAUTH2_PROXY_CALLBACK),
+                    ("preview", &staging_key, OAUTH2_PROXY_CALLBACK),
+                    ("dev", &dev_key, OAUTH2_PROXY_DEV_CALLBACK),
                 ];
                 for (profile, client_key, relay) in profiles {
                     let client = format!("keycloak_openid_client.{client_key}");
                     let secrets = [
                         ("OIDC_CLIENT_ID", format!("{client}.client_id")),
-                        ("KEYCLOAK_URL", format!("{:?}", keycloak.url)),
-                        ("KEYCLOAK_REALM", format!("{:?}", keycloak.realm)),
+                        ("KEYCLOAK_URL", format!("{:?}", KEYCLOAK.base_url)),
+                        ("KEYCLOAK_REALM", format!("{:?}", KEYCLOAK.account)),
                         ("OAUTH_RELAY_URL", format!("{relay:?}")),
                     ];
                     let client_secret = (!oidc.public)

@@ -10,7 +10,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
     let synced = data
         .groups
         .iter()
-        .map(|(name, group)| (format!("{name}@andrew.cmu.edu"), group.kind));
+        .map(|(name, group)| (governance_core::org::cmu::address(name), group.kind));
     let projects = data
         .teams
         .iter()

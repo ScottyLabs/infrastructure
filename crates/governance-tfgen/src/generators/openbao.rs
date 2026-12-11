@@ -1,4 +1,5 @@
 use governance_core::loader::GovernanceData;
+use governance_core::org::services::FORGEJO;
 use serde_json::{Map, json};
 
 use crate::tf_json::TfJsonFile;
@@ -114,12 +115,7 @@ fn add_project_policies(tf: &mut TfJsonFile, slug: &str) {
 // Aliases match the `repository` claim the ci JWT role keys on
 pub fn generate_ci_identities(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
-    let org = &data
-        .tech
-        .forgejo
-        .as_ref()
-        .expect("tech.forgejo must be set in tech.yaml")
-        .org;
+    let org = FORGEJO.account;
 
     for (slug, repos) in data
         .secret_namespaces()

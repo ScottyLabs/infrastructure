@@ -1,13 +1,12 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::loader::GovernanceData;
+use crate::org::cmu;
+use crate::org::services::POSTHOG;
 
 // PostHog organization membership levels
 pub const LEVEL_MEMBER: i64 = 1;
 pub const LEVEL_OWNER: i64 = 15;
-
-// ScottyLabs is on PostHog US cloud
-const HOST: &str = "https://us.posthog.com";
 
 // devops are owners (true), posthog-project leads are members (false), existing owner excluded
 pub fn invite_roster(data: &GovernanceData) -> BTreeMap<String, bool> {
@@ -49,7 +48,7 @@ pub fn reconcile_invites(data: &GovernanceData, dry_run: bool) -> Result<(), Str
     let mut sent = 0;
     for (andrew_id, is_owner) in &roster {
         let level = if *is_owner { LEVEL_OWNER } else { LEVEL_MEMBER };
-        let email = format!("{andrew_id}@andrew.cmu.edu");
+        let email = cmu::address(andrew_id);
         let key = email.to_lowercase();
 
         if let Some(current) = members.get(&key) {
@@ -78,7 +77,6 @@ pub fn reconcile_invites(data: &GovernanceData, dry_run: bool) -> Result<(), Str
 
 // PostHog organization API client for invite reconciliation
 pub struct PosthogClient {
-    org_id: String,
     token: String,
 }
 
@@ -86,9 +84,7 @@ impl PosthogClient {
     // Build from env, error when creds are absent
     pub fn from_env() -> Result<Self, String> {
         let token = env_nonempty("POSTHOG_TOKEN").ok_or("POSTHOG_TOKEN not set")?;
-        let org_id =
-            env_nonempty("POSTHOG_ORGANIZATION_ID").ok_or("POSTHOG_ORGANIZATION_ID not set")?;
-        Ok(Self { org_id, token })
+        Ok(Self { token })
     }
 
     // Collect every page of an org subresource, following the cursor
@@ -96,7 +92,7 @@ impl PosthogClient {
         let mut out = Vec::new();
         let mut url = format!(
             "{}/api/organizations/{}/{resource}/?limit=200",
-            HOST, self.org_id
+            POSTHOG.base_url, POSTHOG.account
         );
 
         loop {
@@ -152,7 +148,7 @@ impl PosthogClient {
     pub fn create_invite(&self, email: &str, level: i64) -> Result<(), String> {
         ureq::post(&format!(
             "{}/api/organizations/{}/invites/",
-            HOST, self.org_id
+            POSTHOG.base_url, POSTHOG.account
         ))
         .header("Authorization", &format!("Bearer {}", self.token))
         .send_json(serde_json::json!({ "target_email": email, "level": level }))

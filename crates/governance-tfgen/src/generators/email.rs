@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use governance_core::loader::GovernanceData;
+use governance_core::org::{cmu, email};
 use serde_json::json;
 
 use super::add_secret;
@@ -54,7 +55,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
                     local,
                     domain,
                     address,
-                    inbox: format!("{name}@andrew.cmu.edu"),
+                    inbox: cmu::address(name),
                 })
             })
         })
@@ -96,7 +97,8 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
             &key,
             json!({
                 "count": format!(
-                    "${{length([for r in data.cloudflare_dns_records.{key}_mx.result : r if !endswith(trimsuffix(r.content, \".\"), \".mx.cloudflare.net\")]) == 0 ? 1 : 0}}"
+                    "${{length([for r in data.cloudflare_dns_records.{key}_mx.result : r if !endswith(trimsuffix(r.content, \".\"), \"{mx}\")]) == 0 ? 1 : 0}}",
+                    mx = email::CLOUDFLARE_MX_SUFFIX,
                 ),
                 "zone_id": zone_id,
             }),
@@ -193,7 +195,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
         let secrets = [
             ("EMAIL_FROM", format!("{:?}", sender.from)),
             ("EMAIL_INBOX", format!("{:?}", sender.inbox)),
-            ("SMTP_HOST", "\"smtp.mx.cloudflare.net\"".to_string()),
+            ("SMTP_HOST", format!("{:?}", email::CLOUDFLARE_SMTP)),
             ("SMTP_PORT", "\"465\"".to_string()),
             ("SMTP_USERNAME", "\"api_token\"".to_string()),
             ("SMTP_PASSWORD", format!("cloudflare_api_token.{key}.value")),

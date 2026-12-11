@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use governance_core::loader::GovernanceData;
+use governance_core::org::{cmu, services};
 use governance_schema::committees::{Committee, Role};
 use governance_schema::groups::Source;
 use governance_schema::team::{GoogleGroupKind, Repo, Team};
@@ -8,8 +9,8 @@ use serde_json::{Value, json};
 
 use crate::tf_json::TfJsonFile;
 
-const ROOT: &str = "Community:Department:ScottyLabs";
-const GOOGLE_GROUPS_ROOT: &str = "Apps:GoogleApps:andrew.cmu.edu:Groups";
+const ROOT: &str = services::GROUPER.account;
+const GOOGLE_GROUPS_ROOT: &str = cmu::GROUPER_GOOGLE_GROUPS;
 
 pub fn generate(data: &GovernanceData) -> Result<TfJsonFile, String> {
     let mut g = Grouper::new(data);
@@ -324,9 +325,9 @@ impl Grouper {
         group
     }
 
-    /// Owners, managers, and members of a Google Group, with scottylabs-svc as an owner and manager
+    /// Owners, managers, and members of a Google Group, with the service account as an owner and manager
     fn google_group(&mut self, name: &str, members: &str, managers: Vec<String>, admins: &str) {
-        let svc = json!({ "ldap": ["scottylabs-svc"] });
+        let svc = json!({ "ldap": [cmu::SERVICE_ACCOUNT] });
         let owners = json!({ "groups": [admins], "subjects": svc });
         let managers = json!({ "groups": managers, "subjects": svc });
 
