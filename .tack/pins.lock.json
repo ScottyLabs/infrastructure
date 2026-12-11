@@ -209,9 +209,9 @@
     "type": "github",
     "owner": "ap-1",
     "repo": "nixbot",
-    "rev": "1822e068b452abfd09bd54e1233b9866bfaa901d",
-    "narHash": "sha256-ftCb1LGNDufNP0riUnVIUT0oLpMe/OIlbY3N5uIUMKE=",
-    "lastModified": 1796019188,
+    "rev": "47f3d8ee14bfe27996d32d4a39e5aa65826e0d8a",
+    "narHash": "sha256-JLxmsQmunNdDchJaZnXKEDvcKc52mlxiJJqZNC8ZNIQ=",
+    "lastModified": 1796979631,
     "public": true
   },
   "nixos-hardware": {
