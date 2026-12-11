@@ -1,0 +1,9 @@
+{
+  _module.args.data = {
+    cloudflareAccount = import ../data/cloudflare-account.nix;
+    hosts = import ../data/hosts.nix;
+    retention = import ../data/retention.nix;
+    users = import ../data/users.nix;
+    zones = import ../data/zones.nix;
+  };
+}

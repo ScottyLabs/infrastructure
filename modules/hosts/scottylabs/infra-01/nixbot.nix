@@ -1,5 +1,6 @@
 {
   config,
+  data,
   inputs,
   lib,
   ...
@@ -10,7 +11,6 @@
       config,
       lib,
       pkgs,
-      users,
       ...
     }:
 
@@ -26,7 +26,7 @@
 
       cache = "nixbot@deploy-01.tail.scottylabs.org";
       knownHosts = pkgs.writeText "deploy-01-known-hosts" ''
-        deploy-01.tail.scottylabs.org ${(import ../../../../data/hosts.nix).scottylabs.deploy-01.ssh}
+        deploy-01.tail.scottylabs.org ${data.hosts.scottylabs.deploy-01.ssh}
       '';
       sshOpts =
         key:
@@ -84,7 +84,9 @@
           useHTTPS = true;
 
           # nixbot names OIDC users oidc:<issuer without https://>:<username>
-          admins = map (name: "oidc:idp.scottylabs.org/realms/scottylabs:${name}") (builtins.attrNames users);
+          admins = map (name: "oidc:idp.scottylabs.org/realms/scottylabs:${name}") (
+            builtins.attrNames data.users
+          );
 
           evalSystems = systems;
           buildSystems = systems;

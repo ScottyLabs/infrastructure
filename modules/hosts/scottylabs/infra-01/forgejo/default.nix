@@ -1,7 +1,9 @@
-{ config, grafana, ... }:
-let
-  cloudflareAccount = import ../../../../../data/cloudflare-account.nix;
-in
+{
+  config,
+  data,
+  grafana,
+  ...
+}:
 {
   flake.modules.nixos.scottylabs-infra-01-forgejo =
     {
@@ -123,8 +125,7 @@ in
       };
 
       # verify git.cmu.dev for nixbot and atlantis over ssh
-      programs.ssh.knownHosts."git.cmu.dev".publicKey =
-        (import ../../../../../data/hosts.nix).scottylabs.infra-01.ssh;
+      programs.ssh.knownHosts."git.cmu.dev".publicKey = data.hosts.scottylabs.infra-01.ssh;
 
       catppuccin = {
         enable = true;
@@ -506,7 +507,7 @@ in
             };
 
             resource.cloudflare_r2_bucket.forgejo_backups = {
-              account_id = cloudflareAccount;
+              account_id = data.cloudflareAccount;
               name = "forgejo-backups";
             };
           }

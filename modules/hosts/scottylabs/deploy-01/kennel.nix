@@ -1,4 +1,9 @@
-{ config, grafana, ... }:
+{
+  config,
+  data,
+  grafana,
+  ...
+}:
 {
   flake.modules.nixos.scottylabs-deploy-01-kennel =
     { config, inputs, ... }:
@@ -50,7 +55,7 @@
           ephemeral = "scottylabs.net";
           cloudflare = {
             tunnelId = "1ce95b80-2f68-4136-b3ac-b7e2eab6b4ef";
-            zones = import ../../../../data/zones.nix;
+            inherit (data) zones;
           };
         };
 

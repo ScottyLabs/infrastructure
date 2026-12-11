@@ -1,4 +1,9 @@
-{ inputs, lib, ... }:
+{
+  data,
+  inputs,
+  lib,
+  ...
+}:
 let
   # Per-host tunnel IDs from scottylabs.cloudflared.tunnelId
   tunnelIds = lib.filterAttrs (_: id: id != null) (
@@ -10,9 +15,6 @@ let
   tunnelIdFor =
     record: host:
     tunnelIds.${host} or (throw "dns.${record}: host ${host} has no scottylabs.cloudflared.tunnelId");
-
-  zones = import ../../data/zones.nix;
-  cloudflareAccount = import ../../data/cloudflare-account.nix;
 
   hostAddress =
     token: host:
@@ -203,7 +205,7 @@ in
                 comment
                 priority
                 ;
-              zone_id = zones.${e.zone} or (throw "dns.${name}: zone ${e.zone} is not in zones.nix");
+              zone_id = data.zones.${e.zone} or (throw "dns.${name}: zone ${e.zone} is not in zones.nix");
               # Tunnel CNAMEs only resolve through the Cloudflare proxy
               proxied = e.proxied || e.tunnel != null;
               content =
@@ -242,12 +244,14 @@ in
               });
               zoneResources =
                 if token.zones == null then
-                  { "com.cloudflare.api.account.${cloudflareAccount}"."com.cloudflare.api.account.zone.*" = "*"; }
+                  {
+                    "com.cloudflare.api.account.${data.cloudflareAccount}"."com.cloudflare.api.account.zone.*" = "*";
+                  }
                 else
                   lib.listToAttrs (
                     map (
                       zone:
-                      lib.nameValuePair "com.cloudflare.api.account.zone.${zones.${zone} or (throw "cloudflare.tokens.${name}: zone ${zone} is not in zones.nix")}" "*"
+                      lib.nameValuePair "com.cloudflare.api.account.zone.${data.zones.${zone} or (throw "cloudflare.tokens.${name}: zone ${zone} is not in zones.nix")}" "*"
                     ) token.zones
                   );
             in
@@ -257,7 +261,7 @@ in
                 lib.optional (token.accountPermissions != [ ]) {
                   effect = "allow";
                   permission_groups = permissionGroups token.accountPermissions;
-                  resources = builtins.toJSON { "com.cloudflare.api.account.${cloudflareAccount}" = "*"; };
+                  resources = builtins.toJSON { "com.cloudflare.api.account.${data.cloudflareAccount}" = "*"; };
                 }
                 ++ lib.optional (token.zonePermissions != [ ]) {
                   effect = "allow";
@@ -269,7 +273,7 @@ in
                   permission_groups = permissionGroups token.bucketPermissions;
                   resources = builtins.toJSON (
                     lib.genAttrs (map (
-                      bucket: "com.cloudflare.edge.r2.bucket.${cloudflareAccount}_default_${bucket}"
+                      bucket: "com.cloudflare.edge.r2.bucket.${data.cloudflareAccount}_default_${bucket}"
                     ) token.buckets) (_: "*")
                   );
                 };

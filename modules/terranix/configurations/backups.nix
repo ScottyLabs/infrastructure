@@ -1,5 +1,6 @@
 {
   config,
+  data,
   inputs,
   lib,
   ...
@@ -20,7 +21,7 @@
             resource.cloudflare_r2_bucket =
               lib.mapAttrs
                 (_: host: {
-                  account_id = import ../../../data/cloudflare-account.nix;
+                  account_id = data.cloudflareAccount;
                   name = host.config.scottylabs.backup.bucket;
                 })
                 (lib.filterAttrs (_: host: host.config.scottylabs.backup.enable) inputs.self.nixosConfigurations);

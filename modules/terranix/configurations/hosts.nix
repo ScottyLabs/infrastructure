@@ -1,5 +1,6 @@
 {
   config,
+  data,
   inputs,
   lib,
   ...
@@ -24,7 +25,7 @@
 
             dns =
               let
-                zones = import ../../../data/zones.nix;
+                inherit (data) zones;
                 record = kind: id: host: {
                   name = host.config.networking.hostName;
                   zone = host.config.scottylabs.domain;
@@ -39,14 +40,14 @@
               );
 
             resource.cloudflare_zone_setting.always_use_https = {
-              for_each = lib.mapAttrs' (_: id: lib.nameValuePair id id) (import ../../../data/zones.nix);
+              for_each = lib.mapAttrs' (_: id: lib.nameValuePair id id) data.zones;
               zone_id = "\${each.value}";
               setting_id = "always_use_https";
               value = "on";
             };
 
             resource.cloudflare_zone_setting.min_tls_version = {
-              for_each = lib.mapAttrs' (_: id: lib.nameValuePair id id) (import ../../../data/zones.nix);
+              for_each = lib.mapAttrs' (_: id: lib.nameValuePair id id) data.zones;
               zone_id = "\${each.value}";
               setting_id = "min_tls_version";
               value = "1.3";
@@ -54,7 +55,7 @@
 
             # the .do tld is unsigned
             resource.cloudflare_zone_dnssec.this = {
-              for_each = lib.removeAttrs (import ../../../data/zones.nix) [ "cmu.do" ];
+              for_each = lib.removeAttrs data.zones [ "cmu.do" ];
               zone_id = "\${each.value}";
               status = "active";
             };

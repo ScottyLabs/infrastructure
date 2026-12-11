@@ -1,6 +1,10 @@
-{ config, lib, ... }:
+{
+  config,
+  data,
+  lib,
+  ...
+}:
 let
-  zones = import ../../../data/zones.nix;
   owners = [
     "admin@scottylabs.org"
     "ops@scottylabs.org"
@@ -62,7 +66,7 @@ in
                 identifier = zone;
                 verification_method = "DNS_TXT";
               }
-            ) zones;
+            ) data.zones;
 
             dns = lib.mapAttrs' (
               zone: _:
@@ -73,7 +77,7 @@ in
                 target = ''"''${data.google_site_verification_token.${key zone}.token}"'';
                 comment = "Search Console verification";
               }
-            ) zones;
+            ) data.zones;
 
             resource.google_site_verification_web_resource = lib.mapAttrs' (
               zone: _:
@@ -85,7 +89,7 @@ in
                 verification_method = "DNS_TXT";
                 depends_on = [ "cloudflare_dns_record.this" ];
               }
-            ) zones;
+            ) data.zones;
 
             resource.google_site_verification_owner = lib.listToAttrs (
               lib.concatMap (
@@ -97,7 +101,7 @@ in
                     inherit email;
                   }
                 ) owners
-              ) (lib.attrNames zones)
+              ) (lib.attrNames data.zones)
             );
           }
         ];

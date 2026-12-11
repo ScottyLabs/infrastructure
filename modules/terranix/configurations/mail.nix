@@ -1,7 +1,4 @@
-{ config, ... }:
-let
-  zones = import ../../../data/zones.nix;
-in
+{ config, data, ... }:
 {
   perSystem =
     { pkgs, ... }:
@@ -17,11 +14,11 @@ in
 
             resource.cloudflare_email_sending_subdomain = {
               cmu-dev = {
-                zone_id = zones."cmu.dev";
+                zone_id = data.zones."cmu.dev";
                 name = "cmu.dev";
               };
               scottylabs-org = {
-                zone_id = zones."scottylabs.org";
+                zone_id = data.zones."scottylabs.org";
                 name = "scottylabs.org";
               };
             };

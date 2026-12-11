@@ -1,5 +1,6 @@
 {
   config,
+  data,
   inputs,
   lib,
   ...
@@ -7,8 +8,6 @@
 let
   nixos = config.flake.modules.nixos;
   darwin = config.flake.modules.darwin;
-  users = import ../data/users.nix;
-  hosts = import ../data/hosts.nix;
 
   allHosts = lib.concatMapAttrs (
     org:
@@ -22,13 +21,13 @@ let
         }
       )
     )
-  ) hosts;
+  ) data.hosts;
 
   isDarwin = host: lib.hasSuffix "-darwin" host.system;
   nixosHosts = lib.filterAttrs (_: host: !isDarwin host) allHosts;
   darwinHosts = lib.filterAttrs (_: isDarwin) allHosts;
 
-  specialArgs = { inherit inputs users; };
+  specialArgs = { inherit inputs; };
 
   identity = host: {
     networking.hostName = host.name;

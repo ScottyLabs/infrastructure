@@ -1,4 +1,4 @@
-{ inputs, ... }:
+{ data, inputs, ... }:
 let
   sshUser = "nix-builder";
   clientKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICT0EcqA77tSgR03MGQdxdfuizKW7DEvCRdSE1BtdJsx root@infra-01 darwin builder";
@@ -33,7 +33,6 @@ in
     { config, lib, ... }:
 
     let
-      hostKeys = import ../../data/hosts.nix;
       builders = lib.filterAttrs (
         _: host: host.config.users.users ? ${sshUser}
       ) inputs.self.darwinConfigurations;
@@ -60,7 +59,8 @@ in
       programs.ssh = {
         knownHosts = lib.mapAttrs (_: host: {
           hostNames = [ (fqdn host) ];
-          publicKey = hostKeys.${host.config.scottylabs.organization}.${host.config.networking.hostName}.ssh;
+          publicKey =
+            data.hosts.${host.config.scottylabs.organization}.${host.config.networking.hostName}.ssh;
         }) builders;
         extraConfig = lib.concatMapStrings (host: ''
           Host ${fqdn host}

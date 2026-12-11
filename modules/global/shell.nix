@@ -1,4 +1,4 @@
-{ config, ... }:
+{ config, data, ... }:
 let
   hm = config.flake.modules.homeManager.shell;
 
@@ -7,11 +7,7 @@ let
 in
 {
   flake.modules.nixos.shell =
-    {
-      lib,
-      users,
-      ...
-    }:
+    { lib, ... }:
 
     {
       users.users =
@@ -22,11 +18,11 @@ in
             "docker"
           ];
           openssh.authorizedKeys.keys = [ key ];
-        }) users)
+        }) data.users)
         // {
           deploy = {
             isNormalUser = true;
-            openssh.authorizedKeys.keys = builtins.attrValues users ++ [ nixbotKey ];
+            openssh.authorizedKeys.keys = builtins.attrValues data.users ++ [ nixbotKey ];
           };
         };
 
@@ -47,11 +43,11 @@ in
       home-manager.useUserPackages = true;
       home-manager.backupFileExtension = "backup";
 
-      home-manager.users = lib.genAttrs (builtins.attrNames users) (_: hm);
+      home-manager.users = lib.genAttrs (builtins.attrNames data.users) (_: hm);
     };
 
   flake.modules.darwin.shell =
-    { config, users, ... }:
+    { config, ... }:
     {
       # deploy account colmena and nixbot connect as
       users.knownUsers = [ "deploy" ];
@@ -60,7 +56,7 @@ in
         home = "/Users/deploy";
         createHome = true;
         shell = "/bin/zsh";
-        openssh.authorizedKeys.keys = builtins.attrValues users ++ [ nixbotKey ];
+        openssh.authorizedKeys.keys = builtins.attrValues data.users ++ [ nixbotKey ];
       };
 
       security.sudo.extraConfig = "deploy ALL=(ALL) NOPASSWD: ALL";

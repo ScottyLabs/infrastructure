@@ -1,3 +1,4 @@
+{ data, ... }:
 {
   flake.modules.nixos.scottylabs-infra-01-tempo =
     {
@@ -76,9 +77,7 @@
 
             backend_scheduler.local_work_path = "/var/lib/tempo/backend-scheduler";
 
-            overrides.defaults.compaction.block_retention = "${
-              toString ((import ../../../../../data/retention.nix).traces * 24)
-            }h";
+            overrides.defaults.compaction.block_retention = "${toString (data.retention.traces * 24)}h";
 
             usage_report.reporting_enabled = false;
           };

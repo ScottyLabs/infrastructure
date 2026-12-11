@@ -1,3 +1,4 @@
+{ data, ... }:
 {
   flake.modules.nixos.scottylabs-infra-01-prometheus =
     {
@@ -37,7 +38,7 @@
           checkConfig = "syntax-only";
           inherit (cfg) listenAddress;
           inherit (cfg) port;
-          retentionTime = "${toString (import ../../../../../data/retention.nix).metrics}d";
+          retentionTime = "${toString data.retention.metrics}d";
           scrapeConfigs = cfg.scrapeJobs;
           globalConfig = {
             scrape_interval = "30s";

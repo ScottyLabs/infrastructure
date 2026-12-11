@@ -1,4 +1,4 @@
-{ grafana, ... }:
+{ data, grafana, ... }:
 {
   flake.modules.nixos.scottylabs-infra-01-synapse =
     {
@@ -104,7 +104,7 @@
 
             federation_domain_whitelist = [ ];
             trusted_key_servers = [ ];
-            media_retention.local_media_lifetime = "${toString (import ../../../../../data/retention.nix).matrixMedia}d";
+            media_retention.local_media_lifetime = "${toString data.retention.matrixMedia}d";
           };
         };
 

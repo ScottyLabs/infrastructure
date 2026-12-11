@@ -1,4 +1,4 @@
-{ grafana, ... }:
+{ data, grafana, ... }:
 {
   flake.modules.nixos.backup =
     {
@@ -10,12 +10,10 @@
 
     let
       cfg = config.scottylabs.backup;
-      retention = (import ../../data/retention.nix).backups;
       inherit (config.scottylabs) organization;
       inherit (config.networking) hostName;
 
-      account = import ../../data/cloudflare-account.nix;
-      endpoint = "${account}.r2.cloudflarestorage.com";
+      endpoint = "${data.cloudflareAccount}.r2.cloudflarestorage.com";
       # Provisioned by the cloudflare-tokens terranix configuration
       credentials = "secret/data/infra/cloudflare-backups-${organization}-${hostName}";
       credentialsFile = "/run/backup/r2.env";
@@ -40,7 +38,7 @@
           extraOptions = [ "s3.region=auto" ];
           initialize = true;
           timerConfig = daily;
-          pruneOpts = [ "--keep-within ${toString retention}d" ];
+          pruneOpts = [ "--keep-within ${toString data.retention.backups}d" ];
         }
         // job;
 
@@ -63,7 +61,7 @@
           pruneOpts = [
             "--retry-lock 5m"
             "--keep-within 2d"
-            "--keep-daily ${toString retention}"
+            "--keep-daily ${toString data.retention.backups}"
           ];
         };
       }) cfg.valkey;
@@ -301,7 +299,7 @@
                 cipher-type = "aes-256-cbc";
                 # Expire full backups by age, along with the WAL that only they need
                 retention-full-type = "time";
-                retention-full = retention;
+                retention-full = data.retention.backups;
                 # Pack small files into larger objects to cut R2 requests
                 bundle = true;
                 # Store only the changed blocks of changed files

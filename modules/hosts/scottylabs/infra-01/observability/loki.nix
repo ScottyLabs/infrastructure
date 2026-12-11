@@ -1,3 +1,4 @@
+{ data, ... }:
 {
   flake.modules.nixos.scottylabs-infra-01-loki =
     {
@@ -8,7 +9,7 @@
 
     let
       cfg = config.scottylabs.loki;
-      retention = "${toString ((import ../../../../../data/retention.nix).logs * 24)}h";
+      retention = "${toString (data.retention.logs * 24)}h";
     in
     {
       options.scottylabs.loki = {

@@ -1,3 +1,4 @@
+{ data, ... }:
 let
   linkingEvents = [
     "IDENTITY_PROVIDER_LINK_ACCOUNT"
@@ -61,7 +62,7 @@ in
           realm_id = "\${keycloak_realm.scottylabs.id}";
           events_listeners = [ "jboss-logging" ];
           events_enabled = true;
-          events_expiration = (import ../../../../../data/retention.nix).logs * 24 * 60 * 60;
+          events_expiration = data.retention.logs * 24 * 60 * 60;
           enabled_event_types =
             linkingEvents
             ++ signInEvents
