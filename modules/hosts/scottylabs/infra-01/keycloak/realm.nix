@@ -55,7 +55,7 @@ in
           realm_id = "\${keycloak_realm.scottylabs.id}";
           events_listeners = [ "jboss-logging" ];
           events_enabled = true;
-          events_expiration = data.retention.logs * 24 * 60 * 60;
+          events_expiration = data.retention.logs.seconds;
           enabled_event_types =
             linkingEvents
             ++ signInEvents

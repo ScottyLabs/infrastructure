@@ -38,7 +38,7 @@
           extraOptions = [ "s3.region=auto" ];
           initialize = true;
           timerConfig = daily;
-          pruneOpts = [ "--keep-within ${toString data.retention.backups}d" ];
+          pruneOpts = [ "--keep-within ${data.retention.backups.d}" ];
         }
         // job;
 
@@ -60,8 +60,8 @@
           initialize = false;
           pruneOpts = [
             "--retry-lock 5m"
-            "--keep-within 2d"
-            "--keep-daily ${toString data.retention.backups}"
+            "--keep-within ${data.retention.valkeySnapshots.d}"
+            "--keep-daily ${toString data.retention.backups.days}"
           ];
         };
       }) cfg.valkey;
@@ -299,7 +299,7 @@
                 cipher-type = "aes-256-cbc";
                 # Expire full backups by age, along with the WAL that only they need
                 retention-full-type = "time";
-                retention-full = data.retention.backups;
+                retention-full = data.retention.backups.days;
                 # Pack small files into larger objects to cut R2 requests
                 bundle = true;
                 # Store only the changed blocks of changed files

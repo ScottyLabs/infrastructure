@@ -1,3 +1,4 @@
+{ data, ... }:
 {
   flake.modules.nixos.alloy =
     {
@@ -58,7 +59,7 @@
 
         loki.source.journal "default" {
           forward_to    = [loki.process.journal.receiver]
-          max_age       = "12h"
+          max_age       = "${data.retention.journalCatchUp.h}"
           relabel_rules = loki.relabel.journal.rules
           labels        = {
             job  = "systemd-journal",

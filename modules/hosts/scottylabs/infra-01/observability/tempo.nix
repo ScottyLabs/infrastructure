@@ -77,7 +77,7 @@
 
             backend_scheduler.local_work_path = "/var/lib/tempo/backend-scheduler";
 
-            overrides.defaults.compaction.block_retention = "${toString (data.retention.traces * 24)}h";
+            overrides.defaults.compaction.block_retention = data.retention.traces.h;
 
             usage_report.reporting_enabled = false;
           };

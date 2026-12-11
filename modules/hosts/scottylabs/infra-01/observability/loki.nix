@@ -9,7 +9,7 @@
 
     let
       cfg = config.scottylabs.loki;
-      retention = "${toString (data.retention.logs * 24)}h";
+      retention = data.retention.logs.h;
     in
     {
       options.scottylabs.loki = {
@@ -91,7 +91,7 @@
               retention_period = retention;
               max_query_length = retention;
               reject_old_samples = true;
-              reject_old_samples_max_age = "168h";
+              reject_old_samples_max_age = data.retention.logIngestion.h;
               ingestion_rate_mb = 16;
               ingestion_burst_size_mb = 32;
               allow_structured_metadata = true;

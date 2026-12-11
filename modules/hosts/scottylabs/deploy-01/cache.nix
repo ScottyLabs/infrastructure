@@ -1,4 +1,4 @@
-{ config, ... }:
+{ config, data, ... }:
 let
   # Held by nixbot on infra-01
   pushKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILnL/Cshol5lq1ZPRipbGbuOAtsVEYl6N948MkpZ9My4 nixbot cache push";
@@ -63,8 +63,8 @@ in
       services.harmonia.gc = {
         enable = true;
         automatic = true;
-        keepRecent = "7d";
-        deleteOlderThan = "7d";
+        keepRecent = data.retention.binaryCache.d;
+        deleteOlderThan = data.retention.binaryCache.d;
       };
 
       services.caddy.virtualHosts."cache.scottylabs.org".extraConfig = ''

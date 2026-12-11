@@ -104,7 +104,7 @@
 
             federation_domain_whitelist = [ ];
             trusted_key_servers = [ ];
-            media_retention.local_media_lifetime = "${toString data.retention.matrixMedia}d";
+            media_retention.local_media_lifetime = data.retention.matrixMedia.d;
           };
         };
 

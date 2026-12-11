@@ -38,7 +38,7 @@
           checkConfig = "syntax-only";
           inherit (cfg) listenAddress;
           inherit (cfg) port;
-          retentionTime = "${toString data.retention.metrics}d";
+          retentionTime = data.retention.metrics.d;
           scrapeConfigs = cfg.scrapeJobs;
           globalConfig = {
             scrape_interval = "30s";

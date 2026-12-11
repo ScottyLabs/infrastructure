@@ -1,3 +1,4 @@
+{ data, ... }:
 {
   flake.modules.nixos.base =
     {
@@ -35,7 +36,7 @@
       nix.gc = {
         automatic = true;
         dates = "daily";
-        options = "--delete-older-than 7d";
+        options = "--delete-older-than ${data.retention.nixStore.d}";
         persistent = true;
       };
 

@@ -33,7 +33,7 @@
           interval = "*-*-* 04,16:31:00";
           # Not compressed, so restic can deduplicate and compress dumps itself
           type = "tar";
-          age = "12h";
+          age = data.retention.forgejoDumps.h;
         };
 
         database = {
