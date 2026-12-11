@@ -172,15 +172,12 @@ in
         vendorHash = "sha256-2YDwzQ5zUTck/eEgLTj2iKPpk2mDScxuEKrjjL8Cua0=";
       })
       (github {
-        # TODO https://github.com/Oliver-Binns/terraform-provider-googleplay/pull/160
-        owner = "ap-1";
+        owner = "Oliver-Binns";
         repo = "terraform-provider-googleplay";
-        rev = "609dd31a884a45647b4c2741c0582187c81993ef";
-        version = "0.7.3";
+        rev = "0.7.3";
         spdx = "MIT";
-        hash = "sha256-L6sCxt6el+GSrxA+L0TY5WvhtcR/SRnMan4OqgCvn4Y=";
-        vendorHash = "sha256-KN6BIP8hvvR03QB7XprsnVw2W4HFnF6oGa4hQDrdq0k=";
-        provider-source-address = "registry.terraform.io/oliver-binns/googleplay";
+        hash = "sha256-pflAU7huawL/sM7AwkrN1Z9uS5OCHIGRZ7VhYzop7kY=";
+        vendorHash = "sha256-JjF/QEmuKHvL9wAh9htJbOqXIto9lNaSxioNUH5x7os=";
       })
     ]
     ++ [ forgejo ]
