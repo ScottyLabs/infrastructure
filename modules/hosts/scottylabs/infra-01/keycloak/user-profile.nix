@@ -1,12 +1,12 @@
 let
-  # Admin-only metadata attribute
+  # Attribute written by an identity provider mapper
   metaAttr = attrName: display: {
     name = attrName;
     display_name = display;
     permissions = [
       {
         view = [ "admin" ];
-        edit = [ "admin" ];
+        edit = [ ];
       }
     ];
   };
