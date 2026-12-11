@@ -59,6 +59,11 @@ in
           name = "infra/keycloak-idp";
         };
 
+        ephemeral.vault_kv_secret_v2.keycloak_idp = {
+          mount = "secret";
+          name = "infra/keycloak-idp";
+        };
+
         ephemeral.vault_kv_secret_v2.forgejo_idp = {
           mount = "secret";
           name = "infra/forgejo-idp";
@@ -69,7 +74,8 @@ in
           display_name = "Slack";
           gui_order = "4";
           client_id = "3505580336.8910681007893";
-          client_secret = "\${data.vault_kv_secret_v2.keycloak_idp.data[\"SLACK_CLIENT_SECRET\"]}";
+          client_secret_wo = "\${ephemeral.vault_kv_secret_v2.keycloak_idp.data[\"SLACK_CLIENT_SECRET\"]}";
+          client_secret_wo_version = 1;
           authorization_url = "https://slack.com/openid/connect/authorize";
           token_url = "https://slack.com/api/openid.connect.token";
           user_info_url = "https://slack.com/api/openid.connect.userInfo";
@@ -86,6 +92,7 @@ in
           sync_mode = "IMPORT";
           default_scopes = "openid profile email";
           client_id = "193590704321-04lnrs4bkqn7jmpva58g4utnqao7bgio.apps.googleusercontent.com";
+          # TODO: https://github.com/keycloak/terraform-provider-keycloak/issues/1601
           client_secret = "\${data.vault_kv_secret_v2.keycloak_idp.data[\"GOOGLE_CLIENT_SECRET\"]}";
         };
 
@@ -106,11 +113,12 @@ in
           validate_signature = true;
           # plugin's default, Keycloak prepends `openid`
           default_scopes = "name%20email";
-          client_id = "\${data.vault_kv_secret_v2.keycloak_idp.data[\"APPLE_SERVICES_ID\"]}";
-          client_secret = "\${data.vault_kv_secret_v2.keycloak_idp.data[\"APPLE_PRIVATE_KEY\"]}";
+          client_id = "org.scottylabs.idp.web";
+          client_secret_wo = "\${ephemeral.vault_kv_secret_v2.keycloak_idp.data[\"APPLE_PRIVATE_KEY\"]}";
+          client_secret_wo_version = 1;
           extra_config = {
-            teamId = "\${data.vault_kv_secret_v2.keycloak_idp.data[\"APPLE_TEAM_ID\"]}";
-            keyId = "\${data.vault_kv_secret_v2.keycloak_idp.data[\"APPLE_KEY_ID\"]}";
+            teamId = "FZJR627CZ7";
+            keyId = "FZGUYK8GQA";
           };
         };
 
@@ -160,7 +168,8 @@ in
           backchannel_supported = false;
           validate_signature = true;
           client_id = "9e6c9456-6584-42aa-8d2a-1ba4e45dd0a6";
-          client_secret = "\${data.vault_kv_secret_v2.keycloak_idp.data[\"CMU_CLIENT_SECRET\"]}";
+          client_secret_wo = "\${ephemeral.vault_kv_secret_v2.keycloak_idp.data[\"CMU_CLIENT_SECRET\"]}";
+          client_secret_wo_version = 1;
           authorization_url = "${cmuEntra}/oauth2/v2.0/authorize";
           token_url = "${cmuEntra}/oauth2/v2.0/token";
           logout_url = "${cmuEntra}/oauth2/v2.0/logout";
