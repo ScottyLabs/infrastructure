@@ -1,7 +1,8 @@
-use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 
-/// Identity key holding the Andrew ID, which is the username of the LDAP-backed Keycloak user
-pub const ANDREW_ID: &str = "andrew_id";
+use serde::de::DeserializeOwned;
+use serde_json::Value;
 
 pub struct KeycloakClient {
     url: String,
@@ -42,76 +43,46 @@ impl KeycloakClient {
         })
     }
 
-    /// Linked accounts of the CMU user with the given Andrew ID, keyed by identity provider
-    pub fn lookup_identity_links(
-        &self,
-        andrew_id: &str,
-    ) -> Result<HashMap<String, String>, String> {
-        let users_url = format!(
-            "{}/admin/realms/{}/users?username={andrew_id}&exact=true",
-            self.url, self.realm
-        );
-        let mut resp = ureq::get(&users_url)
+    /// Every user linked to the identity provider
+    pub fn linked_users(&self, alias: &str) -> Result<Vec<Value>, String> {
+        // Fastest page size and request count measured against Keycloak
+        const PAGE: usize = 100;
+        const WORKERS: usize = 32;
+
+        let count: usize = self.get(&format!("users/count?idpAlias={alias}"))?;
+        let next = AtomicUsize::new(0);
+
+        thread::scope(|s| {
+            let workers: Vec<_> = (0..WORKERS.min(count.div_ceil(PAGE)))
+                .map(|_| {
+                    s.spawn(|| -> Result<Vec<Value>, String> {
+                        let mut users = Vec::new();
+                        loop {
+                            let first = next.fetch_add(PAGE, Ordering::Relaxed);
+                            if first >= count {
+                                return Ok(users);
+                            }
+                            let path = format!("users?idpAlias={alias}&first={first}&max={PAGE}");
+                            users.extend(self.get::<Vec<Value>>(&path)?);
+                        }
+                    })
+                })
+                .collect();
+
+            let mut users = Vec::with_capacity(count);
+            for worker in workers {
+                users.extend(worker.join().expect("user listing panicked")?);
+            }
+            Ok(users)
+        })
+    }
+
+    fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, String> {
+        let url = format!("{}/admin/realms/{}/{path}", self.url, self.realm);
+        ureq::get(&url)
             .header("Authorization", &format!("Bearer {}", self.token))
             .call()
-            .map_err(|e| format!("user lookup for {andrew_id}: {e}"))?;
-
-        let users: Vec<serde_json::Value> = resp
-            .body_mut()
-            .read_json()
-            .map_err(|e| format!("parse error: {e}"))?;
-
-        let user = users
-            .first()
-            .ok_or_else(|| format!("no keycloak user found for andrew id {andrew_id}"))?;
-
-        let user_id = user["id"]
-            .as_str()
-            .ok_or_else(|| "user has no id".to_string())?;
-
-        let links_url = format!(
-            "{}/admin/realms/{}/users/{user_id}/federated-identity",
-            self.url, self.realm
-        );
-        let mut links_resp = ureq::get(&links_url)
-            .header("Authorization", &format!("Bearer {}", self.token))
-            .call()
-            .map_err(|e| format!("identity links for {andrew_id}: {e}"))?;
-
-        let links: Vec<serde_json::Value> = links_resp
-            .body_mut()
-            .read_json()
-            .map_err(|e| format!("parse error: {e}"))?;
-
-        let mut result: HashMap<String, String> = HashMap::new();
-        for l in &links {
-            if let (Some(provider), Some(username)) =
-                (l["identityProvider"].as_str(), l["userName"].as_str())
-            {
-                result.insert(provider.to_string(), username.to_string());
-                if let Some(user_id_val) = l["userId"].as_str() {
-                    result.insert(format!("{provider}_id"), user_id_val.to_string());
-                }
-            }
-        }
-
-        if user["federationLink"].is_string()
-            && let Some(andrew_id) = user["username"].as_str()
-        {
-            result.insert(ANDREW_ID.to_string(), andrew_id.to_string());
-        }
-
-        if let Some(apple_email) = user["attributes"]["apple_email"][0].as_str() {
-            result.insert("apple_email".to_string(), apple_email.to_string());
-        }
-        for (field, key) in [("firstName", "first_name"), ("lastName", "last_name")] {
-            if let Some(name) = user[field].as_str() {
-                result.insert(key.to_string(), name.to_string());
-            }
-        }
-
-        result.insert("keycloak_user_id".to_string(), user_id.to_string());
-
-        Ok(result)
+            .and_then(|mut response| response.body_mut().read_json())
+            .map_err(|e| format!("{path}: {e}"))
     }
 }

@@ -1,10 +1,10 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process;
 
-use anyhow::Context;
 use clap::{Parser, Subcommand};
 
+use governance_core::identities::Identity;
 use governance_core::loader::GovernanceData;
 use governance_core::org::services;
 use governance_core::validator;
@@ -376,87 +376,24 @@ fn cmd_resolve_identities(data_dir: &Path) -> anyhow::Result<()> {
         &client_secret,
     )
     .map_err(|e| anyhow::anyhow!(e))?;
+    let mut identities =
+        governance_core::identities::resolve(&kc).map_err(|e| anyhow::anyhow!(e))?;
 
     let mut andrew_ids = data.all_members();
     andrew_ids.push(data.tech_director());
     andrew_ids.sort_unstable();
     andrew_ids.dedup();
 
-    let forgejo_logins = forgejo_logins()?;
-
-    let resolved: Vec<anyhow::Result<(String, serde_json::Value)>> = std::thread::scope(|s| {
-        let kc = &kc;
-        let forgejo_logins = &forgejo_logins;
-        let lookups: Vec<_> = andrew_ids
-            .iter()
-            .map(|&andrew_id| s.spawn(move || resolve_identity(kc, forgejo_logins, andrew_id)))
-            .collect();
-
-        lookups
-            .into_iter()
-            .map(|lookup| lookup.join().expect("identity lookup panicked"))
-            .collect()
-    });
-
-    let mut out = serde_json::Map::new();
-    for entry in resolved {
-        let (key, links) = entry?;
-        out.insert(key, links);
-    }
-
-    println!(
-        "{}",
-        serde_json::to_string(&serde_json::Value::Object(out))?
-    );
+    let out: BTreeMap<String, Identity> = andrew_ids
+        .into_iter()
+        .map(|andrew_id| {
+            let identity = identities.remove(andrew_id).unwrap_or_default();
+            (andrew_id.replace('-', "_"), identity)
+        })
+        .collect();
+    println!("{}", serde_json::to_string(&out)?);
 
     Ok(())
-}
-
-/// Every Forgejo user's login, by user ID
-fn forgejo_logins() -> anyhow::Result<HashMap<String, String>> {
-    let mut logins = HashMap::new();
-
-    for page in 1.. {
-        let url = format!(
-            "{}/api/v1/users/search?limit=50&page={page}",
-            services::FORGEJO.base_url
-        );
-        let body: serde_json::Value = ureq::get(&url).call()?.body_mut().read_json()?;
-        let users = body["data"]
-            .as_array()
-            .context("forgejo user search returned no data")?;
-        if users.is_empty() {
-            break;
-        }
-
-        for user in users {
-            if let (Some(id), Some(login)) = (user["id"].as_i64(), user["login"].as_str()) {
-                logins.insert(id.to_string(), login.to_string());
-            }
-        }
-    }
-
-    Ok(logins)
-}
-
-fn resolve_identity(
-    kc: &governance_core::keycloak::KeycloakClient,
-    forgejo_logins: &HashMap<String, String>,
-    andrew_id: &str,
-) -> anyhow::Result<(String, serde_json::Value)> {
-    let mut links = kc
-        .lookup_identity_links(andrew_id)
-        .map_err(|e| anyhow::anyhow!(e))?;
-
-    // Keycloak's linked login goes stale when a Forgejo user renames
-    if let Some(id) = links.get("cmu-dev_id") {
-        let login = forgejo_logins
-            .get(id)
-            .with_context(|| format!("no forgejo user has id {id}"))?;
-        links.insert("cmu-dev".to_string(), login.clone());
-    }
-
-    Ok((andrew_id.replace('-', "_"), serde_json::to_value(links)?))
 }
 
 fn cmd_projects(data_dir: &Path) -> anyhow::Result<()> {

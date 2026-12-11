@@ -8,6 +8,7 @@ use governance_schema::committees::Role;
 use governance_schema::team::{Channel, GoogleGroupKind, GroupFields};
 
 use crate::error::{Issue, ValidationError};
+use crate::identities::{self, Identity};
 use crate::loader::GovernanceData;
 use crate::org::{cmu, email, services};
 
@@ -490,20 +491,20 @@ fn validate_identities(data: &GovernanceData, errors: &mut Vec<Issue>) {
         return;
     };
 
-    let kc = match crate::keycloak::KeycloakClient::connect(
+    let identities = crate::keycloak::KeycloakClient::connect(
         services::KEYCLOAK.base_url,
         services::KEYCLOAK.account,
         &client_id,
         &client_secret,
-    ) {
-        Ok(kc) => kc,
+    )
+    .and_then(|kc| identities::resolve(&kc));
+    let identities = match identities {
+        Ok(identities) => identities,
         Err(e) => {
-            errors.push(ValidationError::KeycloakApiError(e).into());
+            errors.push(ValidationError::IdentityLookup(e).into());
             return;
         }
     };
-
-    let required_providers = ["cmu-dev", "discord", "slack"];
 
     let apple_users = crate::app_store::grants(data);
     let mut members = data.all_members();
@@ -511,60 +512,37 @@ fn validate_identities(data: &GovernanceData, errors: &mut Vec<Issue>) {
     members.sort_unstable();
     members.dedup();
 
-    let collected_errors: Mutex<Vec<ValidationError>> = Mutex::new(Vec::new());
-
-    thread::scope(|s| {
-        for username in &members {
-            let kc = &kc;
-            let required = &required_providers;
-            let errs = &collected_errors;
-            let needs_apple = apple_users.contains_key(username);
-
-            s.spawn(move || match kc.lookup_identity_links(username) {
-                Ok(links) => {
-                    for provider in required {
-                        if !links.contains_key(*provider) {
-                            errs.lock().push(ValidationError::MissingIdentityLink {
-                                user: username.to_string(),
-                                provider: provider.to_string(),
-                            });
-                        }
-                    }
-
-                    if !links.contains_key(crate::keycloak::ANDREW_ID) {
-                        errs.lock().push(ValidationError::NotInCmuLdap {
-                            user: username.to_string(),
-                        });
-                    }
-
-                    if needs_apple {
-                        let error = match links.get("apple_email") {
-                            None => Some(ValidationError::MissingIdentityLink {
-                                user: username.to_string(),
-                                provider: "apple".to_string(),
-                            }),
-                            Some(email) if email.ends_with("@privaterelay.appleid.com") => {
-                                Some(ValidationError::PrivateRelayAppleEmail {
-                                    user: username.to_string(),
-                                })
-                            }
-                            Some(_) => None,
-                        };
-                        errs.lock().extend(error);
-                    }
-                }
-                Err(e) => {
-                    if e.contains("no keycloak user found") {
-                        errs.lock().push(ValidationError::KeycloakUserNotFound {
-                            user: username.to_string(),
-                        });
-                    } else {
-                        errs.lock().push(ValidationError::KeycloakApiError(e));
-                    }
-                }
-            });
+    let unlinked = Identity::default();
+    for username in members {
+        let user = username.to_string();
+        let identity = identities.get(username).unwrap_or(&unlinked);
+        let links = [
+            ("cmu-dev", identity.cmu_dev.is_some()),
+            ("discord", identity.discord_id.is_some()),
+            ("slack", identity.slack_id.is_some()),
+        ];
+        for (provider, linked) in links {
+            if !linked {
+                let error = ValidationError::MissingIdentityLink {
+                    user: user.clone(),
+                    provider: provider.to_string(),
+                };
+                errors.push(error.into());
+            }
         }
-    });
 
-    errors.extend(collected_errors.into_inner().into_iter().map(Issue::from));
+        if apple_users.contains_key(username) {
+            let error = match &identity.apple_email {
+                None => Some(ValidationError::MissingIdentityLink {
+                    user,
+                    provider: "apple".to_string(),
+                }),
+                Some(email) if email.ends_with("@privaterelay.appleid.com") => {
+                    Some(ValidationError::PrivateRelayAppleEmail { user })
+                }
+                Some(_) => None,
+            };
+            errors.extend(error.map(Issue::from));
+        }
+    }
 }

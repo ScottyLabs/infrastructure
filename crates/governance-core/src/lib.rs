@@ -1,5 +1,6 @@
 pub mod app_store;
 pub mod error;
+pub mod identities;
 pub mod keycloak;
 pub mod loader;
 pub mod nixbot;
