@@ -28,19 +28,12 @@ in
   perSystem = _: {
     terranix.terranixConfigurations.keycloak.modules = [
       {
-        resource.keycloak_realm.scottylabs = {
+        resource.keycloak_realm.scottylabs = import ./_sessions.nix // {
           realm = "scottylabs";
           display_name = "ScottyLabs";
           login_theme = "terrier";
           remember_me = true;
           default_signature_algorithm = "RS256";
-
-          sso_session_idle_timeout = "24h";
-          sso_session_max_lifespan = "168h";
-          offline_session_idle_timeout = "720h";
-          offline_session_max_lifespan = "1440h";
-          offline_session_max_lifespan_enabled = false;
-          access_token_lifespan = "5m";
           admin_permissions_enabled = true;
 
           smtp_server = {

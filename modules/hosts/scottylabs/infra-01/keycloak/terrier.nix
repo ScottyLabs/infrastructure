@@ -119,7 +119,7 @@ in
   perSystem = _: {
     terranix.terranixConfigurations.keycloak.modules = [
       {
-        resource.keycloak_realm.terrier = {
+        resource.keycloak_realm.terrier = import ./_sessions.nix // {
           realm = "terrier";
           display_name = "Terrier";
           login_theme = "brokered";
@@ -128,13 +128,6 @@ in
           verify_email = true;
           remember_me = true;
           default_signature_algorithm = "RS256";
-
-          sso_session_idle_timeout = "24h";
-          sso_session_max_lifespan = "168h";
-          offline_session_idle_timeout = "720h";
-          offline_session_max_lifespan = "1440h";
-          offline_session_max_lifespan_enabled = false;
-          access_token_lifespan = "5m";
 
           smtp_server = {
             host = "smtp.mx.cloudflare.net";
