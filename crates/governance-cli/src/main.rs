@@ -126,6 +126,7 @@ fn cmd_validate(data_dir: &Path, only: Option<Checks>) -> anyhow::Result<()> {
         errors.extend(invalid_audiences(&data));
         errors.extend(stale_generated_files(&data)?);
     }
+
     if only != Some(Checks::Offline) {
         errors.extend(
             validator::validate_online(&data)
@@ -140,8 +141,10 @@ fn cmd_validate(data_dir: &Path, only: Option<Checks>) -> anyhow::Result<()> {
         for err in &errors {
             eprintln!("error: {err}");
         }
+
         process::exit(1);
     }
+
     Ok(())
 }
 

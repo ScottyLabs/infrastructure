@@ -31,11 +31,13 @@ pub fn join(channel: &str) -> Result<(), String> {
     if info["channel"]["is_member"].as_bool() == Some(true) {
         return Ok(());
     }
+
     if info["channel"]["is_private"].as_bool() == Some(true) {
         return Err(format!(
             "channel {channel} is private; the slack relay login must be invited manually by an existing member"
         ));
     }
+
     let body = post(&token, "conversations.join", &json!({ "channel": channel }))?;
     check(&body, "join", channel, &["already_in_channel"])
 }
@@ -70,6 +72,7 @@ fn get(token: &str, method: &str, query: &[(&str, &str)]) -> Result<serde_json::
     for (k, v) in query {
         req = req.query(*k, *v);
     }
+
     req.call()
         .map_err(|e| format!("slack {method} request failed: {e}"))?
         .body_mut()
@@ -86,9 +89,11 @@ fn check(
     if body["ok"].as_bool() == Some(true) {
         return Ok(());
     }
+
     let err = body["error"].as_str().unwrap_or("unknown");
     if tolerate.contains(&err) {
         return Ok(());
     }
+
     Err(format!("slack {label} {channel}: {err}"))
 }

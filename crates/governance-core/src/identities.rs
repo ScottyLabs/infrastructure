@@ -57,14 +57,17 @@ pub fn resolve(kc: &KeycloakClient) -> Result<HashMap<String, Identity>, String>
         let Some(id) = attribute(&user, "cmudev_id") else {
             continue;
         };
+
         let login = logins
             .get(&id)
             .ok_or_else(|| format!("no forgejo user has id {id}"))?;
         entry(&mut identities, &user).cmu_dev = Some(login.clone());
     }
+
     for user in discord? {
         entry(&mut identities, &user).discord_id = attribute(&user, "discord_id");
     }
+
     for user in slack? {
         entry(&mut identities, &user).slack_id = attribute(&user, "slack_id");
     }

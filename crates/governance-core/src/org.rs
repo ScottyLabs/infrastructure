@@ -12,38 +12,47 @@ pub mod services {
         base_url: "https://git.cmu.dev",
         account: "ScottyLabs",
     };
+
     pub const GITHUB: Service = Service {
         base_url: "https://github.com",
         account: "ScottyLabs",
     };
+
     pub const KEYCLOAK: Service = Service {
         base_url: "https://idp.scottylabs.org",
         account: "scottylabs",
     };
+
     pub const GROUPER: Service = Service {
         base_url: "https://grouper.andrew.cmu.edu/grouper-ws/servicesRest/v2_6_000",
         account: "Community:Department:ScottyLabs",
     };
+
     pub const DISCORD: Service = Service {
         base_url: "https://discord.com/api/v10",
         account: "1353118209024331948",
     };
+
     pub const SLACK: Service = Service {
         base_url: "https://slack.com/api",
         account: "T03EVH29W",
     };
+
     pub const MATRIX: Service = Service {
         base_url: "https://matrix.doggylabs.org",
         account: "doggylabs.org",
     };
+
     pub const SENTRY: Service = Service {
         base_url: "https://sentry.io/api/",
         account: "scottylabs",
     };
+
     pub const POSTHOG: Service = Service {
         base_url: "https://us.posthog.com",
         account: "019303f4-c39e-0000-25b3-e4957563fd6b",
     };
+
     pub const GOOGLE_PLAY: Service = Service {
         base_url: "https://play.google.com/console",
         account: "7984360456919420393",

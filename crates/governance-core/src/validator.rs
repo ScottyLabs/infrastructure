@@ -202,6 +202,7 @@ fn validate_oidc_groups(file: &Path, group: &GroupFields, errors: &mut Vec<Issue
                 errors.push(Issue::at(file, error));
                 continue;
             }
+
             if name == "admins" {
                 let error = ValidationError::ReservedOidcGroup {
                     repo: repo.name.clone(),
@@ -210,6 +211,7 @@ fn validate_oidc_groups(file: &Path, group: &GroupFields, errors: &mut Vec<Issue
                 errors.push(Issue::at(file, error));
                 continue;
             }
+
             if !seen.insert(name.as_str()) {
                 let error = ValidationError::DuplicateOidcGroup {
                     group: group.slug.clone(),
@@ -318,6 +320,7 @@ fn validate_email(data: &GovernanceData, errors: &mut Vec<Issue>) {
                     };
                     errors.push(Issue::at(&team.path, error));
                 }
+
                 if !seen.insert(email.from.as_str()) {
                     errors.push(Issue::at(
                         &team.path,
@@ -374,12 +377,14 @@ fn validate_aliases(data: &GovernanceData, errors: &mut Vec<Issue>) {
                 ));
                 continue;
             }
+
             if !seen.insert(alias) {
                 errors.push(Issue::at(
                     &file,
                     ValidationError::DuplicateAlias(alias.clone()),
                 ));
             }
+
             if senders.contains(alias.as_str()) {
                 errors.push(Issue::at(
                     &file,
@@ -405,9 +410,11 @@ fn validate_channels(data: &GovernanceData, errors: &mut Vec<Issue>) {
     if has_discord && discord_token.is_none() {
         errors.push(ValidationError::MissingDiscordToken.into());
     }
+
     if has_slack && slack_token.is_none() {
         errors.push(ValidationError::MissingSlackToken.into());
     }
+
     if (has_discord && discord_token.is_none()) || (has_slack && slack_token.is_none()) {
         return;
     }
@@ -426,6 +433,7 @@ fn validate_channels(data: &GovernanceData, errors: &mut Vec<Issue>) {
                     }
                 });
             }
+
             if let (Some(id), Some(token)) = (&channel.slack, &slack_token) {
                 let id = id.clone();
                 let token = token.clone();

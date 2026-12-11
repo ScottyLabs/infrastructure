@@ -13,6 +13,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
         let (Some(slack), Some(name)) = (&channel.slack, &channel.members) else {
             continue;
         };
+
         let members = data
             .groups
             .get(name)

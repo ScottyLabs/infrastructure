@@ -12,6 +12,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
             let Some(posthog) = &repo.features.posthog else {
                 continue;
             };
+
             let key = format!("{}_{}", team.team.group.slug, repo.name.replace('-', "_"));
 
             tf.add_resource(

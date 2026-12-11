@@ -49,8 +49,8 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
                 Some(platform) => project["platform"] = json!(platform),
                 None => project["lifecycle"] = json!({ "ignore_changes": ["platform"] }),
             }
-            tf.add_resource("sentry_project", &key, project);
 
+            tf.add_resource("sentry_project", &key, project);
             tf.add_resource(
                 "sentry_key",
                 &key,

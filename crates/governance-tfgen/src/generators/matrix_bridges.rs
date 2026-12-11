@@ -75,9 +75,11 @@ fn emit_channel_pairs(
             if let Some(name) = project_name {
                 body["project_name"] = json!(name);
             }
+
             if let Some(slug) = project_slug {
                 body["project_slug"] = json!(slug);
             }
+
             tf.add_resource("synapse_mautrix_slack_link", &resource_name, body);
         }
     }

@@ -19,6 +19,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
         let Some(role_name) = &group.discord_role else {
             continue;
         };
+
         let role_key = role_name.to_lowercase().replace(' ', "_");
 
         tf.add_resource(
@@ -39,6 +40,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
             let Some(discord) = &channel.discord else {
                 continue;
             };
+
             tf.add_resource(
                 "discord_channel_permission",
                 &format!("{role_key}_{}", channel.slug),

@@ -84,5 +84,6 @@ fn dedup<'a>(items: impl Iterator<Item = &'a String>) -> Vec<String> {
             out.push(item.clone());
         }
     }
+
     out
 }

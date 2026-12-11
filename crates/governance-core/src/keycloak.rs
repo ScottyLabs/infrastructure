@@ -62,6 +62,7 @@ impl KeycloakClient {
                             if first >= count {
                                 return Ok(users);
                             }
+
                             let path = format!("users?idpAlias={alias}&first={first}&max={PAGE}");
                             users.extend(self.get::<Vec<Value>>(&path)?);
                         }
@@ -73,6 +74,7 @@ impl KeycloakClient {
             for worker in workers {
                 users.extend(worker.join().expect("user listing panicked")?);
             }
+
             Ok(users)
         })
     }

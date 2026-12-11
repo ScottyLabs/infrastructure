@@ -201,6 +201,7 @@ impl Grouper {
         if !committee.teams.is_empty() {
             self.folder(&format!("{base}:teams"), None);
         }
+
         for (team_slug, team) in &committee.teams {
             let team_base = format!("{base}:teams:{team_slug}");
 
@@ -274,6 +275,7 @@ impl Grouper {
                 {
                     google_play.push(project_members.clone());
                 }
+
                 members.push(project_members);
             }
         }
@@ -304,9 +306,11 @@ impl Grouper {
         if let Some(display) = display {
             body["display_extension"] = json!(display);
         }
+
         if let Some((parent, _)) = path.rsplit_once(':') {
             body["depends_on"] = json!([format!("grouper_folder.{}", key(parent))]);
         }
+
         self.tf.add_resource("grouper_folder", &key(path), body);
     }
 
@@ -328,6 +332,7 @@ impl Grouper {
         if let Some(display) = display {
             body["display_extension"] = json!(display);
         }
+
         self.tf.add_resource("grouper_group", &key(path), body);
         self.paths.insert(path.to_string());
         group_ref(path)
@@ -342,12 +347,15 @@ impl Grouper {
     ) -> String {
         let group = self.group(path, display);
         let people: BTreeSet<&str> = people.into_iter().collect();
+
         let mut body = json!({ "group": group });
         if !people.is_empty() {
             body["subjects"] = json!({ "ldap": people });
         }
+
         self.tf
             .add_resource("grouper_group_members", &key(path), body);
+
         group
     }
 
@@ -357,6 +365,7 @@ impl Grouper {
         let group = self.leaf(path, None, members.iter().copied());
         let members = members.into_iter().map(String::from).collect();
         self.team_members.insert(group.clone(), members);
+
         group
     }
 
@@ -372,9 +381,11 @@ impl Grouper {
         let body = json!({ "group": group, "groups": groups });
         self.tf
             .add_resource("grouper_group_members", &key(path), body);
+
         if let Some(members) = team_members {
             self.team_members.insert(group.clone(), members);
         }
+
         group
     }
 

@@ -59,6 +59,7 @@ impl Var {
             VarKind::Default(value) => json!({ "type": "string", "default": value }),
             VarKind::EmptyList => json!({ "type": "list(string)", "default": [] }),
         };
+
         if let Some(description) = self.description {
             decl["description"] = json!(description);
         }

@@ -79,6 +79,7 @@ fn load_channels(data_dir: &Path) -> Result<ChannelsFile, GovernanceError> {
     if !path.exists() {
         return Err(GovernanceError::MissingChannelsFile(data_dir.to_path_buf()));
     }
+
     read_yaml(&path)
 }
 
@@ -89,6 +90,7 @@ fn load_committees(data_dir: &Path) -> Result<CommitteesFile, GovernanceError> {
             data_dir.to_path_buf(),
         ));
     }
+
     read_yaml(&path)
 }
 
@@ -97,6 +99,7 @@ fn load_groups(data_dir: &Path) -> Result<GroupsFile, GovernanceError> {
     if !path.exists() {
         return Err(GovernanceError::MissingGroupsFile(data_dir.to_path_buf()));
     }
+
     read_yaml(&path)
 }
 

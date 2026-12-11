@@ -50,6 +50,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
         for repo in &t.group.repos {
             grant_repo(&mut grants, tech_director, repo, &t.leads, t.all_members());
         }
+
         for project in &t.projects {
             for repo in &project.group.repos {
                 grant_repo(
@@ -116,6 +117,7 @@ fn grant_repo<'a>(
     for lead in leads.iter().filter(|l| l.as_str() != tech_director) {
         grants.insert((lead, &repo.name), (&app.google_play, true));
     }
+
     for member in members.filter(|m| *m != tech_director) {
         grants
             .entry((member, &repo.name))

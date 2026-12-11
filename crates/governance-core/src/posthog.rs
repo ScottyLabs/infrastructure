@@ -19,6 +19,7 @@ pub fn invite_roster(data: &GovernanceData) -> BTreeMap<String, bool> {
             for user in t.everyone() {
                 roster.insert(user.to_string(), true);
             }
+
             continue;
         }
 
@@ -57,11 +58,14 @@ pub fn reconcile_invites(data: &GovernanceData, dry_run: bool) -> Result<(), Str
                     "note: {email} is a member at level {current} but should be {level}, promote manually"
                 );
             }
+
             continue;
         }
+
         if pending.contains(&key) {
             continue;
         }
+
         if dry_run {
             eprintln!("would invite {email} at level {level}");
         } else {
@@ -108,6 +112,7 @@ impl PosthogClient {
             if let Some(results) = body["results"].as_array() {
                 out.extend(results.iter().cloned());
             }
+
             match body["next"].as_str() {
                 Some(next) if !next.is_empty() => url = next.to_string(),
                 _ => break,
@@ -126,6 +131,7 @@ impl PosthogClient {
                 levels.insert(email.to_lowercase(), level);
             }
         }
+
         Ok(levels)
     }
 
@@ -137,10 +143,12 @@ impl PosthogClient {
             if invite["is_expired"].as_bool() == Some(true) {
                 continue;
             }
+
             if let Some(email) = invite["target_email"].as_str() {
                 emails.insert(email.to_lowercase());
             }
         }
+
         Ok(emails)
     }
 
