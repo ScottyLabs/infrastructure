@@ -1,6 +1,6 @@
 # Create a User Entry
 
-To create a user entry, add a new attribute to the `users` set in [users.nix](../users.nix), mapping your Andrew ID to your SSH public key string.
+To create a user entry, add a new attribute to the `users` set in [data/users.nix](../data/users.nix), mapping your Andrew ID to your SSH public key string.
 
 ## Getting Your SSH Public Key
 

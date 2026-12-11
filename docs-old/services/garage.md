@@ -1,6 +1,6 @@
 # Garage
 
-Garage is the S3-compatible object storage used across the fleet (Loki chunks, Tempo traces, the CDN, and kennel's per-deployment storage). It is configured declaratively by the `scottylabs.garage` module in [`services/garage/server.nix`](../../services/garage/server.nix), but a fresh node needs a cluster layout assigned once at runtime before it can hold data. The layout lives in garage's own metadata under `/var/lib/garage`, not in nix, so it survives rebuilds and must be created by hand a single time per host.
+Garage is the S3-compatible object storage used across the fleet (Loki chunks, Tempo traces, the CDN, and kennel's per-deployment storage). It is configured declaratively by the `scottylabs.garage` module, but a fresh node needs a cluster layout assigned once at runtime before it can hold data. The layout lives in garage's own metadata under `/var/lib/garage`, not in nix, so it survives rebuilds and must be created by hand a single time per host.
 
 ## Hosts
 
