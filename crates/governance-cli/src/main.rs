@@ -278,6 +278,18 @@ fn groups_schema(data: &GovernanceData) -> serde_json::Result<String> {
             { "type": "array", "items": { "$ref": "#/$defs/GrouperGroup" } },
         ],
     });
+    defs["SyncedGroup"]["if"] = json!({
+        "required": ["aliases"],
+        "properties": { "aliases": { "minItems": 1 } },
+    });
+    defs["SyncedGroup"]["then"] = json!({
+        "properties": {
+            "kind": {
+                "const": "contact",
+                "errorMessage": "A group with aliases must be a contact group",
+            },
+        },
+    });
 
     serde_json::to_string_pretty(&schema)
 }

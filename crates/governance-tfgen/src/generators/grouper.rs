@@ -276,9 +276,7 @@ impl Grouper {
 
     fn existing_group(&self, path: &str) -> Result<String, String> {
         if !self.paths.contains(path) {
-            return Err(format!(
-                "groups.yaml: governance doesn't create a group at {path}"
-            ));
+            return Err(format!("unknown Grouper group {path}"));
         }
 
         Ok(group_ref(path))
