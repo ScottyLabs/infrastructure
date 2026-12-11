@@ -56,6 +56,23 @@ in
         '';
       };
 
+      # Keyless login for governance's googleplay provider
+      governanceGoogleCredentials = pkgs.writeText "governance-google-credentials.json" (
+        builtins.toJSON {
+          type = "external_account";
+          audience = "//iam.googleapis.com/projects/58219468824/locations/global/workloadIdentityPools/governance/providers/openbao";
+          subject_token_type = "urn:ietf:params:oauth:token-type:jwt";
+          token_url = "https://sts.googleapis.com/v1/token";
+          service_account_impersonation_url = "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/governance@scottylabs-play-console.iam.gserviceaccount.com:generateAccessToken";
+          credential_source.executable = {
+            command = "${
+              lib.getExe inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.openbao-google-token
+            } governance-play";
+            timeout_millis = 10000;
+          };
+        }
+      );
+
       domain = "atlantis.scottylabs.org";
     in
     {
@@ -96,11 +113,12 @@ in
           FORGEJO_TFRC = "${forgejoTfrc}";
           TERRANIX_PLUGIN_DIR = "/var/lib/atlantis/providers/terranix";
           GOVERNANCE_PLUGIN_DIR = "/var/lib/atlantis/providers/governance";
+          GOVERNANCE_GOOGLE_CREDENTIALS = "${governanceGoogleCredentials}";
           # governance requires atlantis/plan on these repos' default branch
           TF_VAR_atlantis_repos = builtins.toJSON repos;
           # private flake inputs are fetched over SSH
           GIT_SSH_COMMAND = "${lib.getExe pkgs.openssh} -i /run/credentials/atlantis.service/vendor-ssh-key";
-          # Lets the search-console Google provider run its OpenBao token script
+          # Lets Google providers run the OpenBao token script
           GOOGLE_EXTERNAL_ACCOUNT_ALLOW_EXECUTABLES = "1";
         };
       };

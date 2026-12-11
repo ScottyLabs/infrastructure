@@ -36,6 +36,9 @@ workflows:
         - env:
             name: NIX_TERRAFORM_PLUGIN_DIR
             command: 'echo "$GOVERNANCE_PLUGIN_DIR"'
+        - env:
+            name: GOOGLE_APPLICATION_CREDENTIALS
+            command: 'echo "$GOVERNANCE_GOOGLE_CREDENTIALS"'
         - init
         - plan
     apply: &governance-apply
@@ -49,6 +52,9 @@ workflows:
         - env:
             name: NIX_TERRAFORM_PLUGIN_DIR
             command: 'echo "$GOVERNANCE_PLUGIN_DIR"'
+        - env:
+            name: GOOGLE_APPLICATION_CREDENTIALS
+            command: 'echo "$GOVERNANCE_GOOGLE_CREDENTIALS"'
         - apply
     import: &governance-import
       steps:
@@ -61,6 +67,9 @@ workflows:
         - env:
             name: NIX_TERRAFORM_PLUGIN_DIR
             command: 'echo "$GOVERNANCE_PLUGIN_DIR"'
+        - env:
+            name: GOOGLE_APPLICATION_CREDENTIALS
+            command: 'echo "$GOVERNANCE_GOOGLE_CREDENTIALS"'
         - import
 
   governance-no-refresh:
@@ -75,6 +84,9 @@ workflows:
         - env:
             name: NIX_TERRAFORM_PLUGIN_DIR
             command: 'echo "$GOVERNANCE_PLUGIN_DIR"'
+        - env:
+            name: GOOGLE_APPLICATION_CREDENTIALS
+            command: 'echo "$GOVERNANCE_GOOGLE_CREDENTIALS"'
         - init
         - plan:
             extra_args: ["-refresh=false"]
