@@ -296,6 +296,11 @@
           handle @metrics {
             respond 404
           }
+
+          @actions path /api/actions/*
+          handle @actions {
+            reverse_proxy 127.0.0.1:3002
+          }
         '';
       };
 
