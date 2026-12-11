@@ -165,13 +165,46 @@ in
               client_id = "realm-management";
             };
 
-            # Realm-management roles for managing OIDC clients and users
+            # Realm-management roles for managing OIDC clients and reading users
             resource.keycloak_openid_client_service_account_role.governance_cli_realm_management = {
-              for_each = ''''${toset(["query-clients", "manage-clients", "view-users", "manage-users"])}'';
+              for_each = ''''${toset(["query-clients", "manage-clients", "view-users"])}'';
               realm_id = "\${data.keycloak_realm.scottylabs.id}";
               service_account_user_id = "\${keycloak_openid_client.governance_cli.service_account_user_id}";
               client_id = "\${data.keycloak_openid_client.realm_management.id}";
               role = "\${each.value}";
+            };
+
+            # Keycloak's resource server for admin permissions
+            data.keycloak_openid_client.admin_permissions = {
+              realm_id = "\${data.keycloak_realm.scottylabs.id}";
+              client_id = "admin-permissions";
+            };
+
+            resource.keycloak_openid_client_client_policy.governance_cli = {
+              realm_id = "\${data.keycloak_realm.scottylabs.id}";
+              resource_server_id = "\${data.keycloak_openid_client.admin_permissions.id}";
+              name = "governance-cli";
+              clients = [ "\${keycloak_openid_client.governance_cli.id}" ];
+              decision_strategy = "UNANIMOUS";
+              logic = "POSITIVE";
+            };
+
+            resource.keycloak_users_admin_permissions.governance_cli = {
+              realm_id = "\${data.keycloak_realm.scottylabs.id}";
+              name = "governance-cli-users";
+              scopes = [ "manage-group-membership" ];
+              policies = [ "\${keycloak_openid_client_client_policy.governance_cli.id}" ];
+            };
+
+            # Governance creates groups and adds and removes their members
+            resource.keycloak_group_admin_permissions.governance_cli = {
+              realm_id = "\${data.keycloak_realm.scottylabs.id}";
+              name = "governance-cli-groups";
+              scopes = [
+                "manage"
+                "manage-membership"
+              ];
+              policies = [ "\${keycloak_openid_client_client_policy.governance_cli.id}" ];
             };
 
             # Grant admin API access

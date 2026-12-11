@@ -15,6 +15,7 @@
           offline_session_max_lifespan = "1440h";
           offline_session_max_lifespan_enabled = false;
           access_token_lifespan = "5m";
+          admin_permissions_enabled = true;
 
           smtp_server = {
             host = "smtp.mx.cloudflare.net";
