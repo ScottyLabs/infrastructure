@@ -107,10 +107,8 @@ in
           trust_email = true;
           store_token = false;
           sync_mode = "FORCE";
-          extra_config = {
-            clientAuthMethod = "client_secret_post";
-            allowAdminRoleMapping = "true";
-          };
+          allow_admin_role_mapping = true;
+          extra_config.clientAuthMethod = "client_secret_post";
         };
 
         resource.keycloak_custom_identity_provider_mapper.master_devops_admin = {
