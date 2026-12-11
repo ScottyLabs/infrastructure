@@ -96,11 +96,6 @@ in
       p.hashicorp_null
       p.integrations_github
       posthog
-      (p.hashicorp_google.override {
-        rev = "v5.45.2";
-        hash = "sha256-4mrNhC1LYrXPzxgAkmI2SRA5lLSWnOQjUiaLMnhYX1Q=";
-        vendorHash = "sha256-ehSNjkz1F0gZnm/5LOEJ72vhBV/bkkka4kXlgIMTpNA=";
-      })
       (p.jianyuan_sentry.override {
         rev = "v0.14.13";
         hash = "sha256-5PXljI0uRjmpJXwJZsoEod/GCgxCA4ti94ubflyaNJY=";

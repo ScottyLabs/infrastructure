@@ -18,15 +18,12 @@
                 version = "~> 1.0";
               };
 
-              variable = {
-                posthog_token.sensitive = true;
-                posthog_organization_id.type = "string";
-              };
+              variable.posthog_token.sensitive = true;
 
               provider.posthog = {
                 api_key = "\${var.posthog_token}";
                 host = "https://us.posthog.com";
-                organization_id = "\${var.posthog_organization_id}";
+                organization_id = "019303f4-c39e-0000-25b3-e4957563fd6b";
               };
 
               resource.posthog_proxy_record.v.domain = "v.${config.dns.v.zone}";
