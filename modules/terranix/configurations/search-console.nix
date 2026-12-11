@@ -13,23 +13,7 @@ let
 in
 {
   perSystem =
-    { pkgs, ... }:
-    let
-      # Exchanges Atlantis's Vault token for an OpenBao identity token that Google trusts
-      openbaoToken = pkgs.writeShellApplication {
-        name = "openbao-google-token";
-        runtimeInputs = [
-          pkgs.curl
-          pkgs.jq
-        ];
-        text = ''
-          vault=http://127.0.0.1:8200/v1
-          child=$(curl -sf -X POST -H "X-Vault-Token: $VAULT_TOKEN" -d '{"entity_alias":"atlantis"}' "$vault/auth/token/create/atlantis" | jq -r .auth.client_token)
-          curl -sf -H "X-Vault-Token: $child" "$vault/identity/oidc/token/terranix-search-console" \
-            | jq -c '{version: 1, success: true, token_type: "urn:ietf:params:oauth:token-type:jwt", id_token: .data.token, expiration_time: (now + .data.ttl | floor)}'
-        '';
-      };
-    in
+    { pkgs, self', ... }:
     {
       terranix.terranixConfigurations.search-console = {
         terraformWrapper.package = pkgs.opentofu;
@@ -53,7 +37,7 @@ in
                 token_url = "https://sts.googleapis.com/v1/token";
                 service_account_impersonation_url = "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/terranix-search-console@scottylabs-search-console.iam.gserviceaccount.com:generateAccessToken";
                 credential_source.executable = {
-                  command = lib.getExe openbaoToken;
+                  command = "${lib.getExe self'.packages.openbao-google-token} terranix-search-console";
                   timeout_millis = 10000;
                 };
               };

@@ -324,6 +324,22 @@ in
           }) (lib.removeAttrs config.terranix.terranixConfigurations [ "garage" ]);
         }
       );
+
+      # Exchanges Atlantis's Vault token for an OpenBao identity token that Google trusts
+      packages.openbao-google-token = pkgs.writeShellApplication {
+        name = "openbao-google-token";
+        runtimeInputs = [
+          pkgs.curl
+          pkgs.jq
+        ];
+        text = ''
+          role=$1
+          vault=http://127.0.0.1:8200/v1
+          child=$(curl -sf -X POST -H "X-Vault-Token: $VAULT_TOKEN" -d '{"entity_alias":"atlantis"}' "$vault/auth/token/create/atlantis" | jq -r .auth.client_token)
+          curl -sf -H "X-Vault-Token: $child" "$vault/identity/oidc/token/$role" \
+            | jq -c '{version: 1, success: true, token_type: "urn:ietf:params:oauth:token-type:jwt", id_token: .data.token, expiration_time: (now + .data.ttl | floor)}'
+        '';
+      };
     };
 
   flake.modules.nixos.scottylabs-infra-01-tofu-providers = {

@@ -2,8 +2,17 @@
   config,
   grafana,
   inputs,
+  lib,
   ...
 }:
+let
+  # Workload identity audiences
+  googleClients = [
+    "terranix-search-console"
+    "terranix-gcp"
+    "governance-play"
+  ];
+in
 {
   flake.modules.nixos.scottylabs-infra-01-openbao = {
     services.openbao = {
@@ -453,29 +462,34 @@
             resource.vault_identity_oidc_key.terranix = {
               name = "terranix";
               algorithm = "RS256";
-              allowed_client_ids = [ "terranix-search-console" ];
+              allowed_client_ids = googleClients;
             };
 
-            resource.vault_identity_oidc_role.terranix_search_console = {
-              name = "terranix-search-console";
-              key = "\${vault_identity_oidc_key.terranix.name}";
-              client_id = "terranix-search-console";
-              ttl = 60;
-            };
+            resource.vault_identity_oidc_role = lib.listToAttrs (
+              map (
+                client:
+                lib.nameValuePair (lib.replaceStrings [ "-" ] [ "_" ] client) {
+                  name = client;
+                  key = "\${vault_identity_oidc_key.terranix.name}";
+                  client_id = client;
+                  ttl = 60;
+                }
+              ) googleClients
+            );
 
-            resource.vault_policy.terranix_search_console = {
-              name = "terranix-search-console";
-              policy = ''
-                path "identity/oidc/token/terranix-search-console" {
+            resource.vault_policy.google_identity_tokens = {
+              name = "google-identity-tokens";
+              policy = lib.concatMapStrings (client: ''
+                path "identity/oidc/token/${client}" {
                   capabilities = ["read"]
                 }
-              '';
+              '') googleClients;
             };
 
             # Atlantis mints short-lived tokens for this entity to request identity tokens
             resource.vault_identity_entity.atlantis = {
               name = "atlantis";
-              policies = [ "\${vault_policy.terranix_search_console.name}" ];
+              policies = [ "\${vault_policy.google_identity_tokens.name}" ];
             };
 
             data.vault_auth_backend.token.path = "token";
@@ -489,7 +503,7 @@
             resource.vault_token_auth_backend_role.atlantis = {
               role_name = "atlantis";
               allowed_entity_aliases = [ "atlantis" ];
-              allowed_policies = [ "\${vault_policy.terranix_search_console.name}" ];
+              allowed_policies = [ "\${vault_policy.google_identity_tokens.name}" ];
               token_no_default_policy = true;
               token_explicit_max_ttl = 60;
             };
