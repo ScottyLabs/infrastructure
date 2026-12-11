@@ -4,7 +4,7 @@ use governance_core::org::services::FORGEJO;
 pub fn generate_codeowners(data: &GovernanceData) -> String {
     let org = FORGEJO.account;
     let director_paths = [
-        r"data/(tech|committees|grouper)\.yaml",
+        r"data/(channels|committees|groups)\.yaml",
         r"(crates|\.forgejo)/.*",
     ];
 

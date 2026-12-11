@@ -172,7 +172,7 @@ fn unknown_grouper_groups(data: &GovernanceData) -> Vec<String> {
 fn invalid_audiences(data: &GovernanceData) -> Vec<String> {
     let team_groups = grouper::team_groups(data);
     let groups_file = data.dir.join("groups.yaml");
-    let tech_file = data.dir.join("tech.yaml");
+    let channels_file = data.dir.join("channels.yaml");
 
     let mut errors = Vec::new();
     for (name, group) in &data.groups {
@@ -184,7 +184,7 @@ fn invalid_audiences(data: &GovernanceData) -> Vec<String> {
         }
     }
 
-    for channel in &data.tech.communication.channels {
+    for channel in &data.channels {
         let Some(name) = &channel.members else {
             continue;
         };
@@ -201,7 +201,7 @@ fn invalid_audiences(data: &GovernanceData) -> Vec<String> {
         };
         errors.push(format!(
             "{}: {}: {error}",
-            tech_file.display(),
+            channels_file.display(),
             channel.slug
         ));
     }
@@ -278,7 +278,7 @@ fn schemas(data: &GovernanceData) -> serde_json::Result<[(&'static str, String);
     use governance_schema::{committees, team};
 
     Ok([
-        ("tech.schema.json", tech_schema(data)?),
+        ("channels.schema.json", channels_schema(data)?),
         (
             "team.schema.json",
             serde_json::to_string_pretty(&schemars::schema_for!(team::TeamFile))?,
@@ -292,9 +292,10 @@ fn schemas(data: &GovernanceData) -> serde_json::Result<[(&'static str, String);
 }
 
 /// Limits `members` to groups of team members
-fn tech_schema(data: &GovernanceData) -> serde_json::Result<String> {
-    let mut schema =
-        serde_json::to_value(schemars::schema_for!(governance_schema::tech::TechFile))?;
+fn channels_schema(data: &GovernanceData) -> serde_json::Result<String> {
+    let mut schema = serde_json::to_value(schemars::schema_for!(
+        governance_schema::channels::ChannelsFile
+    ))?;
 
     let team_groups = grouper::team_groups(data);
     let audiences: Vec<&String> = data
@@ -303,7 +304,7 @@ fn tech_schema(data: &GovernanceData) -> serde_json::Result<String> {
         .filter(|(_, group)| grouper::team_members(&team_groups, group).is_some())
         .map(|(name, _)| name)
         .collect();
-    schema["$defs"]["TechChannel"]["properties"]["members"] = json!({
+    schema["$defs"]["OrgChannel"]["properties"]["members"] = json!({
         "description": "Group in groups.yaml to add to the channel",
         "type": "string",
         "enum": audiences,

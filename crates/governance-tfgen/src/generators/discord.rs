@@ -32,8 +32,6 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
 
         let role_ref = format!("${{discord_role.{role_key}.id}}");
         let channels = data
-            .tech
-            .communication
             .channels
             .iter()
             .filter(|c| c.members.as_ref() == Some(name));

@@ -1,10 +1,10 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use governance_schema::channels::ChannelsFile;
 use governance_schema::committees::CommitteesFile;
 use governance_schema::groups::GroupsFile;
 use governance_schema::team::{Repo, TeamFile};
-use governance_schema::tech::{TechConfig, TechFile};
 use serde::de::DeserializeOwned;
 
 use crate::error::GovernanceError;
@@ -12,7 +12,7 @@ use crate::error::GovernanceError;
 /// Loaded and normalized data
 pub struct GovernanceData {
     pub dir: PathBuf,
-    pub tech: TechConfig,
+    pub channels: ChannelsFile,
     pub committees: CommitteesFile,
     pub groups: GroupsFile,
     pub teams: Vec<TeamFile>,
@@ -20,7 +20,7 @@ pub struct GovernanceData {
 
 impl GovernanceData {
     pub fn load(data_dir: &Path) -> Result<Self, GovernanceError> {
-        let tech = load_tech(data_dir)?;
+        let channels = load_channels(data_dir)?;
         let mut committees = load_committees(data_dir)?;
         let groups = load_groups(data_dir)?;
         let mut teams = load_teams(data_dir)?;
@@ -33,7 +33,7 @@ impl GovernanceData {
 
         Ok(Self {
             dir: data_dir.to_path_buf(),
-            tech,
+            channels,
             committees,
             groups,
             teams,
@@ -74,12 +74,12 @@ impl GovernanceData {
     }
 }
 
-fn load_tech(data_dir: &Path) -> Result<TechConfig, GovernanceError> {
-    let path = data_dir.join("tech.yaml");
+fn load_channels(data_dir: &Path) -> Result<ChannelsFile, GovernanceError> {
+    let path = data_dir.join("channels.yaml");
     if !path.exists() {
-        return Err(GovernanceError::MissingTechFile(data_dir.to_path_buf()));
+        return Err(GovernanceError::MissingChannelsFile(data_dir.to_path_buf()));
     }
-    read_yaml::<TechFile>(&path).map(|file| file.tech)
+    read_yaml(&path)
 }
 
 fn load_committees(data_dir: &Path) -> Result<CommitteesFile, GovernanceError> {

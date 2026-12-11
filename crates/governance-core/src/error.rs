@@ -14,8 +14,8 @@ pub enum GovernanceError {
         source: Box<serde_saphyr::Error>,
     },
 
-    #[error("missing tech.yaml in {0}")]
-    MissingTechFile(PathBuf),
+    #[error("missing channels.yaml in {0}")]
+    MissingChannelsFile(PathBuf),
 
     #[error("missing committees.yaml in {0}")]
     MissingCommitteesFile(PathBuf),

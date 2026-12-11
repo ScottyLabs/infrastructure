@@ -10,7 +10,7 @@ const ORG_SLUG: &str = "org";
 pub fn generate(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
 
-    for channel in &data.tech.communication.channels {
+    for channel in &data.channels {
         emit_channel_pairs(
             &mut tf,
             org::NAME,

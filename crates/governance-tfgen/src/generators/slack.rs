@@ -9,7 +9,7 @@ pub fn generate(data: &GovernanceData) -> TfJsonFile {
     let mut tf = TfJsonFile::default();
     let team_groups = grouper::team_groups(data);
 
-    for channel in &data.tech.communication.channels {
+    for channel in &data.channels {
         let (Some(slack), Some(name)) = (&channel.slack, &channel.members) else {
             continue;
         };
