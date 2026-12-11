@@ -261,13 +261,12 @@ pub const GOOGLEPLAY: Provider = Provider {
     config: Some(|| {
         json!({
             "developer_id": "${var.googleplay_developer_id}",
-            "service_account_json_base64": "${var.googleplay_service_account_json_base64}",
         })
     }),
-    vars: &[
-        Var::default("googleplay_developer_id", services::GOOGLE_PLAY.account),
-        Var::sensitive("googleplay_service_account_json_base64"),
-    ],
+    vars: &[Var::default(
+        "googleplay_developer_id",
+        services::GOOGLE_PLAY.account,
+    )],
 };
 
 pub const APPLE: Provider = Provider {
