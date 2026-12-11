@@ -7,16 +7,45 @@
       pkgs,
       ...
     }:
+    let
+      anubisInstance = site: lib.replaceStrings [ "." ] [ "-" ] site;
+      anubisSocket = site: config.services.anubis.instances.${anubisInstance site}.settings.BIND;
+      anubisSites = lib.filterAttrs (_: site: site.anubis != null) config.services.caddy.virtualHosts;
+    in
     {
       options.services.caddy.virtualHosts = lib.mkOption {
         type = lib.types.attrsOf (
-          lib.types.submodule {
-            config.extraConfig = ''
-              tls {
-                protocols tls1.3
-              }
-            '';
-          }
+          lib.types.submodule (
+            { name, config, ... }:
+            {
+              options.anubis = lib.mkOption {
+                type = lib.types.nullOr (
+                  lib.types.submodule {
+                    options.upstream = lib.mkOption {
+                      type = lib.types.str;
+                      description = "Address of the service behind Anubis";
+                      example = "http://127.0.0.1:3000";
+                    };
+                  }
+                );
+                default = null;
+                description = "Serves the site through Anubis";
+              };
+
+              config.extraConfig = lib.mkMerge [
+                ''
+                  tls {
+                    protocols tls1.3
+                  }
+                ''
+                (lib.mkIf (config.anubis != null) ''
+                  reverse_proxy unix/${anubisSocket name} {
+                    header_up X-Real-Ip {client_ip}
+                  }
+                '')
+              ];
+            }
+          )
         );
       };
 
@@ -31,17 +60,37 @@
             ];
             hash = "sha256-J8DyAZdIEM1aQcdGVYnjYeaTrAdH1WjsU+OXeec1DJI=";
           };
-          globalConfig = ''
-            metrics
+          globalConfig = lib.mkMerge [
+            ''
+              metrics
 
-            acme_dns cloudflare {env.CF_DNS_API_TOKEN}
-          '';
+              acme_dns cloudflare {env.CF_DNS_API_TOKEN}
+            ''
+            # Real client IP for requests tunneled through Cloudflare
+            (lib.mkIf (anubisSites != { }) ''
+              servers {
+                trusted_proxies static 127.0.0.1/32 ::1/128
+                client_ip_headers Cf-Connecting-Ip
+              }
+            '')
+          ];
         };
 
         systemd.services = lib.mkIf config.services.caddy.enable {
           caddy.vault.environmentTemplate = ''
             {{ with secret "secret/data/infra/cloudflare-caddy" }}CF_DNS_API_TOKEN={{ .Data.data.TOKEN }}{{ end }}
           '';
+        };
+
+        services.anubis.instances = lib.mapAttrs' (
+          site:
+          { anubis, ... }:
+          lib.nameValuePair (anubisInstance site) { settings.TARGET = anubis.upstream; }
+        ) anubisSites;
+
+        # Caddy proxies to Anubis's Unix sockets
+        users.users = lib.mkIf (anubisSites != { }) {
+          caddy.extraGroups = [ config.users.groups.anubis.name ];
         };
       };
     };

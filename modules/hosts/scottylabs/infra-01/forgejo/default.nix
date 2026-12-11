@@ -259,15 +259,15 @@ in
         '';
       };
 
-      services.caddy.virtualHosts."git.cmu.dev".extraConfig = ''
-        @metrics path /metrics
-        handle @metrics {
-          respond 404
-        }
-        handle {
-          reverse_proxy 127.0.0.1:3002
-        }
-      '';
+      services.caddy.virtualHosts."git.cmu.dev" = {
+        anubis.upstream = "http://127.0.0.1:3002";
+        extraConfig = ''
+          @metrics path /metrics
+          handle @metrics {
+            respond 404
+          }
+        '';
+      };
 
       scottylabs.postgresql.databases = [ "forgejo" ];
     };

@@ -103,9 +103,8 @@
           ];
         };
 
-        services.caddy.virtualHosts.${cfg.domain}.extraConfig = ''
-          reverse_proxy ${cfg.host}:${toString cfg.port}
-        '';
+        services.caddy.virtualHosts.${cfg.domain}.anubis.upstream =
+          "http://${cfg.host}:${toString cfg.port}";
       };
     };
 }

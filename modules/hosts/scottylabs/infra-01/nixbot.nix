@@ -234,9 +234,7 @@
           "L+ /nix/var/nix/gcroots/xcode-27.1 - - - - /nix/store/4zpbm301yk9iqhf96cxak2qy3ag14zj9-Xcode.app"
         ];
 
-        services.caddy.virtualHosts.${domain}.extraConfig = ''
-          reverse_proxy 127.0.0.1:${toString port}
-        '';
+        services.caddy.virtualHosts.${domain}.anubis.upstream = "http://127.0.0.1:${toString port}";
       };
     };
 
