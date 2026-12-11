@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process;
 
@@ -381,11 +382,14 @@ fn cmd_resolve_identities(data_dir: &Path) -> anyhow::Result<()> {
     andrew_ids.sort_unstable();
     andrew_ids.dedup();
 
+    let forgejo_logins = forgejo_logins()?;
+
     let resolved: Vec<anyhow::Result<(String, serde_json::Value)>> = std::thread::scope(|s| {
         let kc = &kc;
+        let forgejo_logins = &forgejo_logins;
         let lookups: Vec<_> = andrew_ids
             .iter()
-            .map(|&andrew_id| s.spawn(move || resolve_identity(kc, andrew_id)))
+            .map(|&andrew_id| s.spawn(move || resolve_identity(kc, forgejo_logins, andrew_id)))
             .collect();
 
         lookups
@@ -408,8 +412,36 @@ fn cmd_resolve_identities(data_dir: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Every Forgejo user's login, by user ID
+fn forgejo_logins() -> anyhow::Result<HashMap<String, String>> {
+    let mut logins = HashMap::new();
+
+    for page in 1.. {
+        let url = format!(
+            "{}/api/v1/users/search?limit=50&page={page}",
+            services::FORGEJO.base_url
+        );
+        let body: serde_json::Value = ureq::get(&url).call()?.body_mut().read_json()?;
+        let users = body["data"]
+            .as_array()
+            .context("forgejo user search returned no data")?;
+        if users.is_empty() {
+            break;
+        }
+
+        for user in users {
+            if let (Some(id), Some(login)) = (user["id"].as_i64(), user["login"].as_str()) {
+                logins.insert(id.to_string(), login.to_string());
+            }
+        }
+    }
+
+    Ok(logins)
+}
+
 fn resolve_identity(
     kc: &governance_core::keycloak::KeycloakClient,
+    forgejo_logins: &HashMap<String, String>,
     andrew_id: &str,
 ) -> anyhow::Result<(String, serde_json::Value)> {
     let mut links = kc
@@ -417,16 +449,11 @@ fn resolve_identity(
         .map_err(|e| anyhow::anyhow!(e))?;
 
     // Keycloak's linked login goes stale when a Forgejo user renames
-    if let Some(id) = links.get("cmu-dev_id").cloned() {
-        let url = format!(
-            "{}/api/v1/users/search?uid={id}",
-            services::FORGEJO.base_url
-        );
-        let body: serde_json::Value = ureq::get(&url).call()?.body_mut().read_json()?;
-        let login = body["data"][0]["login"]
-            .as_str()
+    if let Some(id) = links.get("cmu-dev_id") {
+        let login = forgejo_logins
+            .get(id)
             .with_context(|| format!("no forgejo user has id {id}"))?;
-        links.insert("cmu-dev".to_string(), login.to_string());
+        links.insert("cmu-dev".to_string(), login.clone());
     }
 
     Ok((andrew_id.replace('-', "_"), serde_json::to_value(links)?))
