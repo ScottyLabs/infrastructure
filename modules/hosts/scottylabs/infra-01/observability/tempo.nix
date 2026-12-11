@@ -37,12 +37,6 @@
           type = lib.types.str;
           default = "https://s3.scottylabs.org";
         };
-
-        retentionPeriod = lib.mkOption {
-          type = lib.types.str;
-          default = "336h";
-          description = "Block retention. 336h = 14d.";
-        };
       };
 
       config = lib.mkIf cfg.enable {
@@ -82,7 +76,9 @@
 
             backend_scheduler.local_work_path = "/var/lib/tempo/backend-scheduler";
 
-            overrides.defaults.compaction.block_retention = cfg.retentionPeriod;
+            overrides.defaults.compaction.block_retention = "${
+              toString ((import ../../../../../data/retention.nix).traces * 24)
+            }h";
 
             usage_report.reporting_enabled = false;
           };

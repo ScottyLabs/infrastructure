@@ -10,6 +10,7 @@
 
     let
       cfg = config.scottylabs.backup;
+      retention = (import ../../data/retention.nix).backups;
       inherit (config.scottylabs) organization;
       inherit (config.networking) hostName;
 
@@ -39,7 +40,7 @@
           extraOptions = [ "s3.region=auto" ];
           initialize = true;
           timerConfig = daily;
-          pruneOpts = [ "--keep-within ${toString cfg.retention}d" ];
+          pruneOpts = [ "--keep-within ${toString retention}d" ];
         }
         // job;
 
@@ -62,7 +63,7 @@
           pruneOpts = [
             "--retry-lock 5m"
             "--keep-within 2d"
-            "--keep-daily ${toString cfg.retention}"
+            "--keep-daily ${toString retention}"
           ];
         };
       }) cfg.valkey;
@@ -133,12 +134,6 @@
           default = "${organization}-${hostName}-backups";
           readOnly = true;
           description = "R2 bucket created by the backups terranix configuration";
-        };
-
-        retention = lib.mkOption {
-          type = lib.types.ints.positive;
-          default = 90;
-          description = "Days of history every backup keeps";
         };
 
         sqlite = lib.mkOption {
@@ -306,7 +301,7 @@
                 cipher-type = "aes-256-cbc";
                 # Expire full backups by age, along with the WAL that only they need
                 retention-full-type = "time";
-                retention-full = cfg.retention;
+                retention-full = retention;
                 # Pack small files into larger objects to cut R2 requests
                 bundle = true;
                 # Store only the changed blocks of changed files

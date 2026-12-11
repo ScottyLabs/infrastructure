@@ -8,6 +8,7 @@
 
     let
       cfg = config.scottylabs.loki;
+      retention = "${toString ((import ../../../../../data/retention.nix).logs * 24)}h";
     in
     {
       options.scottylabs.loki = {
@@ -26,12 +27,6 @@
         s3Endpoint = lib.mkOption {
           type = lib.types.str;
           default = "https://s3.scottylabs.org";
-        };
-
-        retentionPeriod = lib.mkOption {
-          type = lib.types.str;
-          default = "720h";
-          description = "Chunk retention";
         };
       };
 
@@ -92,8 +87,8 @@
             };
 
             limits_config = {
-              retention_period = cfg.retentionPeriod;
-              max_query_length = cfg.retentionPeriod;
+              retention_period = retention;
+              max_query_length = retention;
               reject_old_samples = true;
               reject_old_samples_max_age = "168h";
               ingestion_rate_mb = 16;

@@ -24,11 +24,6 @@
           default = 9090;
         };
 
-        retentionTime = lib.mkOption {
-          type = lib.types.str;
-          default = "30d";
-        };
-
         scrapeJobs = lib.mkOption {
           type = lib.types.listOf lib.types.attrs;
           default = [ ];
@@ -42,7 +37,7 @@
           checkConfig = "syntax-only";
           inherit (cfg) listenAddress;
           inherit (cfg) port;
-          inherit (cfg) retentionTime;
+          retentionTime = "${toString (import ../../../../../data/retention.nix).metrics}d";
           scrapeConfigs = cfg.scrapeJobs;
           globalConfig = {
             scrape_interval = "30s";

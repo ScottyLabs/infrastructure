@@ -181,10 +181,7 @@
         ];
       };
 
-      scottylabs.loki = {
-        enable = true;
-        retentionPeriod = "4320h"; # 6 months (180 days)
-      };
+      scottylabs.loki.enable = true;
       scottylabs.tempo.enable = true;
       scottylabs.grafana.enable = true;
     };
