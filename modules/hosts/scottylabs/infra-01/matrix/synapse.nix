@@ -58,15 +58,9 @@
             server_name = cfg.domain;
             public_baseurl = "https://${cfg.matrixDomain}";
 
-            rc_joins = {
-              local = {
-                per_second = 50;
-                burst_count = 200;
-              };
-              remote = {
-                per_second = 10;
-                burst_count = 50;
-              };
+            rc_joins.local = {
+              per_second = 50;
+              burst_count = 200;
             };
 
             listeners = [
@@ -78,10 +72,7 @@
                 x_forwarded = true;
                 resources = [
                   {
-                    names = [
-                      "client"
-                      "federation"
-                    ];
+                    names = [ "client" ];
                     compress = true;
                   }
                 ];
@@ -105,19 +96,15 @@
             };
 
             max_upload_size = cfg.synapse.maxUploadSize;
-            url_preview_enabled = true;
+            url_preview_enabled = false;
             enable_registration = true;
             enable_registration_without_verification = true;
             enable_metrics = true;
             registration_shared_secret_path = cfg.synapse.registrationSecretFile;
 
-            media_retention.remote_media_lifetime = "5d";
-
-            trusted_key_servers = [
-              {
-                server_name = "matrix.org";
-              }
-            ];
+            federation_domain_whitelist = [ ];
+            trusted_key_servers = [ ];
+            media_retention.local_media_lifetime = "${toString (import ../../../../../data/retention.nix).matrixMedia}d";
           };
         };
 
