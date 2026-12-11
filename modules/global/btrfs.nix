@@ -12,12 +12,12 @@
         fileSystems = [ "/" ];
       };
 
-      # Reclaim near-empty data and metadata chunks
+      # Repack half-empty data chunks and near-empty metadata chunks
       systemd.services.btrfs-balance = {
-        description = "Balance mostly empty btrfs chunks on /";
+        description = "Balance partly empty btrfs chunks on /";
         serviceConfig = {
           Type = "oneshot";
-          ExecStart = "${pkgs.btrfs-progs}/bin/btrfs balance start -dusage=10 -musage=10 /";
+          ExecStart = "${pkgs.btrfs-progs}/bin/btrfs balance start -dusage=50 -musage=10 /";
           Nice = 19;
           IOSchedulingClass = "idle";
         };
