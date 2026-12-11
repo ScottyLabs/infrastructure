@@ -65,7 +65,6 @@ pub const AXES: &[Axis] = &[
         &["vault_auth_backend_oidc", "vault_auth_backend_jwt"],
         false,
     ),
-    axis("google_groups", &["google"], &[], &[], true),
     axis("google_group_settings", &["googlegroups"], &[], &[], false),
     axis("google_play", &["googleplay"], &[], &[], true),
     axis("app_store", &["apple"], &[], &[], true),
@@ -171,7 +170,6 @@ fn required_provider(name: &str) -> Value {
             json!({ "source": "registry.terraform.io/ncecere/litellm", "version": "~> 2.0" })
         }
         "discord" => json!({ "source": "Lucky3028/discord", "version": "~> 2.0" }),
-        "google" => json!({ "source": "hashicorp/google", "version": "~> 5.0" }),
         "sentry" => json!({ "source": "jianyuan/sentry", "version": "~> 0.14.0" }),
         "posthog" => json!({ "source": "PostHog/posthog", "version": "~> 1.0" }),
         "synapse" => json!({ "source": "thesuperrl/synapse", "version": "0.2.0" }),
@@ -230,12 +228,6 @@ fn provider_config(name: &str) -> Option<Value> {
             "api_key": "${ephemeral.vault_kv_secret_v2.litellm_master_key.data[\"MASTER_KEY\"]}",
         }),
         "discord" => json!({ "token": "${var.discord_token}" }),
-        "google" => json!({
-            "credentials": "${var.google_credentials_json}",
-            "project": "${var.google_project_id}",
-            "user_project_override": true,
-            "billing_project": "${var.google_project_id}",
-        }),
         "sentry" => json!({
             "token": "${var.sentry_token}",
             "base_url": "${var.sentry_base_url}",
@@ -299,7 +291,6 @@ fn provider_vars(name: &str) -> &'static [&'static str] {
         ],
         "litellm" => &["litellm_url"],
         "discord" => &["discord_token"],
-        "google" => &["google_credentials_json", "google_project_id"],
         "sentry" => &["sentry_token", "sentry_base_url"],
         "posthog" => &["posthog_token", "posthog_organization_id"],
         "synapse" => &[
@@ -339,8 +330,6 @@ fn variable_decl(name: &str) -> Value {
         "keycloak_client_id" => sensitive,
         "keycloak_client_secret" => sensitive,
         "discord_token" => sensitive,
-        "google_credentials_json" => sensitive,
-        "google_project_id" => string_default("sl-governance"),
         "vault_addr" => string_default("https://secrets.scottylabs.org"),
         "vault_approle_role_id" => sensitive,
         "vault_approle_secret_id" => sensitive,

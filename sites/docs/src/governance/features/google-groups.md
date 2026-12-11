@@ -77,7 +77,3 @@ sl-ops:
 Cloudflare forwards mail sent to a group's `aliases` to the group, so a group with aliases must be a `contact` group. An alias can be the catch-all `*@scottylabs.org`. For a new alias to work, its group must also confirm Cloudflare's verification email, as with the [email](email.md) feature.
 
 Governance makes `access:sl-admin` the owners and managers of each of these groups and adds the groups in `managers` as managers. Only managers can post to an `announce` group.
-
-## Manual groups
-
-Groups that haven't been converted to Grouper yet have `manual: true`. Governance sets their members directly in Google Groups, which requires `scottylabs-svc@andrew.cmu.edu` as one of the group's managers, and managers of `discussion` and `announce` groups can add people outside the project. This option will be removed once every group is converted.

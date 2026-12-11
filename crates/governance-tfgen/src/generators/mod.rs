@@ -5,7 +5,6 @@ pub mod email;
 pub mod forgejo;
 pub mod github;
 pub mod google_group_settings;
-pub mod google_groups;
 pub mod google_play;
 pub mod grouper;
 pub mod identities;
@@ -76,7 +75,6 @@ pub fn generate(
             ("openbao.tf.json", openbao::generate_project_policies(data)),
             ("openbao_ci.tf.json", openbao::generate_ci_identities(data)),
         ],
-        "google_groups" => vec![("google_groups.tf.json", google_groups::generate(data))],
         "google_group_settings" => vec![(
             "google_group_settings.tf.json",
             google_group_settings::generate(data),

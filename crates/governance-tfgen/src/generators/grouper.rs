@@ -135,7 +135,7 @@ impl Grouper {
 
         for file in &data.teams {
             for project in &file.team.projects {
-                for group in project.google_groups.iter().filter(|g| !g.manual) {
+                for group in &project.google_groups {
                     let name = group.email.split('@').next().unwrap_or_default();
                     let path = format!("ref:committees:tech:teams:{}:members", project.group.slug);
                     let members = self.existing_group(&path)?;

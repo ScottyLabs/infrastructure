@@ -56,13 +56,6 @@ enum Command {
         output_dir: PathBuf,
     },
     ResolveIdentities,
-    GenerateBridgeIdentityMap {
-        #[arg(
-            long,
-            default_value = "../../infrastructure/services/matrix/bridge-identity-map.json"
-        )]
-        output: PathBuf,
-    },
     SlackInvite {
         #[arg(long)]
         channel: String,
@@ -106,9 +99,6 @@ fn main() -> anyhow::Result<()> {
         Command::Generate { output_dir } => cmd_generate(&cli.data_dir, &output_dir),
         Command::Atlantis { base, output_dir } => cmd_atlantis(&output_dir, base.as_deref()),
         Command::Schema { output_dir } => cmd_schema(&cli.data_dir, &output_dir),
-        Command::GenerateBridgeIdentityMap { output } => {
-            cmd_bridge_identity_map(&cli.data_dir, &output)
-        }
         Command::ResolveIdentities => cmd_resolve_identities(&cli.data_dir),
         Command::Projects => cmd_projects(&cli.data_dir),
         Command::PosthogInvite { dry_run } => cmd_posthog_invite(&cli.data_dir, dry_run),
@@ -292,14 +282,6 @@ fn groups_schema(data: &GovernanceData) -> serde_json::Result<String> {
     });
 
     serde_json::to_string_pretty(&schema)
-}
-
-fn cmd_bridge_identity_map(data_dir: &Path, output: &Path) -> anyhow::Result<()> {
-    let data = GovernanceData::load(data_dir)?;
-    governance_core::bridge_identity::write_bridge_identity_map(&data, output)
-        .map_err(|e| anyhow::anyhow!(e))?;
-    eprintln!("wrote {}", output.display());
-    Ok(())
 }
 
 fn cmd_resolve_identities(data_dir: &Path) -> anyhow::Result<()> {
