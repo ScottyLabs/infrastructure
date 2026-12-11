@@ -18,6 +18,7 @@
       inherit (config.services.forgejo) stateDir;
       signingKeyPriv = "${stateDir}/.ssh/signing_ed25519";
       signingKeyPub = "${signingKeyPriv}.pub";
+      indexDir = "${stateDir}/data/indexers";
       signingPubKey = pkgs.writeText "forgejo-signing.pub" "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHIq2XYZ218T07NQbBXLCT8H+h3GVv/tqS63dnMBjCdp cmu.dev commit signing";
     in
     {
@@ -30,7 +31,7 @@
         dump = {
           enable = true;
           interval = "*-*-* 04,16:31:00";
-          # not compressed so restic can deduplicate and compress dumps itself
+          # Not compressed, so restic can deduplicate and compress dumps itself
           type = "tar";
           age = "12h";
         };
@@ -76,6 +77,21 @@
             CRUD_ACTIONS = "always";
             WIKI = "always";
             MERGES = "always";
+          };
+
+          # Code search
+          indexer = {
+            REPO_INDEXER_ENABLED = true;
+            REPO_INDEXER_TYPE = "bleve";
+            REPO_INDEXER_PATH = "${indexDir}/repos.bleve";
+            # Omit (mainly governance) forks
+            REPO_INDEXER_REPO_TYPES = "sources,mirrors,templates";
+            REPO_INDEXER_EXCLUDE = lib.concatStringsSep "," [
+              "**.lock" # cargo, uv, deno, bun, nix flakes, devenv, yarn
+              "**package-lock.json"
+              "**pnpm-lock.yaml"
+              "**pins.lock.json" # tack
+            ];
           };
 
           mailer = {
@@ -124,7 +140,7 @@
         };
       };
 
-      # verify git.cmu.dev for nixbot and atlantis over ssh
+      # Verify git.cmu.dev for nixbot and atlantis over ssh
       programs.ssh.knownHosts."git.cmu.dev".publicKey = data.hosts.scottylabs.infra-01.ssh;
 
       catppuccin = {
@@ -137,7 +153,7 @@
         };
       };
 
-      # stock themes plus the two mauve catppuccin variants
+      # Stock themes plus the two mauve catppuccin variants
       services.forgejo.settings.ui.THEMES = lib.mkForce (
         lib.concatStringsSep "," [
           "forgejo-auto"
@@ -173,6 +189,7 @@
         "d ${config.services.forgejo.customDir}/public/assets/img 0755 forgejo forgejo -"
         "L+ ${config.services.forgejo.customDir}/public/assets/img/logo.svg - - - - ${./logo.svg}"
         "L+ ${config.services.forgejo.customDir}/public/assets/img/favicon.svg - - - - ${./logo.svg}"
+        "d ${indexDir} 0750 forgejo forgejo -"
       ];
 
       # Keep out of btrbk snapshots
@@ -183,6 +200,18 @@
           "noatime"
         ];
       };
+
+      # Keep out of btrbk snapshots
+      disko.devices.disk.main.content.partitions.root.content.subvolumes."@forgejo-indexers" = {
+        mountpoint = indexDir;
+        mountOptions = [
+          "compress=zstd"
+          "noatime"
+        ];
+      };
+
+      # Start forgejo only once the index subvolume is mounted
+      systemd.services.forgejo.unitConfig.RequiresMountsFor = [ indexDir ];
 
       systemd.services.forgejo-dump.onSuccess = [ "restic-backups-git.service" ];
 
