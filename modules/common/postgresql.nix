@@ -1,4 +1,4 @@
-{ grafana, inputs, ... }:
+{ grafana, ... }:
 {
   flake.modules.nixos.postgresql =
     {
@@ -47,17 +47,7 @@
         services.postgresql = {
           enable = true;
           package = pkgs.postgresql_19;
-          extensions =
-            ps:
-            let
-              ps' = ps // {
-                inherit
-                  (inputs.nixpkgs-pg_jsonschema.legacyPackages.${pkgs.stdenv.hostPlatform.system}.postgresql_19.pkgs)
-                  pg_jsonschema
-                  ;
-              };
-            in
-            lib.mapAttrsToList (attr: sqlName: trusted sqlName ps'.${attr}) extensions;
+          extensions = ps: lib.mapAttrsToList (attr: sqlName: trusted sqlName ps.${attr}) extensions;
           settings.max_connections = 300;
 
           initdbArgs = [

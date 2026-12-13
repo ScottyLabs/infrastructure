@@ -58,11 +58,6 @@
 
         services.headplane = {
           enable = true;
-          # TODO: https://github.com/tale/headplane/issues/725
-          agent.package = pkgs.headplane-agent.overrideAttrs {
-            patches = [ ./headplane-agent-tailscale.patch ];
-            vendorHash = "sha256-l7BMWQ0zqW8uAEVkPnZzJjI5JjvfbphEEViO7Fb3O74=";
-          };
           settings = {
             server = {
               inherit (cfg) host;

@@ -125,14 +125,6 @@ url = "github:ap-1/nixbot/scottylabs"
 [inputs.nixos-hardware]
 url = "github:NixOS/nixos-hardware"
 
-# TODO: https://github.com/NixOS/nixpkgs/pull/593390, https://github.com/NixOS/nixpkgs/pull/593395
-[inputs.nixpkgs-garage]
-url = "github:ap-1/nixpkgs/garage-3-webadmin"
-
-# TODO: https://github.com/NixOS/nixpkgs/pull/595493
-[inputs.nixpkgs-pg_jsonschema]
-url = "github:ap-1/nixpkgs/init-pg_jsonschema"
-
 # TODO: https://github.com/NixOS/nixpkgs/pull/596960
 [inputs.nixpkgs-keycloak-events]
 url = "github:ap-1/nixpkgs/keycloak-events-init"
