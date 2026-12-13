@@ -93,6 +93,7 @@ in
           default_scopes = "openid profile email";
           client_id = "193590704321-04lnrs4bkqn7jmpva58g4utnqao7bgio.apps.googleusercontent.com";
           # TODO: https://github.com/keycloak/terraform-provider-keycloak/issues/1601
+          # TODO: https://github.com/keycloak/terraform-provider-keycloak/pull/1838
           client_secret = "\${data.vault_kv_secret_v2.keycloak_idp.data[\"GOOGLE_CLIENT_SECRET\"]}";
         };
 
@@ -155,6 +156,19 @@ in
           priority = 20;
         };
 
+        resource.keycloak_authentication_flow.saml_post_login = {
+          realm_id = "\${data.keycloak_realm.scottylabs.id}";
+          alias = "SAML post login";
+          description = "Uses the \"Remember me\" authenticator for persistent cookies";
+        };
+
+        resource.keycloak_authentication_execution.saml_post_login_remember_me = {
+          realm_id = "\${data.keycloak_realm.scottylabs.id}";
+          parent_flow_alias = "\${keycloak_authentication_flow.saml_post_login.alias}";
+          authenticator = "remember-me-authenticator";
+          requirement = "REQUIRED";
+        };
+
         resource.keycloak_oidc_identity_provider.cmu = {
           realm = "\${data.keycloak_realm.scottylabs.id}";
           alias = "cmu";
@@ -164,7 +178,7 @@ in
           trust_email = true;
           sync_mode = "IMPORT";
           first_broker_login_flow_alias = "\${keycloak_authentication_flow.ldap_users_only.alias}";
-          post_broker_login_flow_alias = "SAML post login";
+          post_broker_login_flow_alias = "\${keycloak_authentication_flow.saml_post_login.alias}";
           backchannel_supported = false;
           validate_signature = true;
           client_id = "9e6c9456-6584-42aa-8d2a-1ba4e45dd0a6";
@@ -200,7 +214,7 @@ in
           sync_mode = "FORCE";
           gui_order = "7";
           first_broker_login_flow_alias = "\${keycloak_authentication_flow.ldap_users_only.alias}";
-          post_broker_login_flow_alias = "SAML post login";
+          post_broker_login_flow_alias = "\${keycloak_authentication_flow.saml_post_login.alias}";
           entity_id = "https://idp.scottylabs.org/realms/scottylabs";
           single_sign_on_service_url = "https://login.cmu.edu/idp/profile/SAML2/POST/SSO";
           name_id_policy_format = "Transient";
