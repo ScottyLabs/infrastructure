@@ -5,7 +5,12 @@ let
   admins = builtins.attrValues users;
 
   # SSH host keys for machines that can decrypt
-  inherit (import ./data/hosts.nix) scottylabs studentgovernment thetartan;
+  inherit (import ./data/hosts.nix)
+    scottylabs
+    studentactivities
+    studentgovernment
+    thetartan
+    ;
 
   all = [
     scottylabs.infra-01.ssh
@@ -15,6 +20,7 @@ let
     scottylabs.deploy-01.ssh
     scottylabs.signage-01.ssh
     scottylabs.snoopy.ssh
+    studentactivities.git-01.ssh
     studentgovernment.elect-01.ssh
     thetartan.www-04.ssh
   ];
@@ -123,6 +129,11 @@ in
   # scottylabs-mac-02
   "secrets/scottylabs/mac-02/harmonia-signing-key.age".publicKeys = admins ++ [
     scottylabs.mac-02.ssh
+  ];
+
+  # studentactivities-git-01
+  "secrets/studentactivities/git-01/harmonia-signing-key.age".publicKeys = admins ++ [
+    studentactivities.git-01.ssh
   ];
 
   # studentgovernment-elect-01

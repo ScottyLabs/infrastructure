@@ -43,6 +43,14 @@
       cache = "snoopy.scottylabs.org-1:TXprqCrvF2Cr5EK6flZ4+Ttp9fGLsVAjGb0WikyNd88=";
     };
   };
+  studentactivities = {
+    git-01 = {
+      domain = "andrew.cmu.edu";
+      system = "x86_64-linux";
+      ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIyCye9rCiOM9TrivXOgJabvcGfHhpnyu3qNillCH9Y/ root@git-01";
+      cache = "git-01.andrew.cmu.edu-1:u+gpUZnRZfIB/fJAyjSsNoCaLg6ZqHBnwF6ucVgfuMQ=";
+    };
+  };
   studentgovernment = {
     elect-01 = {
       domain = "andrew.cmu.edu";
