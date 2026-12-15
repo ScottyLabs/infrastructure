@@ -135,34 +135,16 @@ in
             source = "cloudflare/cloudflare";
             version = "~> 5.0";
           };
-          keycloak = {
-            source = "keycloak/keycloak";
-            version = "~> 5.10";
-          };
           vault = {
             source = "hashicorp/vault";
             version = "~> 5.0";
           };
-          garage = {
-            source = "registry.terraform.io/jkossis/garage";
-            version = "~> 1.0";
-          };
-          random = {
-            source = "hashicorp/random";
-            version = "~> 3.0";
-          };
         };
-
-        variable.garage_admin_token.sensitive = true;
 
         ephemeral.vault_kv_secret_v2 = {
           cloudflare_token = lib.mkIf (config.cloudflare.token != null) {
             mount = "secret";
             name = "infra/cloudflare-${config.cloudflare.token}";
-          };
-          keycloak = {
-            mount = "secret";
-            name = "infra/keycloak-terranix";
           };
         };
 
@@ -170,23 +152,11 @@ in
           cloudflare = lib.mkIf (config.cloudflare.token != null) {
             api_token = "\${ephemeral.vault_kv_secret_v2.cloudflare_token.data[\"TOKEN\"]}";
           };
-          keycloak = {
-            client_id = "\${ephemeral.vault_kv_secret_v2.keycloak.data[\"CLIENT_ID\"]}";
-            client_secret = "\${ephemeral.vault_kv_secret_v2.keycloak.data[\"CLIENT_SECRET\"]}";
-            url = "https://idp.scottylabs.org";
-          };
           vault.address = "http://127.0.0.1:8200";
-          garage = {
-            endpoint = "http://127.0.0.1:3903";
-            token = "\${var.garage_admin_token}";
-          };
         };
 
-        data = {
-          keycloak_realm.scottylabs.realm = "scottylabs";
-          cloudflare_api_token_permission_groups_list = lib.mkIf (config.cloudflare.tokens != { }) {
-            all = { };
-          };
+        data.cloudflare_api_token_permission_groups_list = lib.mkIf (config.cloudflare.tokens != { }) {
+          all = { };
         };
 
         resource.cloudflare_dns_record.this = lib.mkIf (config.dns != { }) {

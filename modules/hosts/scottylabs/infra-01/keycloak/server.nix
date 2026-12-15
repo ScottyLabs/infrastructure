@@ -340,6 +340,7 @@
         modules = [
           config.flake.modules.terranix.base
           config.flake.modules.terranix.s3-state
+          config.flake.modules.terranix.keycloak
           {
             terraform.backend.s3.key = "services/keycloak.tfstate";
             dns.idp = {

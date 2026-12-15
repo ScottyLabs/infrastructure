@@ -256,6 +256,8 @@
         modules = [
           config.flake.modules.terranix.base
           config.flake.modules.terranix.s3-state
+          config.flake.modules.terranix.keycloak
+          config.flake.modules.terranix.random
           {
             terraform.backend.s3.key = "services/nixbot.tfstate";
 

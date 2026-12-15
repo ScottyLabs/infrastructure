@@ -236,6 +236,7 @@
         terraformWrapper.package = pkgs.opentofu;
         modules = [
           config.flake.modules.terranix.base
+          config.flake.modules.terranix.garage
           # Don't use S3 state backend for S3 state itself
           {
             dns = {
@@ -389,6 +390,8 @@
         modules = [
           config.flake.modules.terranix.base
           config.flake.modules.terranix.s3-state
+          config.flake.modules.terranix.keycloak
+          config.flake.modules.terranix.random
           {
             terraform.backend.s3.key = "services/garage-webadmin.tfstate";
             dns.garage = {
