@@ -132,6 +132,12 @@ in
   ];
 
   # studentactivities-git-01
+  "secrets/studentactivities/git-01/bao-role-id.age".publicKeys = admins ++ [
+    studentactivities.git-01.ssh
+  ];
+  "secrets/studentactivities/git-01/bao-secret-id.age".publicKeys = admins ++ [
+    studentactivities.git-01.ssh
+  ];
   "secrets/studentactivities/git-01/harmonia-signing-key.age".publicKeys = admins ++ [
     studentactivities.git-01.ssh
   ];
