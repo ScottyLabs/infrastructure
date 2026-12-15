@@ -21,7 +21,7 @@
           oauth identity provider keycloak-${name} {
             driver generic
             realm ${realm}
-            client_id ${name}
+            client_id ${site.clientId}
             client_secret {env.${envVar name "OIDC"}}
             scopes openid email profile
             metadata_url http://127.0.0.1:8080/realms/${realm}/.well-known/openid-configuration
@@ -40,18 +40,18 @@
 
             # keep the session cookie under the browser's 4 KB limit
             transform user {
-              match role ${group}
-              action overwrite role ${group}
+              match role ${site.group}
+              action overwrite role ${site.group}
             }
             transform user {
-              no match role ${group}
+              no match role ${site.group}
               action overwrite role authp/guest
             }
           }
 
           authorization policy ${name}-policy {
             set auth url https://${site.domain}/auth/
-            allow roles ${group}
+            allow roles ${site.group}
             crypto key verify {env.${envVar name "JWT"}}
           }
         '') cfg.sites
@@ -60,25 +60,41 @@
     {
       options.scottylabs.caddy.sso.sites = lib.mkOption {
         type = lib.types.attrsOf (
-          lib.types.submodule {
-            options = {
-              domain = lib.mkOption {
-                type = lib.types.str;
-                description = "Caddy virtual host gated behind Keycloak login";
-              };
+          lib.types.submodule (
+            { name, ... }:
+            {
+              options = {
+                domain = lib.mkOption {
+                  type = lib.types.str;
+                  description = "Caddy virtual host gated behind Keycloak login";
+                };
 
-              publicPaths = lib.mkOption {
-                type = lib.types.listOf lib.types.str;
-                default = [ ];
-                description = "Caddy path patterns served without login";
+                publicPaths = lib.mkOption {
+                  type = lib.types.listOf lib.types.str;
+                  default = [ ];
+                  description = "Caddy path patterns served without login";
+                };
+
+                clientId = lib.mkOption {
+                  type = lib.types.str;
+                  default = name;
+                  defaultText = lib.literalExpression "name";
+                  description = "Keycloak client ID";
+                };
+
+                group = lib.mkOption {
+                  type = lib.types.str;
+                  default = group;
+                  description = "Keycloak group required to log in";
+                };
               };
-            };
-          }
+            }
+          )
         );
         default = { };
         description = ''
-          Virtual hosts that require a /projects/devops Keycloak login, keyed by Keycloak client ID.
-          OpenBao holds infra/<name>-oidc (CLIENT_SECRET) and infra/<name>-jwt (SECRET) for each.
+          Virtual hosts behind a Keycloak login.
+          Each site's client secret and session key come from OpenBao at infra/<name>-oidc and infra/<name>-jwt.
         '';
       };
 
