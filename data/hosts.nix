@@ -43,7 +43,7 @@
       cache = "snoopy.scottylabs.org-1:TXprqCrvF2Cr5EK6flZ4+Ttp9fGLsVAjGb0WikyNd88=";
     };
   };
-  stugov = {
+  studentgovernment = {
     elect-01 = {
       domain = "andrew.cmu.edu";
       system = "x86_64-linux";

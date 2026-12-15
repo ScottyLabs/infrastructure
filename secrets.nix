@@ -5,7 +5,7 @@ let
   admins = builtins.attrValues users;
 
   # SSH host keys for machines that can decrypt
-  inherit (import ./data/hosts.nix) scottylabs stugov thetartan;
+  inherit (import ./data/hosts.nix) scottylabs studentgovernment thetartan;
 
   all = [
     scottylabs.infra-01.ssh
@@ -15,7 +15,7 @@ let
     scottylabs.deploy-01.ssh
     scottylabs.signage-01.ssh
     scottylabs.snoopy.ssh
-    stugov.elect-01.ssh
+    studentgovernment.elect-01.ssh
     thetartan.www-04.ssh
   ];
 in
@@ -125,10 +125,16 @@ in
     scottylabs.mac-02.ssh
   ];
 
-  # stugov-elect-01
-  "secrets/stugov/elect-01/bao-role-id.age".publicKeys = admins ++ [ stugov.elect-01.ssh ];
-  "secrets/stugov/elect-01/bao-secret-id.age".publicKeys = admins ++ [ stugov.elect-01.ssh ];
-  "secrets/stugov/elect-01/harmonia-signing-key.age".publicKeys = admins ++ [ stugov.elect-01.ssh ];
+  # studentgovernment-elect-01
+  "secrets/studentgovernment/elect-01/bao-role-id.age".publicKeys = admins ++ [
+    studentgovernment.elect-01.ssh
+  ];
+  "secrets/studentgovernment/elect-01/bao-secret-id.age".publicKeys = admins ++ [
+    studentgovernment.elect-01.ssh
+  ];
+  "secrets/studentgovernment/elect-01/harmonia-signing-key.age".publicKeys = admins ++ [
+    studentgovernment.elect-01.ssh
+  ];
 
   # thetartan-www-04
   "secrets/thetartan/www-04/bao-role-id.age".publicKeys = admins ++ [ thetartan.www-04.ssh ];
