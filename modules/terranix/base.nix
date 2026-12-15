@@ -124,13 +124,14 @@ in
 
       options.cloudflare.token = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
-        default = "terranix-dns";
+        default = if config.dns != { } then "terranix-dns" else null;
+        defaultText = lib.literalExpression ''if config.dns != { } then "terranix-dns" else null'';
         description = "Provisioned Cloudflare token this configuration uses, such as terranix-hosts.";
       };
 
       config = {
         terraform.required_providers = {
-          cloudflare = {
+          cloudflare = lib.mkIf (config.cloudflare.token != null || config.cloudflare.tokens != { }) {
             source = "cloudflare/cloudflare";
             version = "~> 5.0";
           };

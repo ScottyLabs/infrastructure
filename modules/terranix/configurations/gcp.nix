@@ -147,7 +147,6 @@ in
           config.flake.modules.terranix.s3-state
           {
             terraform.backend.s3.key = "services/gcp.tfstate";
-            cloudflare.token = null;
 
             terraform.required_providers.google = {
               source = "hashicorp/google";
