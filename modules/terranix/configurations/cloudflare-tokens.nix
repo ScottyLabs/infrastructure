@@ -59,7 +59,18 @@
                 ];
               };
 
-              smtp.accountPermissions = [ "Email Sending Write" ];
+              smtp = {
+                accountPermissions = [ "Email Sending Write" ];
+                hosts = lib.attrNames (
+                  lib.filterAttrs (
+                    _: host:
+                    lib.any (
+                      service:
+                      lib.any (secret: secret.path == "cloudflare-smtp") (lib.attrValues service.vault.infraSecrets)
+                    ) (lib.attrValues host.config.systemd.services)
+                  ) inputs.self.nixosConfigurations
+                );
+              };
 
               kennel = {
                 zonePermissions = [
