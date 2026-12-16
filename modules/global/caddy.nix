@@ -1,4 +1,4 @@
-{ grafana, ... }:
+{ data, grafana, ... }:
 {
   flake.modules.nixos.caddy =
     {
@@ -11,6 +11,11 @@
       anubisInstance = site: lib.replaceStrings [ "." ] [ "-" ] site;
       anubisSocket = site: config.services.anubis.instances.${anubisInstance site}.settings.BIND;
       anubisSites = lib.filterAttrs (_: site: site.anubis != null) config.services.caddy.virtualHosts;
+
+      vhosts = lib.attrNames config.services.caddy.virtualHosts;
+      outsideCloudflare = lib.filter (
+        host: !lib.any (zone: lib.hasSuffix ".${zone}" ".${host}") (lib.attrNames data.zones)
+      ) vhosts;
     in
     {
       options.services.caddy.virtualHosts = lib.mkOption {
@@ -49,7 +54,21 @@
         );
       };
 
+      options.scottylabs.caddy.dnsChallenge = lib.mkOption {
+        type = lib.types.bool;
+        default = config.services.caddy.enable && outsideCloudflare == [ ];
+        readOnly = true;
+        description = "Whether Caddy gets certificates through Cloudflare DNS-01 with the caddy token";
+      };
+
       config = {
+        assertions = [
+          {
+            assertion = outsideCloudflare == [ ] || outsideCloudflare == vhosts;
+            message = "Caddy can't get certificates for ${lib.concatStringsSep ", " outsideCloudflare} on a host that also serves Cloudflare zones";
+          }
+        ];
+
         services.caddy = {
           package = pkgs.caddy.withPlugins {
             plugins = [
@@ -63,9 +82,11 @@
           globalConfig = lib.mkMerge [
             ''
               metrics
-
-              acme_dns cloudflare {env.CF_DNS_API_TOKEN}
             ''
+            # Certificates for domains outside Cloudflare use the default HTTP-01 and TLS-ALPN challenges
+            (lib.mkIf config.scottylabs.caddy.dnsChallenge ''
+              acme_dns cloudflare {env.CF_DNS_API_TOKEN}
+            '')
             # Real client IP for requests tunneled through Cloudflare
             (lib.mkIf (anubisSites != { }) ''
               servers {
@@ -76,10 +97,18 @@
           ];
         };
 
-        systemd.services = lib.mkIf config.services.caddy.enable {
+        systemd.services = lib.mkIf config.scottylabs.caddy.dnsChallenge {
           caddy.vault.environmentTemplate = ''
             {{ with secret "secret/data/infra/cloudflare-caddy" }}CF_DNS_API_TOKEN={{ .Data.data.TOKEN }}{{ end }}
           '';
+        };
+
+        networking.firewall = lib.mkIf (outsideCloudflare != [ ]) {
+          allowedTCPPorts = [
+            80
+            443
+          ];
+          allowedUDPPorts = [ 443 ];
         };
 
         services.anubis.instances = lib.mapAttrs' (

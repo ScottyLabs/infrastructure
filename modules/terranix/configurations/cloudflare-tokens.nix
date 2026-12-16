@@ -27,7 +27,7 @@
                   "DNS Write"
                 ];
                 hosts = lib.attrNames (
-                  lib.filterAttrs (_: host: host.config.services.caddy.enable) inputs.self.nixosConfigurations
+                  lib.filterAttrs (_: host: host.config.scottylabs.caddy.dnsChallenge) inputs.self.nixosConfigurations
                 );
               };
 
