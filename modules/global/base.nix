@@ -22,9 +22,6 @@
 
       users.defaultUserShell = pkgs.zsh;
 
-      # SSH
-      services.openssh.settings.PermitRootLogin = "no";
-
       # Non-wheel sudo for btrbk snapshots
       security.sudo.execWheelOnly = lib.mkForce false;
 

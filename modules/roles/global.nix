@@ -22,6 +22,7 @@
         observability-agents
         otel-collector
         shell
+        ssh
         systemd-exporter
         systemd-vaultd
         tailnet-client
@@ -48,6 +49,7 @@
       config.flake.modules.darwin.nixbuild
       config.flake.modules.darwin.node-exporter
       config.flake.modules.darwin.shell
+      config.flake.modules.darwin.ssh
       config.flake.modules.darwin.tailnet-client
       inputs.home-manager.darwinModules.home-manager
       inputs.agenix.darwinModules.default

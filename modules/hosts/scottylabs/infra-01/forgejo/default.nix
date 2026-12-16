@@ -152,7 +152,14 @@
       };
 
       # Verify git.cmu.dev for nixbot and atlantis over ssh
-      programs.ssh.knownHosts."git.cmu.dev".publicKey = data.hosts.scottylabs.infra-01.ssh;
+      programs.ssh.knownHosts."git.cmu.dev".publicKeyFile = data.hosts.scottylabs.infra-01.ssh;
+
+      # Users' Forgejo SSH keys aren't limited to mldsa44-ed25519
+      services.openssh.extraConfig = ''
+        Match User ${config.services.forgejo.user}
+          PubkeyAcceptedAlgorithms +ssh-mldsa44-ed25519
+        Match All
+      '';
 
       catppuccin = {
         enable = true;

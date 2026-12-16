@@ -3,7 +3,7 @@ let
   hm = config.flake.modules.homeManager.shell;
 
   # lets nixbot log in as deploy
-  nixbotKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIQSC5/Cj8v6zalayJLxWKl+PFN+82uPfW4YHbxzl4Kc nixbot deploy";
+  nixbotKey = ./nixbot-deploy.pub;
 in
 {
   flake.modules.nixos.shell =
@@ -17,12 +17,12 @@ in
             "wheel"
             "docker"
           ];
-          openssh.authorizedKeys.keys = [ key ];
+          openssh.authorizedKeys.keyFiles = [ key ];
         }) data.users)
         // {
           deploy = {
             isNormalUser = true;
-            openssh.authorizedKeys.keys = builtins.attrValues data.users ++ [ nixbotKey ];
+            openssh.authorizedKeys.keyFiles = builtins.attrValues data.users ++ [ nixbotKey ];
           };
         };
 
@@ -56,7 +56,7 @@ in
         home = "/Users/deploy";
         createHome = true;
         shell = "/bin/zsh";
-        openssh.authorizedKeys.keys = builtins.attrValues data.users ++ [ nixbotKey ];
+        openssh.authorizedKeys.keyFiles = builtins.attrValues data.users ++ [ nixbotKey ];
       };
 
       security.sudo.extraConfig = "deploy ALL=(ALL) NOPASSWD: ALL";

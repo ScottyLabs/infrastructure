@@ -129,6 +129,15 @@
 
           session.COOKIE_SECURE = true;
 
+          # Only mldsa44-ed25519 keys, like the rest of sshd
+          "ssh.minimum_key_sizes" = {
+            ED25519 = -1;
+            ED25519-SK = -1;
+            ECDSA = -1;
+            ECDSA-SK = -1;
+            RSA = -1;
+          };
+
           # blob storage on ScottyLabs' Garage over S3
           storage = {
             STORAGE_TYPE = "minio";

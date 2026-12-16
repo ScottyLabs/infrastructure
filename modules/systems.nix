@@ -67,7 +67,7 @@ let
   effectPkgs = inputs.nixpkgs.legacyPackages.x86_64-linux;
   effects = inputs.nixbot.lib.effects { pkgs = effectPkgs; };
   knownHosts = effectPkgs.writeText "known_hosts" (
-    lib.concatLines (lib.mapAttrsToList (_: host: "${host.fqdn} ${host.ssh}") allHosts)
+    lib.concatLines (lib.mapAttrsToList (_: host: "${host.fqdn} ${lib.fileContents host.ssh}") allHosts)
   );
 
   # copies a host's system to it and switches to it
@@ -94,7 +94,7 @@ let
         );
         secretsMap.ssh = "deploy-ssh";
         userSetupScript = ''
-          writeSSHKey ssh ~/.ssh/id_ed25519
+          writeSSHKey ssh ~/.ssh/id_mldsa44_ed25519
           cp ${knownHosts} ~/.ssh/known_hosts
         '';
       };

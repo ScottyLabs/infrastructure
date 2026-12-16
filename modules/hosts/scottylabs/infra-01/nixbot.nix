@@ -26,7 +26,7 @@
 
       cache = "nixbot@deploy-01.tail.scottylabs.org";
       knownHosts = pkgs.writeText "deploy-01-known-hosts" ''
-        deploy-01.tail.scottylabs.org ${data.hosts.scottylabs.deploy-01.ssh}
+        deploy-01.tail.scottylabs.org ${lib.fileContents data.hosts.scottylabs.deploy-01.ssh}
       '';
       sshOpts =
         key:

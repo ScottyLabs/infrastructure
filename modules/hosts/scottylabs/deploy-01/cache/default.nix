@@ -1,8 +1,13 @@
-{ config, data, ... }:
+{
+  config,
+  data,
+  lib,
+  ...
+}:
 let
   # Held by nixbot on infra-01
-  pushKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILnL/Cshol5lq1ZPRipbGbuOAtsVEYl6N948MkpZ9My4 nixbot cache push";
-  rootsKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILpFSyEUXqvjDkd8dk/ho8R4DmrMxNGVLnx6fSwAEJjG nixbot cache roots";
+  pushKey = lib.fileContents ./nixbot-push.pub;
+  rootsKey = lib.fileContents ./nixbot-roots.pub;
 in
 {
   flake.modules.nixos.scottylabs-deploy-01-cache =

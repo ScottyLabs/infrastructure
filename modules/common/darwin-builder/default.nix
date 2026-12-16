@@ -1,7 +1,12 @@
-{ data, inputs, ... }:
+{
+  data,
+  inputs,
+  lib,
+  ...
+}:
 let
   sshUser = "nix-builder";
-  clientKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICT0EcqA77tSgR03MGQdxdfuizKW7DEvCRdSE1BtdJsx root@infra-01 darwin builder";
+  clientKey = lib.fileContents ./nix-builder.pub;
 in
 {
   # A Mac that builds aarch64-darwin for infra-01 (nixbot)
@@ -40,7 +45,7 @@ in
     in
     {
       age.secrets.darwin-builder-ssh-key = {
-        file = ../../secrets/scottylabs/infra-01/darwin-builder-ssh-key.age;
+        file = ../../../secrets/scottylabs/infra-01/darwin-builder-ssh-key.age;
         mode = "0400";
       };
 
@@ -59,7 +64,7 @@ in
       programs.ssh = {
         knownHosts = lib.mapAttrs (_: host: {
           hostNames = [ (fqdn host) ];
-          publicKey =
+          publicKeyFile =
             data.hosts.${host.config.scottylabs.organization}.${host.config.networking.hostName}.ssh;
         }) builders;
         extraConfig = lib.concatMapStrings (host: ''
