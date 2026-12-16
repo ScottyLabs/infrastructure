@@ -50,7 +50,8 @@
           server = {
             DOMAIN = "git.cmu.dev";
             ROOT_URL = "https://git.cmu.dev/";
-            HTTP_ADDR = "127.0.0.1";
+            # Metrics for Prometheus over the tailnet
+            HTTP_ADDR = "0.0.0.0";
             HTTP_PORT = 3002;
             # git SSH over the host sshd on port 22
             SSH_PORT = 22;
@@ -193,21 +194,21 @@
       ];
 
       # Keep out of btrbk snapshots
-      disko.devices.disk.main.content.partitions.root.content.subvolumes."@forgejo-dump" = {
-        mountpoint = config.services.forgejo.dump.backupDir;
-        mountOptions = [
-          "compress=zstd"
-          "noatime"
-        ];
-      };
-
-      # Keep out of btrbk snapshots
-      disko.devices.disk.main.content.partitions.root.content.subvolumes."@forgejo-indexers" = {
-        mountpoint = indexDir;
-        mountOptions = [
-          "compress=zstd"
-          "noatime"
-        ];
+      disko.devices.disk.main.content.partitions.root.content.subvolumes = {
+        "@forgejo-dump" = {
+          mountpoint = config.services.forgejo.dump.backupDir;
+          mountOptions = [
+            "compress=zstd"
+            "noatime"
+          ];
+        };
+        "@forgejo-indexers" = {
+          mountpoint = indexDir;
+          mountOptions = [
+            "compress=zstd"
+            "noatime"
+          ];
+        };
       };
 
       # Start forgejo only once the index subvolume is mounted
@@ -471,7 +472,7 @@
           uid = "infra-forgejo-down";
           title = "Forgejo down";
           severity = "critical";
-          summary = "Forgejo (git.cmu.dev) is not responding to Prometheus scrapes";
+          summary = "Forgejo on {{ $labels.instance }} is not responding to Prometheus scrapes";
           duration = "2m";
         };
       }

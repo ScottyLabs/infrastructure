@@ -141,7 +141,16 @@ in
   "secrets/studentactivities/git-01/forgejo-oidc.age".publicKeys = admins ++ [
     studentactivities.git-01.ssh
   ];
+  "secrets/studentactivities/git-01/forgejo-signing-key.age".publicKeys = admins ++ [
+    studentactivities.git-01.ssh
+  ];
   "secrets/studentactivities/git-01/harmonia-signing-key.age".publicKeys = admins ++ [
+    studentactivities.git-01.ssh
+  ];
+  "secrets/studentactivities/git-01/pgbackrest.age".publicKeys = admins ++ [
+    studentactivities.git-01.ssh
+  ];
+  "secrets/studentactivities/git-01/restic.age".publicKeys = admins ++ [
     studentactivities.git-01.ssh
   ];
   "secrets/studentactivities/git-01/vaultwarden-oidc.age".publicKeys = admins ++ [

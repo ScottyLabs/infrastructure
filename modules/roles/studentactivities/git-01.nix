@@ -4,7 +4,11 @@
     # Platform
     campus-cloud
 
+    # Common
+    postgresql
+
     # Services
     studentactivities-git-01-configuration
+    studentactivities-git-01-forgejo
   ];
 }

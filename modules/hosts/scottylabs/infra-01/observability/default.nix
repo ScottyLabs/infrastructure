@@ -1,12 +1,11 @@
 { config, ... }:
 {
   flake.modules.nixos.scottylabs-infra-01-observability =
-    { inputs, ... }:
+    { inputs, lib, ... }:
 
     let
-      hostnames = map (host: host.config.networking.hostName) (
-        builtins.attrValues inputs.self.nixosConfigurations
-      );
+      hosts = builtins.attrValues inputs.self.nixosConfigurations;
+      hostnames = map (host: host.config.networking.hostName) hosts;
       darwinHostnames = map (host: host.config.networking.hostName) (
         builtins.attrValues inputs.self.darwinConfigurations
       );
@@ -14,6 +13,15 @@
       nodeTargets = map (h: "${h}:9100") (hostnames ++ darwinHostnames);
       systemdTargets = map (h: "${h}:9558") hostnames;
       cadvisorTargets = map (h: "${h}:4194") hostnames;
+
+      postgresTargets = map (
+        host:
+        "${host.config.networking.hostName}:${toString host.config.services.prometheus.exporters.postgres.port}"
+      ) (lib.filter (host: host.config.services.postgresql.enable) hosts);
+      forgejoTargets = map (
+        host:
+        "${host.config.networking.hostName}:${toString host.config.services.forgejo.settings.server.HTTP_PORT}"
+      ) (lib.filter (host: host.config.services.forgejo.enable) hosts);
     in
     {
       systemd.services.grafana.vault.infraSecrets = {
@@ -103,14 +111,7 @@
           }
           {
             job_name = "postgres";
-            static_configs = [
-              {
-                targets = [
-                  "infra-01:9187"
-                  "deploy-01:9187"
-                ];
-              }
-            ];
+            static_configs = [ { targets = postgresTargets; } ];
           }
           {
             job_name = "caddy";
@@ -141,7 +142,7 @@
           }
           {
             job_name = "forgejo";
-            static_configs = [ { targets = [ "localhost:3002" ]; } ];
+            static_configs = [ { targets = forgejoTargets; } ];
             metrics_path = "/metrics";
           }
           {
