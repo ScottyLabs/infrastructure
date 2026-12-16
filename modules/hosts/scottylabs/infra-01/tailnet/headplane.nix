@@ -74,6 +74,7 @@
             };
 
             oidc = {
+              enabled = true;
               issuer = headscaleCfg.oidcIssuer;
               client_id = "headplane";
               client_secret_path = cfg.oidcClientSecretFile;
