@@ -16,6 +16,10 @@
 
         shell.packages = [
           inputs.colmena.packages.${system}.colmena
+          pkgs.age
+          # TODO: remove once macOS has OpenSSH 10.6
+          pkgs.openssh
+          pkgs.sops
           pkgs.zensical
         ];
       };
@@ -28,6 +32,10 @@
         customDomain = "docs.infrastructure.scottylabs.org";
       };
 
-      treefmt.settings.global.excludes = [ ".tack/default.nix" ];
+      treefmt.settings.global.excludes = [
+        ".sops.yaml"
+        ".tack/default.nix"
+        "secrets/**"
+      ];
     };
 }

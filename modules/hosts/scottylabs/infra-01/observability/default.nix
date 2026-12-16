@@ -1,7 +1,12 @@
 { config, ... }:
 {
   flake.modules.nixos.scottylabs-infra-01-observability =
-    { inputs, lib, ... }:
+    {
+      config,
+      inputs,
+      lib,
+      ...
+    }:
 
     let
       hosts = builtins.attrValues inputs.self.nixosConfigurations;
@@ -54,15 +59,19 @@
         };
       };
 
-      # The observability flake reads these via $__file{/run/secrets/<name>}
+      sops.secrets = {
+        bao-role-id.restartUnits = [ "vault-agent-files.service" ];
+        bao-secret-id.restartUnits = [ "vault-agent-files.service" ];
+      };
+
       services.vault.agents.files.settings = {
         vault.address = "https://secrets.scottylabs.org";
         auto_auth.method = [
           {
             type = "approle";
             config = {
-              role_id_file_path = "/run/agenix/bao-role-id";
-              secret_id_file_path = "/run/agenix/bao-secret-id";
+              role_id_file_path = config.sops.secrets.bao-role-id.path;
+              secret_id_file_path = config.sops.secrets.bao-secret-id.path;
               remove_secret_id_file_after_reading = false;
             };
           }
@@ -70,7 +79,7 @@
         template = [
           {
             contents = ''{{ with secret "secret/data/infra/discord-webhook-alerts" }}{{ .Data.data.URL }}{{ end }}'';
-            destination = "/run/secrets/discord-webhook-alerts";
+            destination = "/run/vault-files/discord-webhook-alerts";
             perms = "0400";
             user = "grafana";
           }
@@ -202,7 +211,7 @@
                   uid = "discord-default";
                   type = "discord";
                   settings = {
-                    url = "$__file{/run/secrets/discord-webhook-alerts}";
+                    url = "$__file{/run/vault-files/discord-webhook-alerts}";
                     use_discord_username = true;
                     use_embed_description = true;
                     message = ''

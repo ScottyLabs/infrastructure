@@ -48,11 +48,11 @@
           fi
 
           jq -r '.attributes[] | select(.drv_path != null) | .drv_path' <<<"$payload" |
-            NIX_SSHOPTS="${sshOpts config.age.secrets.cache-push.path}" \
+            NIX_SSHOPTS="${sshOpts config.sops.secrets.cache-push.path}" \
               xargs -r ${nix} --extra-experimental-features nix-command copy --derivation --no-check-sigs \
               --to ssh-ng://${cache}
 
-          ssh -T ${sshOpts config.age.secrets.cache-roots.path} ${cache} <<<"$payload"
+          ssh -T ${sshOpts config.sops.secrets.cache-roots.path} ${cache} <<<"$payload"
         '';
       };
     in
@@ -60,20 +60,18 @@
       imports = [ inputs.nixbot.nixosModules.nixbot ];
 
       config = {
-        age.secrets.cache-push = {
-          file = ../../../../secrets/scottylabs/infra-01/cache-push.age;
+        sops.secrets.cache-push = {
           owner = "nixbot";
           mode = "0400";
         };
-        age.secrets.cache-roots = {
-          file = ../../../../secrets/scottylabs/infra-01/cache-roots.age;
+        sops.secrets.cache-roots = {
           owner = "nixbot";
           mode = "0400";
         };
 
         # nixbot's SSH key for deploying hosts
-        age.secrets.nixbot-effects = {
-          file = ../../../../secrets/scottylabs/infra-01/nixbot-effects.age;
+        sops.secrets.nixbot-effects = {
+          restartUnits = [ "nixbot.service" ];
           mode = "0400";
         };
 
@@ -138,7 +136,7 @@
                 "--to"
                 "ssh-ng://${cache}"
               ];
-              environment.NIX_SSHOPTS = sshOpts config.age.secrets.cache-push.path;
+              environment.NIX_SSHOPTS = sshOpts config.sops.secrets.cache-push.path;
             }
           ];
 
@@ -150,7 +148,7 @@
           ];
 
           effects.perRepoSecretFiles."gitea:ScottyLabs/infrastructure" =
-            config.age.secrets.nixbot-effects.path;
+            config.sops.secrets.nixbot-effects.path;
 
           # main and PRs are always built
           branches = {

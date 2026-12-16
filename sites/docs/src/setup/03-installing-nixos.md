@@ -10,7 +10,7 @@ Once it opens, navigate to `VMRC -> Manage -> Virtual Machine Settings`:
 
 ![Virtual machine settings](assets/virtual-machine-settings.png){ height="300" }
 
-Then, navigate to `CD/DVD drive 1 -> Connection -> Location`, select `Local Client` and press `Use ISO Image file`, which opens a file dialog. If you are prompted to choose an access level for Citrix, `Read Only` is sufficient.
+Then, navigate to `CD/DVD drive 1 -> Connection -> Location`, select `Local Client`, and press `Use ISO Image file`, which opens a file dialog. If you are prompted to choose an access level for Citrix, `Read Only` is sufficient.
 
 After navigating to your local ISO file, enable `Connect at power on`, and then power on the VM.
 
@@ -36,13 +36,13 @@ nix run github:nix-community/nixos-anywhere -- \
   --target-host root@<ip-address>
 ```
 
-When prompted, enter the root password you set previously. The installer partitions and formats the disk, installs the host's configuration along with the SSH host key from `extra/`, and reboots the VM.
+When prompted, enter the root password you set previously. The installer partitions and formats the disk, installs the host's configuration along with the SSH host key and age identity from `extra/`, and reboots the VM.
 
 Once it finishes, check that the VM booted into the installed system by comparing the host key it presents with the one you generated:
 
 ```bash
-ssh-keyscan -t ed25519 <ip-address>
-cat $HOME/bootstrap/hostname/extra/etc/ssh/ssh_host_ed25519_key.pub
+ssh-keyscan -t mldsa44-ed25519 <ip-address>
+cat $HOME/bootstrap/hostname/extra/etc/ssh/ssh_host_mldsa44_ed25519_key.pub
 ```
 
 Finally, unmount the ISO in `VMRC -> Manage -> Virtual Machine Settings` by disabling `Connect at power on` under `CD/DVD drive 1`.
@@ -59,12 +59,12 @@ Then check that the host came up cleanly:
 
 ```bash
 systemctl --failed
-sudo ls /run/agenix
+sudo ls /run/secrets
 journalctl -u vault-agent-default | grep "authentication successful"
 tailscale status --self --peers=false
 ```
 
-There should be no failed units, and `/run/agenix` should contain `bao-role-id`, `bao-secret-id`, `falcon-sensor`, `harmonia-signing-key` and `nixbuild-ssh-key`.
+There should be no failed units, and `/run/secrets` should contain `bao-role-id`, `bao-secret-id`, `falcon-sensor`, `harmonia-signing-key`, and `nixbuild-ssh-key`.
 
 ## Merging
 

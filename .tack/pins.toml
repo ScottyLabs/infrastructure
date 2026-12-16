@@ -53,9 +53,6 @@ recomposable = true
 #                   asset that isn't a release download
 [inputs]
 
-[inputs.agenix]
-url = "github:ryantm/agenix"
-
 [inputs.catppuccin]
 url = "github:catppuccin/nix"
 
@@ -141,6 +138,9 @@ url = "git+https://codeberg.org/anish/ricochet"
 
 [inputs.snot]
 url = "git+https://tangled.org/isabelroses.com/snot"
+
+[inputs.sops-nix]
+url = "github:Mic92/sops-nix"
 
 [inputs.srvos]
 url = "github:nix-community/srvos"

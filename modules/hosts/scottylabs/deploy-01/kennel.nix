@@ -13,22 +13,22 @@
         inputs.kennel.nixosModules.default
       ];
 
-      age.secrets.kennel = {
-        file = ../../../../secrets/scottylabs/deploy-01/kennel.age;
+      sops.secrets.kennel = {
+        restartUnits = [ "kennel.service" ];
         owner = "kennel";
         group = "kennel";
         mode = "0440";
       };
 
-      age.secrets.kennel-webhook-secret = {
-        file = ../../../../secrets/scottylabs/deploy-01/kennel-webhook-secret.age;
+      sops.secrets.kennel-webhook-secret = {
+        restartUnits = [ "kennel.service" ];
         owner = "kennel";
         group = "kennel";
         mode = "0400";
       };
 
-      age.secrets.kennel-forgejo-token = {
-        file = ../../../../secrets/scottylabs/deploy-01/kennel-forgejo-token.age;
+      sops.secrets.kennel-forgejo-token = {
+        restartUnits = [ "kennel.service" ];
         owner = "kennel";
         group = "kennel";
         mode = "0400";
@@ -43,9 +43,9 @@
         enable = true;
         package = inputs.kennel.packages.x86_64-linux.kennel;
         nixPackage = config.nix.package;
-        webhookSecretFile = config.age.secrets.kennel-webhook-secret.path;
+        webhookSecretFile = config.sops.secrets.kennel-webhook-secret.path;
         nixbotTokenFile = "/run/credentials/kennel.service/nixbot-token";
-        environmentFile = config.age.secrets.kennel.path;
+        environmentFile = config.sops.secrets.kennel.path;
         api.port = 3001;
 
         # Published for ricochet's return_to allowlist (services.ricochet.allowedHostsFile)
@@ -73,7 +73,7 @@
           vaultEndpoint = "openbao://secrets.scottylabs.org/secret?auth=approle";
         };
 
-        forgejo.apiTokenFile = config.age.secrets.kennel-forgejo-token.path;
+        forgejo.apiTokenFile = config.sops.secrets.kennel-forgejo-token.path;
       };
 
       systemd.services.kennel.vault = {

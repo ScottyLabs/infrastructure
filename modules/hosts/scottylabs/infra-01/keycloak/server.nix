@@ -69,14 +69,14 @@
       });
     in
     {
-      age.secrets.keycloak = {
-        file = ../../../../../secrets/scottylabs/infra-01/keycloak.age;
+      sops.secrets.keycloak = {
+        restartUnits = [ "keycloak.service" ];
         mode = "0400";
       };
 
       systemd.services.keycloak = {
         serviceConfig = {
-          EnvironmentFile = config.age.secrets.keycloak.path;
+          EnvironmentFile = config.sops.secrets.keycloak.path;
           Restart = "on-failure";
           RestartSec = 5;
         };

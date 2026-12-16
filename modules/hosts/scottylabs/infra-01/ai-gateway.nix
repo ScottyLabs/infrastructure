@@ -4,18 +4,18 @@
     { config, ... }:
 
     {
-      age.secrets.cli-proxy-api.file = ../../../../secrets/scottylabs/infra-01/cli-proxy-api.age;
+      sops.secrets.cli-proxy-api.restartUnits = [ "cliproxyapi.service" ];
 
       services.cliproxyapi = {
         enable = true;
         settings = {
           host = "127.0.0.1";
           port = 8317;
-          api-keys = [ { _secret = "/run/secrets/cli-proxy-api-key"; } ];
+          api-keys = [ { _secret = "/run/vault-files/cli-proxy-api-key"; } ];
           remote-management = {
             allow-remote = false;
             disable-control-panel = true;
-            secret-key._secret = config.age.secrets.cli-proxy-api.path;
+            secret-key._secret = config.sops.secrets.cli-proxy-api.path;
           };
         };
       };
@@ -25,7 +25,7 @@
       services.vault.agents.files.settings.template = [
         {
           contents = ''{{ with secret "secret/data/infra/cli-proxy-api-key" }}{{ .Data.data.API_KEY }}{{ end }}'';
-          destination = "/run/secrets/cli-proxy-api-key";
+          destination = "/run/vault-files/cli-proxy-api-key";
           perms = "0400";
         }
       ];
@@ -54,9 +54,9 @@
         };
       };
 
-      age.secrets.typesafe-api-key.file = ../../../../secrets/scottylabs/infra-01/typesafe-api-key.age;
+      sops.secrets.typesafe-api-key.restartUnits = [ "litellm.service" ];
       systemd.services.litellm.serviceConfig.LoadCredential = [
-        "typesafe:${config.age.secrets.typesafe-api-key.path}"
+        "typesafe:${config.sops.secrets.typesafe-api-key.path}"
       ];
 
       scottylabs.ai-gateway.litellm = {

@@ -4,8 +4,8 @@
     { config, ... }:
 
     {
-      age.secrets.vaultwarden = {
-        file = ../../../../secrets/scottylabs/infra-01/vaultwarden.age;
+      sops.secrets.vaultwarden = {
+        restartUnits = [ "vaultwarden.service" ];
         mode = "0400";
         owner = "vaultwarden";
       };
@@ -39,7 +39,7 @@
         };
 
         # ADMIN_TOKEN
-        environmentFile = config.age.secrets.vaultwarden.path;
+        environmentFile = config.sops.secrets.vaultwarden.path;
       };
 
       scottylabs.backup.paths.vaultwarden.paths = [

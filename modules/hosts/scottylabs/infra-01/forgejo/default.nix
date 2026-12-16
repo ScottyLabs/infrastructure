@@ -192,13 +192,11 @@
       );
 
       # Instance signing key private half
-      age.secrets.forgejo-signing-key = {
-        file = ../../../../../secrets/scottylabs/infra-01/forgejo-signing-key.age;
+      sops.secrets.forgejo-signing-key = {
         path = signingKeyPriv;
         owner = "forgejo";
         group = "forgejo";
         mode = "0400";
-        symlink = false;
       };
 
       systemd.tmpfiles.rules = [

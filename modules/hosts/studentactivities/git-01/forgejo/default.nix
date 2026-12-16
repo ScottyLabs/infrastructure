@@ -157,16 +157,14 @@
       };
 
       # Instance signing key private half
-      age.secrets.forgejo-signing-key = {
-        file = ../../../../../secrets/studentactivities/git-01/forgejo-signing-key.age;
+      sops.secrets.forgejo-signing-key = {
         path = signingKeyPriv;
         owner = "forgejo";
         group = "forgejo";
         mode = "0400";
-        symlink = false;
       };
 
-      age.secrets.forgejo-oidc.file = ../../../../../secrets/studentactivities/git-01/forgejo-oidc.age;
+      sops.secrets.forgejo-oidc.restartUnits = [ "forgejo.service" ];
 
       systemd.tmpfiles.rules = [
         "d ${stateDir}/.ssh 0700 forgejo forgejo -"
@@ -219,7 +217,7 @@
           };
         };
 
-        serviceConfig.LoadCredential = [ "oidc:${config.age.secrets.forgejo-oidc.path}" ];
+        serviceConfig.LoadCredential = [ "oidc:${config.sops.secrets.forgejo-oidc.path}" ];
 
         # ssh-keygen for SSH commit signing
         path = [ pkgs.openssh ];
@@ -235,7 +233,7 @@
         after = [ "network-online.target" ];
 
         # TODO: add --admin-group once Apps:Forgejo:Admins syncs to Entra
-        # Entra client secrets expire and get replaced in forgejo-oidc.age
+        # Entra client secrets expire and get replaced in the forgejo-oidc secret
         # Sync the CMU login source with it on each start
         preStart = lib.mkAfter ''
           args=(

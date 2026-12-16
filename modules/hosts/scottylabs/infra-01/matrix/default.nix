@@ -3,32 +3,36 @@
     { config, ... }:
 
     {
-      age.secrets.matrix-registration = {
-        file = ../../../../../secrets/scottylabs/infra-01/matrix-registration.age;
+      sops.secrets.matrix-registration = {
+        restartUnits = [ "matrix-synapse.service" ];
         owner = "matrix-synapse";
         mode = "0400";
       };
 
-      age.secrets.double-puppet = {
-        file = ../../../../../secrets/scottylabs/infra-01/double-puppet.age;
+      sops.secrets.double-puppet = {
+        restartUnits = [ "matrix-synapse.service" ];
         owner = "matrix-synapse";
         mode = "0400";
       };
 
-      age.secrets.double-puppet-env = {
-        file = ../../../../../secrets/scottylabs/infra-01/double-puppet-env.age;
+      sops.secrets.double-puppet-env = {
+        restartUnits = [ "mautrix-discord.service" ];
         owner = "mautrix-discord";
         mode = "0400";
       };
 
-      age.secrets.double-puppet-env-slack = {
-        file = ../../../../../secrets/scottylabs/infra-01/double-puppet-env.age;
+      sops.secrets.double-puppet-env-slack = {
+        restartUnits = [ "mautrix-slack.service" ];
+        key = "double-puppet-env";
         owner = "mautrix-slack";
         mode = "0400";
       };
 
-      age.secrets.bridge-identity = {
-        file = ../../../../../secrets/scottylabs/infra-01/bridge-identity-sync.age;
+      sops.secrets.bridge-identity = {
+        restartUnits = [
+          "mautrix-discord.service"
+          "mautrix-slack.service"
+        ];
         mode = "0400";
       };
 
@@ -37,13 +41,13 @@
         domain = "doggylabs.org";
 
         synapse = {
-          registrationSecretFile = config.age.secrets.matrix-registration.path;
-          extraConfigFile = config.age.secrets.double-puppet.path;
+          registrationSecretFile = config.sops.secrets.matrix-registration.path;
+          extraConfigFile = config.sops.secrets.double-puppet.path;
         };
 
         bridges.discord = {
           enable = true;
-          environmentFile = config.age.secrets.double-puppet-env.path;
+          environmentFile = config.sops.secrets.double-puppet-env.path;
           relayLoginId = "@reconciler:doggylabs.org";
           adminUsers = [
             "@ap-1:matrix.org"
@@ -54,13 +58,13 @@
 
         bridgeIdentity = {
           enable = true;
-          environmentFile = config.age.secrets.bridge-identity.path;
+          environmentFile = config.sops.secrets.bridge-identity.path;
         };
 
         bridges.slack = {
           enable = true;
-          environmentFile = config.age.secrets.double-puppet-env-slack.path;
-          # Relay login ID in double-puppet-env.age as SLACK_RELAY_LOGIN_ID
+          environmentFile = config.sops.secrets.double-puppet-env-slack.path;
+          # Relay login ID in the double-puppet-env secret as SLACK_RELAY_LOGIN_ID
           relay.enable = true;
           adminUsers = [
             "@ap-1:matrix.org"

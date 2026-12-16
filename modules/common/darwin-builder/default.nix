@@ -44,8 +44,7 @@ in
       fqdn = host: "${host.config.networking.hostName}.${host.config.scottylabs.domain}";
     in
     {
-      age.secrets.darwin-builder-ssh-key = {
-        file = ../../../secrets/scottylabs/infra-01/darwin-builder-ssh-key.age;
+      sops.secrets.darwin-builder-ssh-key = {
         mode = "0400";
       };
 
@@ -71,7 +70,7 @@ in
           Host ${fqdn host}
             # Don't hold a build slot waiting on a darwin builder
             ConnectTimeout 5
-            IdentityFile ${config.age.secrets.darwin-builder-ssh-key.path}
+            IdentityFile ${config.sops.secrets.darwin-builder-ssh-key.path}
         '') (lib.attrValues builders);
       };
     };

@@ -11,18 +11,20 @@ in
 
     {
       users.users =
-        (builtins.mapAttrs (_: key: {
+        (builtins.mapAttrs (_: user: {
           isNormalUser = true;
           extraGroups = [
             "wheel"
             "docker"
           ];
-          openssh.authorizedKeys.keyFiles = [ key ];
+          openssh.authorizedKeys.keyFiles = [ user.ssh ];
         }) data.users)
         // {
           deploy = {
             isNormalUser = true;
-            openssh.authorizedKeys.keyFiles = builtins.attrValues data.users ++ [ nixbotKey ];
+            openssh.authorizedKeys.keyFiles = map (user: user.ssh) (builtins.attrValues data.users) ++ [
+              nixbotKey
+            ];
           };
         };
 
@@ -56,7 +58,9 @@ in
         home = "/Users/deploy";
         createHome = true;
         shell = "/bin/zsh";
-        openssh.authorizedKeys.keyFiles = builtins.attrValues data.users ++ [ nixbotKey ];
+        openssh.authorizedKeys.keyFiles = map (user: user.ssh) (builtins.attrValues data.users) ++ [
+          nixbotKey
+        ];
       };
 
       security.sudo.extraConfig = "deploy ALL=(ALL) NOPASSWD: ALL";

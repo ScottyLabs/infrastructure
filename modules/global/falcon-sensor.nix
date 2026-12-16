@@ -11,12 +11,15 @@ in
 
       nixpkgs.config.allowUnfreePackages = [ "falcon-sensor" ];
 
-      age.secrets.falcon-sensor.file = ../../secrets/falcon-sensor.age;
+      sops.secrets.falcon-sensor = {
+        sopsFile = ../../secrets/all.yaml;
+        restartUnits = [ "falcon-sensor.service" ];
+      };
 
       services.falcon-sensor = {
         enable = true;
         inherit (vendor) srcs;
-        environmentFile = config.age.secrets.falcon-sensor.path;
+        environmentFile = config.sops.secrets.falcon-sensor.path;
       };
     };
 
@@ -26,12 +29,12 @@ in
     {
       imports = [ inputs.falcon-sensor.darwinModules.default ];
 
-      age.secrets.falcon-sensor.file = ../../secrets/falcon-sensor.age;
+      sops.secrets.falcon-sensor.sopsFile = ../../secrets/all.yaml;
 
       services.falcon-sensor = {
         enable = true;
         src = vendor.darwin;
-        environmentFile = config.age.secrets.falcon-sensor.path;
+        environmentFile = config.sops.secrets.falcon-sensor.path;
       };
     };
 }

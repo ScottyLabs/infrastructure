@@ -33,7 +33,7 @@
         repository: job:
         {
           repository = "s3:https://${endpoint}/${cfg.bucket}/restic/${repository}";
-          passwordFile = config.age.secrets.restic.path;
+          passwordFile = config.sops.secrets.restic.path;
           environmentFile = credentialsFile;
           extraOptions = [ "s3.region=auto" ];
           initialize = true;
@@ -211,8 +211,7 @@
           }
 
           (lib.mkIf (resticJobs != { }) {
-            age.secrets.restic = {
-              file = ../../secrets/${organization}/${hostName}/restic.age;
+            sops.secrets.restic = {
               mode = "0400";
             };
 
@@ -224,8 +223,7 @@
             systemd.tmpfiles.rules = [ "v ${garageMirror} 0700 root root -" ];
 
             # Import into Garage once with garage key import
-            age.secrets.garage-backup = {
-              file = ../../secrets/${organization}/${hostName}/garage-backup.age;
+            sops.secrets.garage-backup = {
               mode = "0400";
             };
 
@@ -241,15 +239,14 @@
               serviceConfig.EnvironmentFile = lib.mkForce [
                 credentialsFile
                 config.services.garage.environmentFile
-                config.age.secrets.garage-backup.path
+                config.sops.secrets.garage-backup.path
               ];
             };
           })
 
           (lib.mkIf postgres {
             # Keep out of OpenBao, which stores its data in infra-01's PostgreSQL
-            age.secrets.pgbackrest = {
-              file = ../../secrets/${organization}/${hostName}/pgbackrest.age;
+            sops.secrets.pgbackrest = {
               owner = "postgres";
               group = "postgres";
               mode = "0440";
@@ -295,7 +292,7 @@
                 s3-bucket = cfg.bucket;
                 s3-endpoint = endpoint;
                 s3-region = "auto";
-                # Encrypt before upload with the passphrase from agenix
+                # Encrypt before upload with the passphrase from sops
                 cipher-type = "aes-256-cbc";
                 # Expire full backups by age, along with the WAL that only they need
                 retention-full-type = "time";
@@ -325,7 +322,7 @@
             services.postgresql.settings.archive_timeout = 60;
 
             environment.etc = {
-              "pgbackrest/conf.d/cipher.conf".source = config.age.secrets.pgbackrest.path;
+              "pgbackrest/conf.d/cipher.conf".source = config.sops.secrets.pgbackrest.path;
               "pgbackrest/conf.d/r2.conf".source = "/run/pgbackrest/r2.conf";
             };
 

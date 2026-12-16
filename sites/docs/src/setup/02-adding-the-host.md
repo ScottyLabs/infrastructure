@@ -1,43 +1,38 @@
 # Adding the host
 
-Start by generating the host's SSH host key and Nix store signing key in a directory outside the repository:
+Start by generating the host's SSH host key, its age identity, and its Nix store signing key. Their private halves go in `$HOME/bootstrap/hostname`, outside the repository, while the public halves of the first two go in `data/host-keys/`:
 
 ```bash
-mkdir -p $HOME/bootstrap/hostname/extra/etc/ssh
-chmod 700 $HOME/bootstrap
-ssh-keygen -t ed25519 -N "" -C root@hostname -f $HOME/bootstrap/hostname/extra/etc/ssh/ssh_host_ed25519_key
+extra=$HOME/bootstrap/hostname/extra
+mkdir -p $extra/etc/ssh $extra/var/lib/sops-nix data/host-keys/org
+chmod 700 $HOME/bootstrap $extra/var/lib/sops-nix
+ssh-keygen -t mldsa44-ed25519 -N "" -C "" -f $extra/etc/ssh/ssh_host_mldsa44_ed25519_key
+ssh-keygen -y -f $extra/etc/ssh/ssh_host_mldsa44_ed25519_key > data/host-keys/org/hostname.mldsa44-ed25519.pub
+age-keygen -o $extra/var/lib/sops-nix/key.txt
+age-keygen -y $extra/var/lib/sops-nix/key.txt > data/host-keys/org/hostname.age.pub
 nix key generate-secret --key-name hostname.domain-1 > $HOME/bootstrap/hostname/harmonia.secret
 nix key convert-secret-to-public < $HOME/bootstrap/hostname/harmonia.secret
 ```
 
-Keep this directory until the host is deployed, since the installer copies `extra/` from it onto the new system.
+Keep `$HOME/bootstrap/hostname` until the host is deployed. The installer copies `extra/` onto the new system.
 
 ## Declaring the host
 
-In [data/hosts.nix](https://git.cmu.dev/ScottyLabs/infrastructure/src/branch/main/data/hosts.nix), add the host under its organization, using the public keys from above:
+In [data/hosts.nix](https://git.cmu.dev/ScottyLabs/infrastructure/src/branch/main/data/hosts.nix), add the host under its organization, using the key files from above and the harmonia public key:
 
 ```nix
 scottylabs = {
   hostname = {
     domain = "scottylabs.org";
     system = "x86_64-linux";
-    ssh = "ssh-ed25519 AAAAC3... root@hostname";
+    ssh = ./host-keys/scottylabs/hostname.mldsa44-ed25519.pub;
+    age = ./host-keys/scottylabs/hostname.age.pub;
     cache = "hostname.scottylabs.org-1:...";
   };
 };
 ```
 
-For a new organization, add a new top-level attribute here and add its name to the `inherit` at the top of [secrets.nix](https://git.cmu.dev/ScottyLabs/infrastructure/src/branch/main/secrets.nix).
-
-```nix
-inherit (import ./data/hosts.nix)
-  neworg
-  scottylabs
-  studentactivities
-  studentgovernment
-  thetartan
-  ;
-```
+For a new organization, add a new top-level attribute here.
 
 Then define the host's configuration aspect in `modules/hosts/org/hostname/configuration.nix`, following the pattern of the other hosts:
 
@@ -74,34 +69,19 @@ nix eval --raw .#nixosConfigurations.scottylabs-infra-01.config.system.nixos.rel
 
 ## Encrypting its secrets
 
-In `secrets.nix`, add the host's key to the `all` list and give its harmonia key an entry:
-
-```nix
-"secrets/org/hostname/harmonia-signing-key.age".publicKeys = admins ++ [ org.hostname.ssh ];
-```
-
-Encrypt the harmonia key:
+The host's secrets live in `secrets/org/hostname.yaml`. Regenerate `.sops.yaml` so it has a rule for that file and lists the host as a reader of `secrets/all.yaml`:
 
 ```bash
-ragenix -e secrets/org/hostname/harmonia-signing-key.age --editor "cp $HOME/bootstrap/hostname/harmonia.secret"
+update-sops-config
 ```
 
-The secrets encrypted to `all` now need re-encrypting so the host can read them. `ragenix -r` on its own re-encrypts every secret in the repository, so pass it a rules file with only those two:
+Re-encrypt `secrets/all.yaml` so the host can read it, then create the host's file with its harmonia key:
 
 ```bash
-cat > $HOME/bootstrap/hostname/rekey.nix <<EOF
-let
-  repo = "$PWD";
-  rules = import "\${repo}/secrets.nix";
-in
-builtins.listToAttrs (
-  map (f: { name = "\${repo}/\${f}"; value = rules.\${f}; }) [
-    "secrets/falcon-sensor.age"
-    "secrets/nixbuild-ssh-key.age"
-  ]
-)
-EOF
-ragenix -r --rules $HOME/bootstrap/hostname/rekey.nix
+sops updatekeys -y secrets/all.yaml
+jq -n --rawfile key $HOME/bootstrap/hostname/harmonia.secret '{"harmonia-signing-key": $key}' \
+  | sops encrypt --filename-override secrets/org/hostname.yaml --input-type json --output-type yaml /dev/stdin \
+  > secrets/org/hostname.yaml
 ```
 
 Commit this as `feat: add hostname`, push it to a branch, and open a pull request.
@@ -119,18 +99,11 @@ bao read -field=role_id auth/approle/role/hostname/role-id > $HOME/bootstrap/hos
 bao write -f -field=secret_id auth/approle/role/hostname/secret-id > $HOME/bootstrap/hostname/secret-id
 ```
 
-Add both to `secrets.nix`:
-
-```nix
-"secrets/org/hostname/bao-role-id.age".publicKeys = admins ++ [ org.hostname.ssh ];
-"secrets/org/hostname/bao-secret-id.age".publicKeys = admins ++ [ org.hostname.ssh ];
-```
-
-Then encrypt them and delete the plaintext copies:
+Add both to the host's file and delete the plaintext copies:
 
 ```bash
-ragenix -e secrets/org/hostname/bao-role-id.age --editor "cp $HOME/bootstrap/hostname/role-id"
-ragenix -e secrets/org/hostname/bao-secret-id.age --editor "cp $HOME/bootstrap/hostname/secret-id"
+sops set secrets/org/hostname.yaml '["bao-role-id"]' "$(jq -Rs . < $HOME/bootstrap/hostname/role-id)"
+sops set secrets/org/hostname.yaml '["bao-secret-id"]' "$(jq -Rs . < $HOME/bootstrap/hostname/secret-id)"
 rm $HOME/bootstrap/hostname/role-id $HOME/bootstrap/hostname/secret-id
 ```
 

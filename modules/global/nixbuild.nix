@@ -32,10 +32,7 @@ let
     { config, ... }:
 
     {
-      age.secrets.nixbuild-ssh-key = {
-        file = ../../secrets/nixbuild-ssh-key.age;
-        mode = "0400";
-      };
+      sops.secrets.nixbuild-ssh-key.sopsFile = ../../secrets/all.yaml;
 
       nix = {
         distributedBuilds = true;
@@ -68,7 +65,7 @@ let
         extraConfig = ''
           Host eu.nixbuild.net
             ServerAliveInterval 60
-            IdentityFile ${config.age.secrets.nixbuild-ssh-key.path}
+            IdentityFile ${config.sops.secrets.nixbuild-ssh-key.path}
             SetEnv NIXBUILDNET_SUBSTITUTERS=${substituters} NIXBUILDNET_TRUSTED_PUBLIC_KEYS=${trustedPublicKeys}
         '';
       };

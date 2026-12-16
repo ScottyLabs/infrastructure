@@ -7,7 +7,7 @@
       tenant = "e36ee38f-91b8-4dca-9b13-caa5360c9714";
     in
     {
-      age.secrets.vaultwarden-oidc.file = ../../../../secrets/studentactivities/git-01/vaultwarden-oidc.age;
+      sops.secrets.vaultwarden-oidc.restartUnits = [ "vaultwarden.service" ];
 
       services.vaultwarden = {
         enable = true;
@@ -59,7 +59,7 @@
           key = "TOKEN";
         };
 
-        serviceConfig.LoadCredential = [ "oidc:${config.age.secrets.vaultwarden-oidc.path}" ];
+        serviceConfig.LoadCredential = [ "oidc:${config.sops.secrets.vaultwarden-oidc.path}" ];
       };
 
       # TODO: protect /admin* with caddy-sso and set DISABLE_ADMIN_TOKEN once Apps:Vaultwarden:Admins syncs to Entra

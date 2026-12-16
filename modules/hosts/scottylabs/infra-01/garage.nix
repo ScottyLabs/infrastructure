@@ -6,7 +6,7 @@
     {
       scottylabs.garage = {
         enable = true;
-        environmentFile = config.age.secrets.garage.path;
+        environmentFile = config.sops.secrets.garage.path;
       };
 
       scottylabs.caddy.sso.sites.garage-webadmin.domain = "garage.scottylabs.org";
@@ -14,8 +14,8 @@
         reverse_proxy 127.0.0.1:${toString config.scottylabs.garage.adminPort}
       '';
 
-      age.secrets.garage = {
-        file = ../../../../secrets/scottylabs/infra-01/garage.age;
+      sops.secrets.garage = {
+        restartUnits = [ "garage.service" ];
         mode = "0400";
       };
 

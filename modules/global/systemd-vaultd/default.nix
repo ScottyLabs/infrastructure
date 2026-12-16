@@ -64,12 +64,12 @@
               patches = (old.patches or [ ]) ++ [ ./wait-for-missing-keys.patch ];
             });
 
-        age.secrets.bao-role-id = {
-          file = ../../../secrets/${config.scottylabs.organization}/${config.networking.hostName}/bao-role-id.age;
+        sops.secrets.bao-role-id = {
+          restartUnits = [ "vault-agent-default.service" ];
           mode = "0400";
         };
-        age.secrets.bao-secret-id = {
-          file = ../../../secrets/${config.scottylabs.organization}/${config.networking.hostName}/bao-secret-id.age;
+        sops.secrets.bao-secret-id = {
+          restartUnits = [ "vault-agent-default.service" ];
           mode = "0400";
         };
 
@@ -83,8 +83,8 @@
             {
               type = "approle";
               config = {
-                role_id_file_path = "/run/agenix/bao-role-id";
-                secret_id_file_path = "/run/agenix/bao-secret-id";
+                role_id_file_path = config.sops.secrets.bao-role-id.path;
+                secret_id_file_path = config.sops.secrets.bao-secret-id.path;
                 remove_secret_id_file_after_reading = false;
               };
             }

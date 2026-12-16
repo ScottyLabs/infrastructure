@@ -47,11 +47,11 @@
     { config, ... }:
 
     {
-      age.secrets.headscale-authkey.file = ../../secrets/headscale-authkey.age;
+      sops.secrets.headscale-authkey.sopsFile = ../../secrets/macs.yaml;
 
       services.tailscale = {
         enable = true;
-        authKeyFile = config.age.secrets.headscale-authkey.path;
+        authKeyFile = config.sops.secrets.headscale-authkey.path;
         extraUpFlags = [
           "--login-server=https://headscale.scottylabs.org"
           "--hostname=${config.networking.hostName}"

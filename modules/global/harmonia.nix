@@ -29,13 +29,11 @@ let
       };
 
       config = {
-        age.secrets.harmonia-signing-key.file =
-          ../../secrets
-          + "/${config.scottylabs.organization}/${config.networking.hostName}/harmonia-signing-key.age";
+        sops.secrets.harmonia-signing-key = { };
 
         services.harmonia.cache = {
           enable = true;
-          signKeyPaths = [ config.age.secrets.harmonia-signing-key.path ];
+          signKeyPaths = [ config.sops.secrets.harmonia-signing-key.path ];
           settings.bind = "[::]:${toString port}";
         };
 
@@ -66,6 +64,8 @@ in
     {
       imports = [ harmonia ];
 
+      sops.secrets.harmonia-signing-key.restartUnits = [ "harmonia.service" ];
+
       services.caddy.virtualHosts = lib.mkIf (cfg.publicDomain != null) {
         ${cfg.publicDomain}.extraConfig = ''
           reverse_proxy 127.0.0.1:${toString cfg.port}
@@ -76,6 +76,6 @@ in
   flake.modules.darwin.harmonia = {
     imports = [ harmonia ];
 
-    age.secrets.harmonia-signing-key.owner = "_harmonia";
+    sops.secrets.harmonia-signing-key.owner = "_harmonia";
   };
 }

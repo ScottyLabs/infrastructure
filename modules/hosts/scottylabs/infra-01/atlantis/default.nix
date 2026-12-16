@@ -52,7 +52,7 @@ in
         name = "googlegroups-session";
         runtimeInputs = [ cmuvpn ];
         text = ''
-          cmuvpn-cookies https://www.google.com/a/andrew.cmu.edu/ServiceLogin < ${config.age.secrets.googlegroups.path}
+          cmuvpn-cookies https://www.google.com/a/andrew.cmu.edu/ServiceLogin < ${config.sops.secrets.googlegroups.path}
         '';
       };
 
@@ -82,7 +82,7 @@ in
         package = pkgs.atlantis.overrideAttrs (old: {
           patches = (old.patches or [ ]) ++ [ ./comment-namespace.patch ];
         });
-        environmentFile = config.age.secrets.atlantis.path;
+        environmentFile = config.sops.secrets.atlantis.path;
         extraPackages = [
           pkgs.opentofu
           config.nix.package
@@ -136,14 +136,13 @@ in
         publicPaths = [ "/events" ];
       };
 
-      age.secrets.atlantis = {
-        file = ../../../../../secrets/scottylabs/infra-01/atlantis.age;
+      sops.secrets.atlantis = {
+        restartUnits = [ "atlantis.service" ];
         owner = "atlantis";
         mode = "0400";
       };
 
-      age.secrets.googlegroups = {
-        file = ../../../../../secrets/scottylabs/infra-01/googlegroups.age;
+      sops.secrets.googlegroups = {
         owner = "atlantis";
         mode = "0400";
       };
@@ -163,7 +162,7 @@ in
       };
 
       systemd.services.atlantis.serviceConfig.EnvironmentFile = [
-        config.age.secrets.tofu-providers.path
+        config.sops.secrets.tofu-providers.path
       ];
 
       # Fixed paths for tofu's plugin cache to link into

@@ -314,8 +314,8 @@ in
     };
 
   flake.modules.nixos.scottylabs-infra-01-tofu-providers = {
-    age.secrets.tofu-providers = {
-      file = ../../secrets/scottylabs/infra-01/tofu-providers.age;
+    sops.secrets.tofu-providers = {
+      restartUnits = [ "atlantis.service" ];
       mode = "0400";
     };
   };

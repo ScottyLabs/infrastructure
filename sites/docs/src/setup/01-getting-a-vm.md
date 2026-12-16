@@ -2,7 +2,7 @@
 
 ## Choosing a hostname
 
-Hostnames follow the pattern `<purpose>-<number>`, such as `infra-01`, `deploy-01` or `ci-01`. Pick a purpose that describes what the host does. Hosts that share a purpose are numbered in order from `01`, as with `mac-01` and `mac-02`.
+Hostnames follow the pattern `<purpose>-<number>`, such as `infra-01`, `deploy-01`, or `ci-01`. Pick a purpose that describes what the host does. Hosts that share a purpose are numbered in order from `01`, as with `mac-01` and `mac-02`.
 
 ## Requesting a VM
 

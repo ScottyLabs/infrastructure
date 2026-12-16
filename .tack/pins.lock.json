@@ -1,6 +1,5 @@
 {
   "$declared": {
-    "agenix": "github:ryantm/agenix",
     "catppuccin": "github:catppuccin/nix",
     "cmuvpn": "github:ap-1/cmuvpn",
     "collar": "git+https://git.cmu.dev/ScottyLabs/collar",
@@ -25,19 +24,11 @@
     "nixpkgs-keycloak-events": "github:ap-1/nixpkgs/keycloak-events-init",
     "ricochet": "git+https://codeberg.org/anish/ricochet",
     "snot": "git+https://tangled.org/isabelroses.com/snot",
+    "sops-nix": "github:Mic92/sops-nix",
     "srvos": "github:nix-community/srvos",
     "symbolon": "git+https://codeberg.org/anish/symbolon",
     "systemd-vaultd": "github:numtide/systemd-vaultd",
     "terranix": "github:terranix/terranix"
-  },
-  "agenix": {
-    "type": "github",
-    "owner": "ryantm",
-    "repo": "agenix",
-    "rev": "60b6a60f2503f93d131b74c2f7f8600dc6ffbb28",
-    "narHash": "sha256-yPlK2RCDORlzdflKxIudPZ1fspEGTvHxrdUl54R1mOk=",
-    "lastModified": 1795823210,
-    "public": true
   },
   "catppuccin": {
     "type": "github",
@@ -264,6 +255,15 @@
     "rev": "7029381b376810b7b479f77414551ad76a85a0cd",
     "narHash": "sha256-RDls1vcejtphiq1SgvG17/GTX1rWeZzz+By2Ar2UfYk=",
     "lastModified": 1795408086
+  },
+  "sops-nix": {
+    "type": "github",
+    "owner": "Mic92",
+    "repo": "sops-nix",
+    "rev": "c60841d57ffe90c58b845298e873b63cca15afdd",
+    "narHash": "sha256-FvrkC+tXHYwaAMUzBfKDwbQIvxBHfwhRmUEOt8Tr8gc=",
+    "lastModified": 1796436265,
+    "public": true
   },
   "srvos": {
     "type": "github",

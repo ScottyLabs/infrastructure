@@ -17,8 +17,7 @@
       );
     in
     {
-      age.secrets.renovate-token = {
-        file = ../../../../secrets/scottylabs/infra-01/renovate-token.age;
+      sops.secrets.renovate-token = {
       };
 
       services.renovate = {
@@ -26,7 +25,7 @@
         schedule = "weekly";
 
         credentials = {
-          RENOVATE_TOKEN = config.age.secrets.renovate-token.path;
+          RENOVATE_TOKEN = config.sops.secrets.renovate-token.path;
         };
 
         runtimePackages = [ config.nix.package ];
