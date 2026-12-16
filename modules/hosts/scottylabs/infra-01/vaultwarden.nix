@@ -23,6 +23,7 @@
           EXTENDED_LOGGING = true;
           ROCKET_ADDRESS = "127.0.0.1";
           ROCKET_PORT = 8222;
+          IP_HEADER = "X-Forwarded-For";
 
           # SMTP
           SMTP_HOST = "smtp.mx.cloudflare.net";

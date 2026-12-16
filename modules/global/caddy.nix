@@ -88,10 +88,12 @@
               acme_dns cloudflare {env.CF_DNS_API_TOKEN}
             '')
             # Real client IP for requests tunneled through Cloudflare
-            (lib.mkIf (anubisSites != { }) ''
+            (lib.mkIf (config.scottylabs.cloudflared.tunnelId != null) ''
               servers {
                 trusted_proxies static 127.0.0.1/32 ::1/128
                 client_ip_headers Cf-Connecting-Ip
+                # TODO: https://git.cmu.dev/ScottyLabs/infrastructure/issues/47
+                protocols h1 h2
               }
             '')
           ];

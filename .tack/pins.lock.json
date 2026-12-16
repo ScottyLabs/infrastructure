@@ -164,9 +164,9 @@
     "type": "git",
     "url": "https://git.cmu.dev/ScottyLabs/kennel",
     "ref": "HEAD",
-    "rev": "786ee0f80c46c680eb6229cfdddb46020206e5f3",
-    "narHash": "sha256-9R9We52GVTDBnaoivL9ztAK0P9jkk92JMe4rP/V9fsw=",
-    "lastModified": 1797108796
+    "rev": "62d5035a803cb35aace9ee2f03d91d9b5dc6cd6e",
+    "narHash": "sha256-oTlwlOUhAwh9pRAElAbKYPmsoNw7dxCTghpixgulYsg=",
+    "lastModified": 1797384719
   },
   "llm-pkgs": {
     "type": "git",

@@ -156,14 +156,9 @@
 
       services.caddy = {
         enable = true;
-        # Cf-Connecting-Ip only trusted from cloudflared on loopback
         virtualHosts."idp.scottylabs.org".extraConfig = ''
-          @cloudflared remote_ip 127.0.0.1 ::1
-          vars client_addr {remote_host}
-          vars @cloudflared client_addr {header.Cf-Connecting-Ip}
-
           reverse_proxy 127.0.0.1:8080 {
-            header_up X-Forwarded-For {vars.client_addr}
+            header_up X-Forwarded-For {client_ip}
           }
         '';
       };
