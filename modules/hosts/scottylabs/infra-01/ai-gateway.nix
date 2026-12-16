@@ -3,6 +3,9 @@
   flake.modules.nixos.scottylabs-infra-01-ai-gateway =
     { config, ... }:
 
+    let
+      apiKeyFile = "/run/vault-files/cli-proxy-api-key";
+    in
     {
       sops.secrets.cli-proxy-api.restartUnits = [ "cliproxyapi.service" ];
 
@@ -11,7 +14,7 @@
         settings = {
           host = "127.0.0.1";
           port = 8317;
-          api-keys = [ { _secret = "/run/vault-files/cli-proxy-api-key"; } ];
+          api-keys = [ { _secret = apiKeyFile; } ];
           remote-management = {
             allow-remote = false;
             disable-control-panel = true;
@@ -25,14 +28,26 @@
       services.vault.agents.files.settings.template = [
         {
           contents = ''{{ with secret "secret/data/infra/cli-proxy-api-key" }}{{ .Data.data.API_KEY }}{{ end }}'';
-          destination = "/run/vault-files/cli-proxy-api-key";
+          destination = apiKeyFile;
           perms = "0400";
         }
       ];
 
-      systemd.services.cliproxyapi = {
+      systemd.services.cliproxyapi-key = {
+        description = "Wait for vault-agent-files to write the CLIProxyAPI key";
         after = [ "vault-agent-files.service" ];
-        wants = [ "vault-agent-files.service" ];
+        requires = [ "vault-agent-files.service" ];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          TimeoutStartSec = "2min";
+        };
+        script = "until [ -s ${apiKeyFile} ]; do sleep 1; done";
+      };
+
+      systemd.services.cliproxyapi = {
+        after = [ "cliproxyapi-key.service" ];
+        requires = [ "cliproxyapi-key.service" ];
       };
 
       systemd.services.litellm.vault.infraSecrets = {
