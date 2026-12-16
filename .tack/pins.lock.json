@@ -21,6 +21,7 @@
     "nixbot": "github:ap-1/nixbot/scottylabs",
     "nixos-hardware": "github:NixOS/nixos-hardware",
     "nixpkgs": "github:NixOS/nixpkgs/nixos-unstable",
+    "nixpkgs-forgejo-dump": "github:ap-1/nixpkgs/forgejo-dump-extra-args",
     "nixpkgs-keycloak-events": "github:ap-1/nixpkgs/keycloak-events-init",
     "ricochet": "git+https://codeberg.org/anish/ricochet",
     "snot": "git+https://tangled.org/isabelroses.com/snot",
@@ -228,6 +229,15 @@
     "rev": "39b5f66b5e5b20ccd09f8bb68dfb44126068fe94",
     "narHash": "sha256-vrZ57D6py3H5lm1PIVOoIsn2MKetRMkXCz/YKuyb19A=",
     "lastModified": 1797189117,
+    "public": true
+  },
+  "nixpkgs-forgejo-dump": {
+    "type": "github",
+    "owner": "ap-1",
+    "repo": "nixpkgs",
+    "rev": "bc9e8bdd325b730e168c7e1507a25ab0422733aa",
+    "narHash": "sha256-rhzN240p8V7mPsQDa7A8Ju2pW0RUsrvF+SDEuC/IC+g=",
+    "lastModified": 1797385603,
     "public": true
   },
   "nixpkgs-keycloak-events": {

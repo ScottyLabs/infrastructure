@@ -125,6 +125,10 @@ url = "github:ap-1/nixbot/scottylabs"
 [inputs.nixos-hardware]
 url = "github:NixOS/nixos-hardware"
 
+# TODO: https://github.com/NixOS/nixpkgs/pull/603026
+[inputs.nixpkgs-forgejo-dump]
+url = "github:ap-1/nixpkgs/forgejo-dump-extra-args"
+
 # TODO: https://github.com/NixOS/nixpkgs/pull/596960
 [inputs.nixpkgs-keycloak-events]
 url = "github:ap-1/nixpkgs/keycloak-events-init"

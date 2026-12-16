@@ -3,6 +3,7 @@
   flake.modules.nixos.studentactivities-git-01-forgejo =
     {
       config,
+      inputs,
       lib,
       pkgs,
       ...
@@ -17,6 +18,9 @@
       tenant = "e36ee38f-91b8-4dca-9b13-caa5360c9714";
     in
     {
+      disabledModules = [ "services/misc/forgejo.nix" ];
+      imports = [ "${inputs.nixpkgs-forgejo-dump}/nixos/modules/services/misc/forgejo.nix" ];
+
       services.forgejo = {
         enable = true;
         package = pkgs.forgejo;
@@ -27,6 +31,12 @@
           # Not compressed, so restic can deduplicate and compress dumps itself
           type = "tar";
           age = data.retention.forgejoDumps.h;
+          # Garage data has its own backup
+          extraArgs = [
+            "--skip-lfs-data"
+            "--skip-attachment-data"
+            "--skip-package-data"
+          ];
         };
 
         database = {

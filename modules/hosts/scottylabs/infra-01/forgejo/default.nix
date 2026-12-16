@@ -22,7 +22,11 @@
       signingPubKey = ./signing.pub;
     in
     {
-      imports = [ inputs.catppuccin.nixosModules.catppuccin ];
+      disabledModules = [ "services/misc/forgejo.nix" ];
+      imports = [
+        inputs.catppuccin.nixosModules.catppuccin
+        "${inputs.nixpkgs-forgejo-dump}/nixos/modules/services/misc/forgejo.nix"
+      ];
 
       services.forgejo = {
         enable = true;
@@ -34,6 +38,12 @@
           # Not compressed, so restic can deduplicate and compress dumps itself
           type = "tar";
           age = data.retention.forgejoDumps.h;
+          # Garage data has its own backup
+          extraArgs = [
+            "--skip-lfs-data"
+            "--skip-attachment-data"
+            "--skip-package-data"
+          ];
         };
 
         database = {
