@@ -57,6 +57,14 @@ let
     vendorHash = "sha256-r6WqUIatjVjvC98PlbVPm3w1/XZPhdYriG4KsoqrkgY=";
     provider-source-address = "registry.terraform.io/jkossis/garage";
   };
+  grouper = github {
+    owner = "ap-1";
+    repo = "terraform-provider-grouper";
+    rev = "v0.1.0";
+    spdx = "Apache-2.0";
+    hash = "sha256-8BlBTLA2lTX5Abifm+pxjXiH9QLLM7uvYYxYtQ+/kzA=";
+    vendorHash = "sha256-7cXh0VmLAhzc/Hz4/ZTcOmjJJz5J7nBGexVgXCgu4Oo=";
+  };
 in
 {
   terranix = pkgs.linkFarm "terranix-tofu-plugins" (
@@ -74,6 +82,7 @@ in
         mkProviderGoModule = pkgs.buildGoLatestModule;
       })
       posthog
+      grouper
       (github {
         owner = "jianyuan";
         repo = "terraform-provider-porkbun";
@@ -101,14 +110,7 @@ in
         hash = "sha256-5PXljI0uRjmpJXwJZsoEod/GCgxCA4ti94ubflyaNJY=";
         vendorHash = "sha256-RAVDPsbCnZ/3TSpq5lZb9Ega0AigNLxyG5wsLWPkoaU=";
       })
-      (github {
-        owner = "ap-1";
-        repo = "terraform-provider-grouper";
-        rev = "v0.1.0";
-        spdx = "Apache-2.0";
-        hash = "sha256-8BlBTLA2lTX5Abifm+pxjXiH9QLLM7uvYYxYtQ+/kzA=";
-        vendorHash = "sha256-7cXh0VmLAhzc/Hz4/ZTcOmjJJz5J7nBGexVgXCgu4Oo=";
-      })
+      grouper
       (github {
         owner = "ap-1";
         repo = "terraform-provider-googlegroups";
