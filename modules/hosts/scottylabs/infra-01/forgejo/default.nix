@@ -16,10 +16,10 @@
 
     let
       inherit (config.services.forgejo) stateDir;
-      signingKeyPriv = "${stateDir}/.ssh/signing_ed25519";
+      signingKeyPriv = "${stateDir}/.ssh/signing";
       signingKeyPub = "${signingKeyPriv}.pub";
       indexDir = "${stateDir}/data/indexers";
-      signingPubKey = pkgs.writeText "forgejo-signing.pub" "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHIq2XYZ218T07NQbBXLCT8H+h3GVv/tqS63dnMBjCdp cmu.dev commit signing";
+      signingPubKey = ./signing.pub;
     in
     {
       imports = [ inputs.catppuccin.nixosModules.catppuccin ];
