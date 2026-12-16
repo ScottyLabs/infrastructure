@@ -34,7 +34,6 @@
           SMTP_PASSWORD_FILE = "/run/credentials/vaultwarden.service/smtp";
           SMTP_TIMEOUT = 15;
 
-          # Database via Unix socket
           DATABASE_URL = "postgresql:///vaultwarden?host=/run/postgresql";
         };
 
