@@ -92,8 +92,6 @@
               servers {
                 trusted_proxies static 127.0.0.1/32 ::1/128
                 client_ip_headers Cf-Connecting-Ip
-                # TODO: https://git.cmu.dev/ScottyLabs/infrastructure/issues/47
-                protocols h1 h2
               }
             '')
           ];

@@ -53,6 +53,13 @@
               value = "1.3";
             };
 
+            resource.cloudflare_zone_setting.http3 = {
+              for_each = lib.mapAttrs' (_: id: lib.nameValuePair id id) data.zones;
+              zone_id = "\${each.value}";
+              setting_id = "http3";
+              value = "on";
+            };
+
             # the .do tld is unsigned
             resource.cloudflare_zone_dnssec.this = {
               for_each = lib.removeAttrs data.zones [ "cmu.do" ];
