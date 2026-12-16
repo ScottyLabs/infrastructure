@@ -138,7 +138,13 @@ in
   "secrets/studentactivities/git-01/bao-secret-id.age".publicKeys = admins ++ [
     studentactivities.git-01.ssh
   ];
+  "secrets/studentactivities/git-01/forgejo-oidc.age".publicKeys = admins ++ [
+    studentactivities.git-01.ssh
+  ];
   "secrets/studentactivities/git-01/harmonia-signing-key.age".publicKeys = admins ++ [
+    studentactivities.git-01.ssh
+  ];
+  "secrets/studentactivities/git-01/vaultwarden-oidc.age".publicKeys = admins ++ [
     studentactivities.git-01.ssh
   ];
 
