@@ -67,9 +67,7 @@ in
         deleteOlderThan = data.retention.binaryCache.d;
       };
 
-      services.caddy.virtualHosts."cache.scottylabs.org".extraConfig = ''
-        reverse_proxy 127.0.0.1:${toString config.scottylabs.harmonia.port}
-      '';
+      scottylabs.harmonia.publicDomain = "cache.scottylabs.org";
     };
 
   perSystem =

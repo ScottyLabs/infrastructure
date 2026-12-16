@@ -12,11 +12,20 @@ let
     { config, ... }:
 
     {
-      options.scottylabs.harmonia.port = lib.mkOption {
-        type = lib.types.port;
-        default = port;
-        readOnly = true;
-        description = "Port harmonia serves this host's store on";
+      options.scottylabs.harmonia = {
+        port = lib.mkOption {
+          type = lib.types.port;
+          default = port;
+          readOnly = true;
+          description = "Port harmonia serves this host's store on";
+        };
+
+        publicDomain = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = null;
+          description = "Domain that serves this host's store publicly";
+          example = "cache.scottylabs.org";
+        };
       };
 
       config = {
@@ -48,7 +57,21 @@ let
     };
 in
 {
-  flake.modules.nixos.harmonia = harmonia;
+  flake.modules.nixos.harmonia =
+    { config, ... }:
+
+    let
+      cfg = config.scottylabs.harmonia;
+    in
+    {
+      imports = [ harmonia ];
+
+      services.caddy.virtualHosts = lib.mkIf (cfg.publicDomain != null) {
+        ${cfg.publicDomain}.extraConfig = ''
+          reverse_proxy 127.0.0.1:${toString cfg.port}
+        '';
+      };
+    };
 
   flake.modules.darwin.harmonia = {
     imports = [ harmonia ];

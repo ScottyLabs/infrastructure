@@ -1,5 +1,6 @@
 {
   _module.args.data = {
+    caches = import ../data/caches.nix;
     cloudflareAccount = import ../data/cloudflare-account.nix;
     hosts = import ../data/hosts.nix;
     retention = import ../data/retention.nix;
