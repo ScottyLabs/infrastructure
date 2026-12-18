@@ -103,6 +103,7 @@ in
           write-git-creds = true;
           allow-commands = "all";
           hide-prev-plan-comments = true;
+          hide-unchanged-plan-comments = true;
           enable-diff-markdown-format = true;
           fail-on-pre-workflow-hook-error = true;
           repo-config = "${./repo-config.yml}";
