@@ -85,6 +85,15 @@ in
         environmentFile = config.sops.secrets.atlantis.path;
         extraPackages = [
           pkgs.opentofu
+          (pkgs.writeShellApplication {
+            name = "tofu-init";
+            runtimeInputs = [
+              pkgs.opentofu
+              pkgs.coreutils
+              pkgs.jq
+            ];
+            text = builtins.readFile ./tofu-init.sh;
+          })
           config.nix.package
           pkgs.go
           pkgs.unzip

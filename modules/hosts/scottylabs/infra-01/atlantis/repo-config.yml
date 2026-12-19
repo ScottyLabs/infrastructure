@@ -106,8 +106,8 @@ workflows:
             name: NIX_TERRAFORM_PLUGIN_DIR
             command: 'echo "$TERRANIX_PLUGIN_DIR"'
         - run: nix build ".#$PROJECT_NAME.config" --out-link config.tf.json
-        - run: tofu init -input=false
-        - run: tofu plan -input=false -out "$PLANFILE"
+        - run: tofu-init
+        - run: tofu plan -input=false -no-color -concise -out "$PLANFILE"
     apply:
       steps:
         - env:
