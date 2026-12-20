@@ -278,8 +278,21 @@ in
       pkgs,
       ...
     }:
+    let
+      projects = lib.removeAttrs config.terranix.terranixConfigurations [ "garage" ];
+    in
     {
       terranix.exportDevShells = false;
+
+      # Hash the same config that Terranix serializes to config.tf.json
+      packages.atlantis-config-hashes = pkgs.writeText "atlantis-config-hashes.json" (
+        builtins.toJSON (
+          lib.mapAttrs (
+            _: project:
+            builtins.hashString "sha256" (builtins.toJSON project.result.terraformConfiguration.config)
+          ) projects
+        )
+      );
 
       packages.atlantis-yaml = pkgs.writeText "atlantis.yaml" (
         builtins.toJSON {
@@ -290,9 +303,9 @@ in
             inherit name;
             dir = ".";
             workspace = name;
-            autoplan.when_modified = [ "modules/**" ];
+            autoplan.when_modified = [ "**/*" ];
             execution_order_group = if name == "cloudflare-tokens" then 0 else 1;
-          }) (lib.removeAttrs config.terranix.terranixConfigurations [ "garage" ]);
+          }) projects;
         }
       );
 

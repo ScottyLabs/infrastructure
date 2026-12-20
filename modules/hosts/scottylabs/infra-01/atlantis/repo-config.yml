@@ -20,8 +20,8 @@ repos:
     pre_workflow_hooks:
       - run: nix flake archive
         description: Fetch flake inputs before parallel plans
-      - run: install -m 644 "$(nix build --print-out-paths .#atlantis-yaml)" atlantis.yaml
-        description: Generate atlantis.yaml from the flake
+      - run: configure-atlantis-autoplan "git+https://git.cmu.dev/$BASE_REPO_OWNER/$BASE_REPO_NAME?ref=$BASE_BRANCH_NAME"
+        description: Autoplan projects whose generated Terraform configuration differs from the base branch
 
 workflows:
   governance:

@@ -84,6 +84,15 @@ in
         });
         environmentFile = config.sops.secrets.atlantis.path;
         extraPackages = [
+          (pkgs.writeShellApplication {
+            name = "configure-atlantis-autoplan";
+            runtimeInputs = [
+              config.nix.package
+              pkgs.coreutils
+              pkgs.jq
+            ];
+            text = builtins.readFile ./configure-atlantis-autoplan.sh;
+          })
           pkgs.opentofu
           (pkgs.writeShellApplication {
             name = "tofu-init";
