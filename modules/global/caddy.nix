@@ -47,6 +47,13 @@
                   }
                 ''
                 (lib.mkIf (config.anubis != null) ''
+                  # Prevent cloudflared headers from triggering Anubis
+                  @cloudflared remote_ip 127.0.0.1/32 ::1/128
+                  request_header @cloudflared -Cdn-Loop
+                  request_header @cloudflared -Cf-Ray
+                  request_header @cloudflared -Cf-Visitor
+                  request_header @cloudflared -Cf-Ew-Via
+
                   reverse_proxy unix/${anubisSocket name} {
                     header_up X-Real-Ip {client_ip}
                   }
