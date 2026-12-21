@@ -26,8 +26,11 @@ let
   };
 
   cloudflare = p.cloudflare_cloudflare.override {
-    rev = "v5.28.1";
-    hash = "sha256-u/jcdMNh/+Jm/jJ7YBZronwUvNRLoZUJZdzS1kF/2O0=";
+    # TODO: https://github.com/cloudflare/terraform-provider-cloudflare/issues/7543
+    owner = "ap-1";
+    rev = "fcc1ae5385ce6762e7994425ab08cad796e2d4a3";
+    version = "5.28.1";
+    hash = "sha256-bTKf5pl/wM/1ccQVYXol+0a2qd2/A2WtzOFB7HEhjOY=";
     vendorHash = "sha256-IakHMXfSiIazr2sPSugOc/+2JQ7wh2rUcY0hYJYf6Eg=";
     mkProviderGoModule = pkgs.buildGoLatestModule;
   };

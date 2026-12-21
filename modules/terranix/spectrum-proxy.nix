@@ -91,13 +91,6 @@
           traffic_type = "worker";
           origin_worker_id = "\${cloudflare_worker.${name}.id}";
           depends_on = [ "cloudflare_workers_deployment.${name}" ];
-          # Rejected by Cloudflare on Pro zones
-          lifecycle.ignore_changes = [
-            "argo_smart_routing"
-            "edge_ips"
-            "ip_firewall"
-            "tls"
-          ];
         }) cfg.apps;
       };
     };
