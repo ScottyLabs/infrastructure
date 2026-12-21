@@ -14,6 +14,11 @@
       scottylabs = {
         project.name = "infrastructure";
 
+        node = {
+          enable = true;
+          dirs = [ "modules/hosts/scottylabs/infra-01/spectrum-proxy" ];
+        };
+
         shell.packages = [
           inputs.colmena.packages.${system}.colmena
           pkgs.age

@@ -94,7 +94,7 @@ url = "github:numtide/iets"
 url = "github:vic/import-tree"
 
 [inputs.infrastructure-vendor]
-url = "git+ssh://forgejo@git.cmu.dev/ScottyLabs/infrastructure-vendor.git?shallow=1"
+url = "git+ssh://git@ssh.cmu.dev/ScottyLabs/infrastructure-vendor.git?shallow=1"
 
 [inputs.kennel]
 url = "git+https://git.cmu.dev/ScottyLabs/kennel"

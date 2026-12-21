@@ -11,7 +11,7 @@
     "home-manager": "github:nix-community/home-manager",
     "iets": "github:numtide/iets",
     "import-tree": "github:vic/import-tree",
-    "infrastructure-vendor": "git+ssh://forgejo@git.cmu.dev/ScottyLabs/infrastructure-vendor.git?shallow=1",
+    "infrastructure-vendor": "git+ssh://git@ssh.cmu.dev/ScottyLabs/infrastructure-vendor.git?shallow=1",
     "kennel": "git+https://git.cmu.dev/ScottyLabs/kennel",
     "llm-pkgs": "git+https://codeberg.org/anish/llm-pkgs",
     "ncro": "github:manic-systems/ncro",
@@ -146,7 +146,7 @@
   },
   "infrastructure-vendor": {
     "type": "git",
-    "url": "ssh://forgejo@git.cmu.dev/ScottyLabs/infrastructure-vendor.git",
+    "url": "ssh://git@ssh.cmu.dev/ScottyLabs/infrastructure-vendor.git",
     "ref": "HEAD",
     "rev": "82866f5b8d6819b9398d9f1279411864cee0d694",
     "narHash": "sha256-PavKzT3/x7UjWcpfApJWT11hHzNo8IgKQ066ChkeeGw=",
@@ -156,9 +156,9 @@
     "type": "git",
     "url": "https://git.cmu.dev/ScottyLabs/kennel",
     "ref": "HEAD",
-    "rev": "62d5035a803cb35aace9ee2f03d91d9b5dc6cd6e",
-    "narHash": "sha256-oTlwlOUhAwh9pRAElAbKYPmsoNw7dxCTghpixgulYsg=",
-    "lastModified": 1797384719
+    "rev": "412042b2b0d4db66503897ca8329b0d080272f78",
+    "narHash": "sha256-DBP5Qk1P2jxLIqV+1op4YtC1gGvmHHdzhbhfhHJXvyw=",
+    "lastModified": 1797892060
   },
   "llm-pkgs": {
     "type": "git",

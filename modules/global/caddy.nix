@@ -12,7 +12,10 @@
       anubisSocket = site: config.services.anubis.instances.${anubisInstance site}.settings.BIND;
       anubisSites = lib.filterAttrs (_: site: site.anubis != null) config.services.caddy.virtualHosts;
 
-      vhosts = lib.attrNames config.services.caddy.virtualHosts;
+      # Site addresses without their port, such as headscale.scottylabs.org:8443
+      vhosts = lib.unique (
+        map (site: lib.head (lib.splitString ":" site)) (lib.attrNames config.services.caddy.virtualHosts)
+      );
       outsideCloudflare = lib.filter (
         host: !lib.any (zone: lib.hasSuffix ".${zone}" ".${host}") (lib.attrNames data.zones)
       ) vhosts;

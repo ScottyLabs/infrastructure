@@ -1,4 +1,7 @@
 { config, grafana, ... }:
+let
+  spectrumPort = 8443;
+in
 {
   flake.modules.nixos.scottylabs-infra-01-headscale =
     {
@@ -146,6 +149,8 @@
               mode = "file";
               path = "/etc/headscale/acl.json";
             };
+
+            trusted_proxies = [ "127.0.0.1/32" ];
           };
         };
 
@@ -163,11 +168,38 @@
           ];
         };
 
-        services.caddy.virtualHosts.${cfg.domain}.extraConfig = ''
-          reverse_proxy ${cfg.address}:${toString cfg.port} {
-            flush_interval -1
-          }
-        '';
+        services.caddy =
+          let
+            site = ''
+              reverse_proxy ${cfg.address}:${toString cfg.port} {
+                flush_interval -1
+              }
+            '';
+          in
+          {
+            virtualHosts = {
+              ${cfg.domain}.extraConfig = site;
+              "${cfg.domain}:${toString spectrumPort}".extraConfig = ''
+                bind 127.0.0.1
+                ${site}
+              '';
+            };
+
+            # The spectrum-proxy Worker sends the client address in a PROXY protocol header
+            globalConfig = ''
+              servers 127.0.0.1:${toString spectrumPort} {
+                listener_wrappers {
+                  proxy_protocol {
+                    allow 127.0.0.1/32
+                  }
+                  tls
+                }
+              }
+            '';
+          };
+
+        # Let Headplane and tailscaled on this host skip Cloudflare Spectrum
+        networking.hosts."127.0.0.1" = [ cfg.domain ];
 
         scottylabs.postgresql.databases = [ "headscale" ];
       };
@@ -272,21 +304,25 @@
           config.flake.modules.terranix.s3-state
           config.flake.modules.terranix.keycloak
           config.flake.modules.terranix.random
+          config.flake.modules.terranix.spectrum-proxy
           {
             terraform.backend.s3.key = "services/headscale.tfstate";
-            dns = {
-              headscale = {
-                name = "headscale";
-                # Direct because cloudflared does not support its HTTP upgrade headers
-                host = "scottylabs-infra-01";
-                comment = "Headscale VPN coordination server";
-              };
-              headplane = {
-                name = "headplane";
-                tunnel = "scottylabs-infra-01";
-                comment = "Headplane web UI for Headscale";
-              };
+            cloudflare.token = "terranix-headscale";
+
+            dns.headplane = {
+              name = "headplane";
+              tunnel = "scottylabs-infra-01";
+              comment = "Headplane web UI for Headscale";
             };
+
+            # Headscale's HTTP upgrade needs Cloudflare Spectrum instead of Cloudflare Tunnel
+            spectrumProxy.apps.headscale = {
+              zone = "scottylabs.org";
+              hostname = "headscale.scottylabs.org";
+              port = 443;
+              target = "127.0.0.1:${toString spectrumPort}";
+            };
+
             resource.keycloak_openid_client = {
               headscale = {
                 realm_id = "\${data.keycloak_realm.scottylabs.id}";

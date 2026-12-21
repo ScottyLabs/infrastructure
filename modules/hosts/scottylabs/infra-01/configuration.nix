@@ -9,12 +9,6 @@
       originServerName = "idp.scottylabs.org";
     };
 
-    # Headscale is served directly
-    networking.firewall.allowedTCPPorts = [
-      80
-      443
-    ];
-
     system.stateVersion = "25.11";
   };
 }

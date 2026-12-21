@@ -19,7 +19,7 @@
           listen_addr = "127.0.0.1:5555";
           owner_did = "did:plc:fvrytycduivujsvng7t4ihgk";
           plc_url = "https://plc.directory";
-          push_remote = "git@git.cmu.dev";
+          push_remote = "git@ssh.cmu.dev";
           users."did:plc:fvrytycduivujsvng7t4ihgk" = "scottylabs";
         };
       };
@@ -55,11 +55,10 @@
           {
             terraform.backend.s3.key = "services/snot.tfstate";
 
-            # Direct because cloudflared can't carry the knot eventstream
             dns.knot = {
               name = "knot";
               zone = "cmu.dev";
-              host = "scottylabs-infra-01";
+              tunnel = "scottylabs-infra-01";
               comment = "snot knot";
             };
           }

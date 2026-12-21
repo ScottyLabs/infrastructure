@@ -1,0 +1,3 @@
+{
+  "extends": ["./.scottylabs/oxlint/oxlintrc.json"]
+}

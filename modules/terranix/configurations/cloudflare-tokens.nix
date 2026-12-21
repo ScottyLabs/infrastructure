@@ -81,12 +81,30 @@
               };
 
               terranix-forgejo = {
-                accountPermissions = [ "Workers R2 Storage Write" ];
+                accountPermissions = [
+                  "Workers R2 Storage Write"
+                  "Workers Scripts Write"
+                  "Connectivity Directory Admin"
+                ];
                 zonePermissions = [
                   "Zone Read"
                   "DNS Write"
+                  "Zone Settings Write"
                 ];
                 zones = [ "cmu.dev" ];
+              };
+
+              terranix-headscale = {
+                accountPermissions = [
+                  "Workers Scripts Write"
+                  "Connectivity Directory Admin"
+                ];
+                zonePermissions = [
+                  "Zone Read"
+                  "DNS Write"
+                  "Zone Settings Write"
+                ];
+                zones = [ "scottylabs.org" ];
               };
 
               forgejo-backups = {

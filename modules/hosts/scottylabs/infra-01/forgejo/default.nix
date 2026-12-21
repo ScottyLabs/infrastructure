@@ -4,6 +4,9 @@
   grafana,
   ...
 }:
+let
+  sshListenPort = 2222;
+in
 {
   flake.modules.nixos.scottylabs-infra-01-forgejo =
     {
@@ -20,6 +23,7 @@
       signingKeyPub = "${signingKeyPriv}.pub";
       indexDir = "${stateDir}/data/indexers";
       signingPubKey = ./signing.pub;
+      sshHostKey = "${stateDir}/ssh/host";
     in
     {
       disabledModules = [ "services/misc/forgejo.nix" ];
@@ -63,9 +67,20 @@
             # Metrics for Prometheus over the tailnet
             HTTP_ADDR = "0.0.0.0";
             HTTP_PORT = 3002;
-            # git SSH over the host sshd on port 22
+            # Cloudflare Spectrum listens on 22 and forwards to SSH_LISTEN_PORT
             SSH_PORT = 22;
-            SSH_DOMAIN = "git.cmu.dev";
+            # SSH can't go through git.cmu.dev's Cloudflare Tunnel hostname
+            SSH_DOMAIN = "ssh.cmu.dev";
+            START_SSH_SERVER = true;
+            BUILTIN_SSH_SERVER_USER = "git";
+            SSH_LISTEN_HOST = "127.0.0.1";
+            SSH_LISTEN_PORT = sshListenPort;
+            SSH_SERVER_HOST_KEYS = sshHostKey;
+            SSH_SERVER_USE_PROXY_PROTOCOL = true;
+            # The Worker sends UNKNOWN if Cloudflare doesn't provide the client address
+            PROXY_PROTOCOL_ACCEPT_UNKNOWN = true;
+            # Git SSH only through the built-in server
+            SSH_CREATE_AUTHORIZED_KEYS_FILE = false;
           };
 
           repository = {
@@ -151,14 +166,16 @@
         };
       };
 
-      # Verify git.cmu.dev for nixbot and atlantis over ssh
-      programs.ssh.knownHosts."git.cmu.dev".publicKeyFile = data.hosts.scottylabs.infra-01.ssh;
+      # Verify ssh.cmu.dev for nixbot and atlantis
+      programs.ssh.knownHosts."ssh.cmu.dev".publicKeyFile = ./ssh-host.pub;
 
-      # Users' Forgejo SSH keys aren't limited to mldsa44-ed25519
-      services.openssh.extraConfig = ''
-        Match User ${config.services.forgejo.user}
-          PubkeyAcceptedAlgorithms +ssh-mldsa44-ed25519
-        Match All
+      # Let git SSH from this host skip Cloudflare Spectrum
+      programs.ssh.extraConfig = ''
+        Host ssh.cmu.dev
+          ProxyCommand ${pkgs.writeShellScript "forgejo-ssh-local" ''
+            { printf 'PROXY TCP4 127.0.0.1 127.0.0.1 0 ${toString sshListenPort}\r\n'; cat; } \
+              | ${pkgs.netcat}/bin/nc 127.0.0.1 ${toString sshListenPort}
+          ''}
       '';
 
       catppuccin = {
@@ -199,13 +216,25 @@
         mode = "0400";
       };
 
+      sops.secrets.forgejo-ssh-host-key = {
+        path = sshHostKey;
+        owner = "forgejo";
+        group = "forgejo";
+        mode = "0400";
+        restartUnits = [ "forgejo.service" ];
+      };
+
       systemd.tmpfiles.rules = [
         "d ${stateDir}/.ssh 0700 forgejo forgejo -"
         "L+ ${signingKeyPub} - - - - ${signingPubKey}"
+        "d ${stateDir}/ssh 0700 forgejo forgejo -"
         "d ${config.services.forgejo.customDir}/public/assets/img 0755 forgejo forgejo -"
         "L+ ${config.services.forgejo.customDir}/public/assets/img/logo.svg - - - - ${./logo.svg}"
         "L+ ${config.services.forgejo.customDir}/public/assets/img/favicon.svg - - - - ${./logo.svg}"
         "d ${indexDir} 0750 forgejo forgejo -"
+
+        # Keep host sshd from accepting Forgejo users' keys
+        "r ${stateDir}/.ssh/authorized_keys"
       ];
 
       # Keep out of btrbk snapshots
@@ -504,6 +533,7 @@
           config.flake.modules.terranix.s3-state
           config.flake.modules.terranix.keycloak
           config.flake.modules.terranix.garage
+          config.flake.modules.terranix.spectrum-proxy
           {
             terraform.backend.s3.key = "services/forgejo.tfstate";
             cloudflare.token = "terranix-forgejo";
@@ -511,8 +541,15 @@
             dns.git = {
               name = "git";
               zone = "cmu.dev";
-              host = "scottylabs-infra-01";
+              tunnel = "scottylabs-infra-01";
               comment = "Forgejo";
+            };
+
+            spectrumProxy.apps.forgejo-ssh = {
+              zone = "cmu.dev";
+              hostname = "ssh.cmu.dev";
+              port = 22;
+              target = "127.0.0.1:${toString sshListenPort}";
             };
 
             resource.keycloak_openid_client.forgejo = {
