@@ -1,6 +1,6 @@
 { config, grafana, ... }:
 let
-  spectrumPort = 8443;
+  spectrumPort = 8444;
 in
 {
   flake.modules.nixos.scottylabs-infra-01-headscale =
