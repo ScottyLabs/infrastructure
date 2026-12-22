@@ -232,7 +232,6 @@
         wants = [ "network-online.target" ];
         after = [ "network-online.target" ];
 
-        # TODO: add --admin-group once Apps:Forgejo:Admins syncs to Entra
         # Entra client secrets expire and get replaced in the forgejo-oidc secret
         # Sync the CMU login source with it on each start
         preStart = lib.mkAfter ''
@@ -244,6 +243,7 @@
             --auto-discover-url https://login.microsoftonline.com/${tenant}/v2.0/.well-known/openid-configuration
             --scopes "openid email profile"
             --group-claim-name groups
+            --admin-group Admins.Forgejo.Apps
             --allow-username-change
             --icon-url "https://identity.andrew.cmu.edu/incommon/cmu-181x125.gif"
             --skip-local-2fa

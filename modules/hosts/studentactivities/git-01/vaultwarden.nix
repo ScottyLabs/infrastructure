@@ -5,9 +5,14 @@
 
     let
       tenant = "e36ee38f-91b8-4dca-9b13-caa5360c9714";
+      clientId = "9a2a4503-9444-44c6-be68-92f1638286b7";
     in
     {
-      sops.secrets.vaultwarden-oidc.restartUnits = [ "vaultwarden.service" ];
+      sops.secrets.vaultwarden-oidc.restartUnits = [
+        "vaultwarden.service"
+        "caddy.service"
+      ];
+      sops.secrets.vaultwarden-sso-jwt.restartUnits = [ "caddy.service" ];
 
       services.vaultwarden = {
         enable = true;
@@ -28,11 +33,11 @@
           SSO_ENABLED = true;
           SSO_ONLY = true;
           SSO_AUTHORITY = "https://login.microsoftonline.com/${tenant}/v2.0";
-          SSO_CLIENT_ID = "9a2a4503-9444-44c6-be68-92f1638286b7";
+          SSO_CLIENT_ID = clientId;
           SSO_CLIENT_SECRET_FILE = "/run/credentials/vaultwarden.service/oidc";
           SSO_SCOPES = "email profile offline_access";
-          # Entra doesn't set the email_verified claim
-          SSO_ALLOW_UNKNOWN_EMAIL_VERIFICATION = true;
+          SSO_ALLOW_UNKNOWN_EMAIL_VERIFICATION = true; # Entra doesn't set email_verified
+          DISABLE_ADMIN_TOKEN = true; # /admin behind caddy-sso
 
           # SMTP
           SMTP_HOST = "smtp.mx.cloudflare.net";
@@ -62,7 +67,18 @@
         serviceConfig.LoadCredential = [ "oidc:${config.sops.secrets.vaultwarden-oidc.path}" ];
       };
 
-      # TODO: protect /admin* with caddy-sso and set DISABLE_ADMIN_TOKEN once Apps:Vaultwarden:Admins syncs to Entra
+      scottylabs.caddy.sso.sites.vaultwarden = {
+        domain = "vault.andrew.cmu.edu";
+        protectedPaths = [ "/admin*" ];
+        metadataUrl = "https://login.microsoftonline.com/${tenant}/v2.0/.well-known/openid-configuration";
+        inherit clientId;
+        group = "Admins.Vaultwarden.Apps";
+        secretFiles = {
+          oidc = config.sops.secrets.vaultwarden-oidc.path;
+          jwt = config.sops.secrets.vaultwarden-sso-jwt.path;
+        };
+      };
+
       services.caddy = {
         enable = true;
         virtualHosts."vault.andrew.cmu.edu".extraConfig = ''
