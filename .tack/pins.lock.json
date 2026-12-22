@@ -34,9 +34,9 @@
     "type": "github",
     "owner": "catppuccin",
     "repo": "nix",
-    "rev": "d2b653be78294630715f2a638485fceb24e392a6",
-    "narHash": "sha256-CoGbZF4Rl45NFd4RwRqWKV6umN0Ua4h/yDI7d9tCxew=",
-    "lastModified": 1797101413,
+    "rev": "f487f55be3ef07adbd74b6bb26522a9c16b64b46",
+    "narHash": "sha256-u7rsfuxURadPpvUvrwLwlcmJAs157VMQC1XgPAESSA0=",
+    "lastModified": 1797579497,
     "public": true
   },
   "cmuvpn": {
@@ -86,9 +86,9 @@
     "type": "github",
     "owner": "nix-community",
     "repo": "disko",
-    "rev": "6a4d8dfe4ae5803b9a16c7312cd37376afe2cdcb",
-    "narHash": "sha256-JmALrym7jFLg1smW4prFfy1QQRjbe61HKHvqlVOuNlk=",
-    "lastModified": 1797255597,
+    "rev": "3e14a26897708a94c42a5ffdf1a5b5b20a46138f",
+    "narHash": "sha256-g3pRPnE1Tp53eoaaEpDQSryDX2CSKh25rW2f+Hz+l78=",
+    "lastModified": 1797831594,
     "public": true
   },
   "falcon-sensor": {
@@ -121,9 +121,9 @@
     "type": "github",
     "owner": "nix-community",
     "repo": "home-manager",
-    "rev": "14c7e02fed7854dc7b5deb2c146e0baa529cbc77",
-    "narHash": "sha256-SnH10KmTFiuQ/Tih/PLlodIQgxmX3IPPQ4m3S61WWPA=",
-    "lastModified": 1797372053,
+    "rev": "85679df5b9599b65f9585b2cd0a763839bc3b5e5",
+    "narHash": "sha256-2V/4Rjnoj03zHPd8u4Y1iREXmCli9cF/SktcbP6Ge4I=",
+    "lastModified": 1797895189,
     "public": true
   },
   "iets": {
@@ -156,9 +156,9 @@
     "type": "git",
     "url": "https://git.cmu.dev/ScottyLabs/kennel",
     "ref": "HEAD",
-    "rev": "412042b2b0d4db66503897ca8329b0d080272f78",
-    "narHash": "sha256-DBP5Qk1P2jxLIqV+1op4YtC1gGvmHHdzhbhfhHJXvyw=",
-    "lastModified": 1797892060
+    "rev": "c32c46832bb94ecee41abcf168fc8a378b7abcb6",
+    "narHash": "sha256-I6os4IVUWOSv+KyU9ouPjTWNaJ343AfDCEnFcMoopLc=",
+    "lastModified": 1797905380
   },
   "llm-pkgs": {
     "type": "git",
@@ -199,27 +199,27 @@
     "type": "github",
     "owner": "ap-1",
     "repo": "nixbot",
-    "rev": "47f3d8ee14bfe27996d32d4a39e5aa65826e0d8a",
-    "narHash": "sha256-JLxmsQmunNdDchJaZnXKEDvcKc52mlxiJJqZNC8ZNIQ=",
-    "lastModified": 1796979631,
+    "rev": "379b5b43049eef415a43fcd7bd5f4a23999fa453",
+    "narHash": "sha256-U29ygEpV5K79/PvP7gYxI6Jvs9VriVt/PODph5yCjag=",
+    "lastModified": 1797398145,
     "public": true
   },
   "nixos-hardware": {
     "type": "github",
     "owner": "NixOS",
     "repo": "nixos-hardware",
-    "rev": "30df15cf202a5afb53eb10139ae6b8dc7ab2c920",
-    "narHash": "sha256-9IrIkP24q8lL2Qz/8d5hYRzlhDS9XdkPXGpvbwTc368=",
-    "lastModified": 1797081500,
+    "rev": "a0cca0b566343d6e5c76ad8c1a1b1e768b72b5cb",
+    "narHash": "sha256-cTXYf3vrET1tdazd6alHm7/BD+uv3P1EQyZPnpH+RC4=",
+    "lastModified": 1797885235,
     "public": true
   },
   "nixpkgs": {
     "type": "github",
     "owner": "NixOS",
     "repo": "nixpkgs",
-    "rev": "39b5f66b5e5b20ccd09f8bb68dfb44126068fe94",
-    "narHash": "sha256-vrZ57D6py3H5lm1PIVOoIsn2MKetRMkXCz/YKuyb19A=",
-    "lastModified": 1797189117,
+    "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+    "narHash": "sha256-NxW4dvb9hbBje56jymYsBWiG0ychvcbDJknuLDnO7zE=",
+    "lastModified": 1797460341,
     "public": true
   },
   "nixpkgs-forgejo-dump": {
@@ -260,18 +260,18 @@
     "type": "github",
     "owner": "Mic92",
     "repo": "sops-nix",
-    "rev": "c60841d57ffe90c58b845298e873b63cca15afdd",
-    "narHash": "sha256-FvrkC+tXHYwaAMUzBfKDwbQIvxBHfwhRmUEOt8Tr8gc=",
-    "lastModified": 1796436265,
+    "rev": "031cadb3ecf121a36c6808fd920bc7475e4215e7",
+    "narHash": "sha256-aE8NIdGrZ/b9c6htSyYU7kl9tEXyLayCduCYMewX1Yw=",
+    "lastModified": 1796704025,
     "public": true
   },
   "srvos": {
     "type": "github",
     "owner": "nix-community",
     "repo": "srvos",
-    "rev": "80a002bc22ff8920af7e07117b58bed65b46cc9a",
-    "narHash": "sha256-68eUkDcFW/S7ZtlzHwQtVB/RGDDwR07jUmemdH8wU8I=",
-    "lastModified": 1797215353,
+    "rev": "bcaa6266427d0390704e6c72058037130a656864",
+    "narHash": "sha256-sDyYFPVn1+oMbMQyTBemFY7yQUg9gdIXWDh8FCm2Bro=",
+    "lastModified": 1797820607,
     "public": true
   },
   "symbolon": {
@@ -295,9 +295,9 @@
     "type": "github",
     "owner": "terranix",
     "repo": "terranix",
-    "rev": "163b78792792fcdf24571856028997d0dd5b2e9a",
-    "narHash": "sha256-EGpG3et0sMZEVYBV5fsH3zHp40mjPm6xxsTUOhxJKbc=",
-    "lastModified": 1794690605,
+    "rev": "c2430134d3d754ac0da3ff745c25d2cb3d037ccb",
+    "narHash": "sha256-Rw5RJBWdYlVCcIcjBF0+Y0pQ6V1ojRReGmNiKjqC87o=",
+    "lastModified": 1797701801,
     "public": true
   },
   "treefmt-nix": {
