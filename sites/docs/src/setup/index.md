@@ -30,7 +30,7 @@ ssh-keygen -t mldsa44-ed25519 -C "your@email.com"
 cp ~/.ssh/id_mldsa44_ed25519.pub data/user-keys/andrewid.mldsa44-ed25519.pub
 ```
 
-Then generate an age identity for decrypting secrets, and copy its recipient into the repository. On macOS, sops looks in `~/Library/Application Support/sops/age/keys.txt` instead:
+Then generate an age identity for decrypting secrets, and copy its recipient into the repository:
 
 ```bash
 mkdir -p ~/.config/sops/age

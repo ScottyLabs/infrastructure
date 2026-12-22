@@ -1,5 +1,8 @@
 # Nix
 .pre-commit-config.yaml
 
+# Build
+sites/docs/site/
+
 # OS
 .DS_Store

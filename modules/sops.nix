@@ -37,6 +37,11 @@ in
         pkgs.runCommand "sops-config" { }
           "diff -u ${../.sops.yaml} ${generated} > $out";
 
+      # Use a consistent path across macOS and Linux
+      scottylabs.shell.exports = ''
+        export SOPS_AGE_KEY_FILE="''${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}"
+      '';
+
       scottylabs.shell.packages = [
         (pkgs.writeShellApplication {
           name = "update-sops-config";
