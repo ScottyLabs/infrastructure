@@ -152,8 +152,8 @@ in
           # blob storage on Garage over S3
           storage = {
             STORAGE_TYPE = "minio";
-            MINIO_ENDPOINT = "s3.scottylabs.org";
-            MINIO_USE_SSL = true;
+            MINIO_ENDPOINT = "127.0.0.1:${toString config.scottylabs.garage.s3Port}";
+            MINIO_USE_SSL = false;
             MINIO_BUCKET = "forgejo";
             MINIO_BUCKET_LOOKUP = "path";
             MINIO_LOCATION = "us-east-1";

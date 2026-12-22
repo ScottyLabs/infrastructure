@@ -27,7 +27,7 @@
 
         s3Endpoint = lib.mkOption {
           type = lib.types.str;
-          default = "https://s3.scottylabs.org";
+          default = "http://127.0.0.1:${toString config.scottylabs.garage.s3Port}";
         };
       };
 
@@ -76,7 +76,7 @@
                 access_key_id = "\${LOKI_S3_ACCESS_KEY_ID}";
                 secret_access_key = "\${LOKI_S3_SECRET_ACCESS_KEY}";
                 s3forcepathstyle = true;
-                insecure = false;
+                insecure = lib.hasPrefix "http://" cfg.s3Endpoint;
               };
             };
 

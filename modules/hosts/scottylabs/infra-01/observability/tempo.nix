@@ -36,7 +36,7 @@
 
         s3Endpoint = lib.mkOption {
           type = lib.types.str;
-          default = "https://s3.scottylabs.org";
+          default = "http://127.0.0.1:${toString config.scottylabs.garage.s3Port}";
         };
       };
 
@@ -59,10 +59,10 @@
             storage.trace = {
               backend = "s3";
               s3 = {
-                endpoint = lib.removePrefix "https://" cfg.s3Endpoint;
+                endpoint = lib.last (lib.splitString "://" cfg.s3Endpoint);
                 inherit (cfg) bucket;
                 forcepathstyle = true;
-                insecure = false;
+                insecure = lib.hasPrefix "http://" cfg.s3Endpoint;
                 access_key = "\${TEMPO_S3_ACCESS_KEY}";
                 secret_key = "\${TEMPO_S3_SECRET_KEY}";
               };
