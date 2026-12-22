@@ -1,4 +1,4 @@
-set -euo pipefail
+# shellcheck shell=bash
 
 init_json=$(mktemp)
 trap 'rm -f "$init_json"' EXIT

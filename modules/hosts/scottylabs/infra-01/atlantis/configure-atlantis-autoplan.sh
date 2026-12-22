@@ -1,4 +1,4 @@
-set -euo pipefail
+# shellcheck shell=bash
 
 # Keep every project available for manual commands, including when no plan is needed.
 config=$(nix build --no-link --print-out-paths .#atlantis-yaml)
