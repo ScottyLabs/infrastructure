@@ -29,7 +29,7 @@
             "services/src/main/java/org/keycloak/social/gitlab"
             "server-spi-private/src/main/java/org/keycloak/authorization/fgap/evaluation"
           ];
-          hash = "sha256-p11ErpxBPzXpz/D80nvTlGyvaVg87wn7x8gESsZwit0=";
+          hash = "sha256-BnuC96ZARXBg/2KbraAGdL3MHwjVM4Cih2EdsCXf7Ms=";
         };
         patches = [
           # TODO: https://github.com/keycloak/keycloak/pull/53256
