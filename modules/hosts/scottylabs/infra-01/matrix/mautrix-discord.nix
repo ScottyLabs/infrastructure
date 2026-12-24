@@ -14,8 +14,8 @@
       forkSrc = pkgs.fetchFromGitHub {
         owner = "thesuperRL";
         repo = "mautrix-discord";
-        rev = "0fc2b1066aa9c7d33d6c57fdddecbc87946bd70a";
-        hash = "sha256-ZQnw64QW6PQoOnxXFWC0rnIzVZBSuGZtcxBBPulVnus=";
+        rev = "1d07ead6380f26e537b733f66656ce869634885d";
+        hash = "sha256-s6BlL6FTLPyjppRTMlVbuM9mLYdCS+d3eSHLz3xG0zs=";
       };
       mautrixDiscord = pkgs.mautrix-discord.overrideAttrs (_old: {
         src = forkSrc;
@@ -59,9 +59,9 @@
           type = lib.types.bool;
           default = true;
           description = ''
-            Enable mautrix-discord relay. Required for thread creation by logged-in users
-            (webhooks cannot start Discord threads). Requires DISCORD_RELAY_LOGIN_ID in
-            environmentFile (Discord bot or user login from `login` command).
+            Enable mautrix-discord relay. Required for thread creation (webhooks cannot
+            start Discord threads). The relay login must be a Discord bot, from
+            `login-token bot`; personal accounts are never used to create threads.
           '';
         };
 
