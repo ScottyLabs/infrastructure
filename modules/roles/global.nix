@@ -1,6 +1,6 @@
 { config, inputs, ... }:
 {
-  # Base layer composed onto every host
+  # Base layer composed onto every nixos host
   flake.modules.nixos.global = {
     imports =
       (with config.flake.modules.nixos; [
@@ -54,9 +54,7 @@
       config.flake.modules.darwin.tailnet-client
       inputs.home-manager.darwinModules.home-manager
       inputs.nix-homebrew.darwinModules.nix-homebrew
+      inputs.srvos.darwinModules.server
     ];
-
-    # Nix
-    nix.settings.experimental-features = "nix-command flakes";
   };
 }
