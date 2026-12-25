@@ -3,7 +3,7 @@
     "catppuccin": "github:catppuccin/nix",
     "cmuvpn": "github:ap-1/cmuvpn",
     "collar": "git+https://git.cmu.dev/ScottyLabs/collar",
-    "colmena": "github:zw3rk/colmena?rev=a6bdf1e2228b6bd00a7e13a4d5dfb5169f48ab82",
+    "deploy-rs": "github:serokell/deploy-rs",
     "disko": "github:nix-community/disko",
     "falcon-sensor": "github:ap-1/falcon-sensor-nix",
     "flake-parts": "github:hercules-ci/flake-parts",
@@ -58,15 +58,6 @@
     "narHash": "sha256-6VyA7alONIPOGaGHXMNd9BxYaXZ3pC20SOQKlqw4QNQ=",
     "lastModified": 1795451511
   },
-  "colmena": {
-    "type": "github",
-    "owner": "zw3rk",
-    "repo": "colmena",
-    "rev": "a6bdf1e2228b6bd00a7e13a4d5dfb5169f48ab82",
-    "narHash": "sha256-oSezg20de4iVtDPjfXlUL+jXvz3fcfpBdK/dutY9Bs8=",
-    "lastModified": 1782874432,
-    "public": true
-  },
   "crane": {
     "type": "github",
     "owner": "ipetkov",
@@ -82,6 +73,15 @@
     "rev": "d36eeed142f88b5a636f2e3856a53c61654cf29b",
     "narHash": "sha256-uuanbkFk8a313Zfrxdcz8Us/yQtaxNnKJtX8v0ZPpd8=",
     "lastModified": 1791244623
+  },
+  "deploy-rs": {
+    "type": "github",
+    "owner": "serokell",
+    "repo": "deploy-rs",
+    "rev": "0ce0cab976b2b9fad4ebbe21d366300830f4a67a",
+    "narHash": "sha256-kGDkmMIvKt7Kiq3tzIa+iHVVG2SPH+6tNcbm57sp65U=",
+    "lastModified": 1798042246,
+    "public": true
   },
   "disko": {
     "type": "github",

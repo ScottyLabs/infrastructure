@@ -20,12 +20,15 @@
         };
 
         shell.packages = [
-          inputs.colmena.packages.${system}.colmena
+          # TODO: https://github.com/serokell/deploy-rs/issues/413
+          (inputs.deploy-rs.packages.${system}.deploy-rs.overrideAttrs (old: {
+            patches = (old.patches or [ ]) ++ [ ./deploy-rs-lix.patch ];
+          }))
           pkgs.age
-          # TODO: remove once macOS has OpenSSH 10.6
-          pkgs.openssh
           pkgs.sops
           pkgs.zensical
+          # TODO: remove once macOS has OpenSSH 10.6
+          pkgs.openssh
         ];
       };
 

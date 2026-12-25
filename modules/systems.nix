@@ -47,14 +47,14 @@ let
     (identity host)
   ];
 
-  deploymentFor = host: bastion: {
-    targetHost = host.fqdn;
-    targetUser = "deploy";
-    sshOptions = lib.optionals (bastion != null) [
+  sshUser = "deploy";
+
+  sshOptionsFor =
+    config:
+    lib.optionals (config.scottylabs.bastion != null) [
       "-J"
-      "deploy@${bastion}"
+      "${sshUser}@${config.scottylabs.bastion}"
     ];
-  };
 
   configurationFor =
     id: host:
@@ -76,10 +76,9 @@ let
     let
       inherit (configurationFor id host) config;
       inherit (config.system.build) toplevel;
-      deployment = deploymentFor host config.scottylabs.bastion;
       ssh = {
-        destination = "${deployment.targetUser}@${deployment.targetHost}";
-        sshOptions = lib.concatStringsSep " " deployment.sshOptions;
+        destination = "${sshUser}@${host.fqdn}";
+        sshOptions = lib.concatStringsSep " " (sshOptionsFor config);
       };
       common = {
         name = "deploy-${id}";
@@ -134,39 +133,32 @@ in
     }
   ) darwinHosts;
 
-  flake.colmenaHive = inputs.colmena.lib.makeHive (
-    {
-      meta = {
-        nixpkgs = import inputs.nixpkgs { system = "x86_64-linux"; };
-        inherit (inputs) nix-darwin;
-        nodeNixpkgs = lib.mapAttrs (_: host: import inputs.nixpkgs { inherit (host) system; }) (
-          lib.filterAttrs (_: host: host.system != "x86_64-linux") allHosts
-        );
-        inherit specialArgs;
-      };
-    }
-    // lib.mapAttrs (id: host: {
-      deployment = deploymentFor host config.flake.nixosConfigurations.${id}.config.scottylabs.bastion;
-      imports = modulesFor id host;
-    }) nixosHosts
-    // lib.mapAttrs (id: host: {
-      deployment =
-        deploymentFor host config.flake.darwinConfigurations.${id}.config.scottylabs.bastion
-        // {
-          systemType = "darwin";
-          # x86_64 deployers cannot cross-build darwin, and the mini can build itself
-          buildOnTarget = true;
-        };
-      imports = darwinModulesFor id host;
-    }) darwinHosts
-  );
+  flake.deploy = {
+    inherit sshUser;
+    user = "root";
+    autoRollback = false;
+    nodes = lib.mapAttrs (
+      id: host:
+      let
+        configuration = configurationFor id host;
+        inherit (inputs.deploy-rs.lib.${host.system}) activate;
+      in
+      {
+        hostname = host.fqdn;
+        sshOpts = sshOptionsFor configuration.config;
+        remoteBuild = isDarwin host;
+        profiles.system.path =
+          if isDarwin host then activate.darwin configuration else activate.nixos configuration;
+      }
+    ) allHosts;
+  };
 
-  # nixbot runs these after a green build of main
+  # auto-deployed by nixbot
   flake.herculesCI = _: {
     onPush.default.outputs.effects = lib.mapAttrs deployEffect allHosts;
   };
 
-  # puts every host's system in the checks required for merge
+  # makes PRs build every host before merging
   flake.checks = lib.zipAttrsWith (_: lib.mergeAttrsList) (
     lib.mapAttrsToList (id: host: {
       ${host.system}.${id} = (configurationFor id host).config.system.build.toplevel;

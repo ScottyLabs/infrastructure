@@ -67,9 +67,8 @@ url = "git+https://git.cmu.dev/ScottyLabs/collar"
 [inputs.collar.follows]
 scottylabs = "kennel"
 
-# TODO: https://github.com/nix-community/colmena/pull/319
-[inputs.colmena]
-url = "github:zw3rk/colmena?rev=a6bdf1e2228b6bd00a7e13a4d5dfb5169f48ab82"
+[inputs.deploy-rs]
+url = "github:serokell/deploy-rs"
 
 [inputs.disko]
 url = "github:nix-community/disko"

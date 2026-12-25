@@ -1,0 +1,13 @@
+diff --git a/src/push.rs b/src/push.rs
+index e418a91..37e1cf9 100644
+--- a/src/push.rs
++++ b/src/push.rs
+@@ -501,7 +501,7 @@ pub async fn build_profile_remotely(
+             .arg("--to")
+             .arg(&store_address)
+             .arg("--derivation")
+-            .arg(derivation_name)
++            .arg(derivation_name.trim_end_matches("^out"))
+             .env("NIX_SSHOPTS", ssh_opts_str.clone());
+ 
+         if let Some(pb) = &data.deploy_data.progressbar {

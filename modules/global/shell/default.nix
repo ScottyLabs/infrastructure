@@ -51,7 +51,7 @@ in
   flake.modules.darwin.shell =
     { config, ... }:
     {
-      # deploy account colmena and nixbot connect as
+      # deploy account deploy-rs and nixbot connect as
       users.knownUsers = [ "deploy" ];
       users.users.deploy = {
         uid = 550;
