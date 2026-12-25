@@ -1,4 +1,11 @@
 { data, ... }:
+let
+  gcOptions = "--delete-older-than ${data.retention.nixStore.d}";
+  freeSpace = {
+    min-free = 10 * 1024 * 1024 * 1024;
+    max-free = 20 * 1024 * 1024 * 1024;
+  };
+in
 {
   flake.modules.nixos.base =
     {
@@ -32,15 +39,13 @@
       nix.gc = {
         automatic = true;
         dates = "daily";
-        options = "--delete-older-than ${data.retention.nixStore.d}";
+        options = gcOptions;
         persistent = true;
       };
 
-      nix.settings = {
-        min-free = 10 * 1024 * 1024 * 1024;
-        max-free = 20 * 1024 * 1024 * 1024;
-      };
-      # Local journal buffer only, history ships to Loki via alloy
+      nix.settings = freeSpace;
+
+      # Local journal buffer only, alloy stores history in Loki
       services.journald.settings.Journal.SystemMaxUse = "500M";
 
       assertions = [
@@ -50,4 +55,20 @@
         }
       ];
     };
+
+  flake.modules.darwin.base = {
+    nix.gc = {
+      automatic = true;
+      # daily, as above
+      interval = [
+        {
+          Hour = 0;
+          Minute = 0;
+        }
+      ];
+      options = gcOptions;
+    };
+
+    nix.settings = freeSpace;
+  };
 }

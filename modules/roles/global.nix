@@ -41,6 +41,7 @@
   # Base layer composed onto every darwin host
   flake.modules.darwin.global = {
     imports = [
+      config.flake.modules.darwin.base
       config.flake.modules.darwin.falcon-sensor
       config.flake.modules.darwin.harmonia
       config.flake.modules.darwin.iets
