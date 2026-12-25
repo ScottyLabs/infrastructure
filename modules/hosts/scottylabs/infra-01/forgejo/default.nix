@@ -6,6 +6,7 @@
 }:
 let
   sshListenPort = 2222;
+  sshLocalPort = 2223;
 in
 {
   flake.modules.nixos.scottylabs-infra-01-forgejo =
@@ -172,11 +173,24 @@ in
       # Let git SSH from this host skip Cloudflare Spectrum
       programs.ssh.extraConfig = ''
         Host ssh.cmu.dev
-          ProxyCommand ${pkgs.writeShellScript "forgejo-ssh-local" ''
-            { printf 'PROXY TCP4 127.0.0.1 127.0.0.1 0 ${toString sshListenPort}\r\n'; cat; } \
-              | ${pkgs.netcat}/bin/nc 127.0.0.1 ${toString sshListenPort}
-          ''}
+          HostName 127.0.0.1
+          Port ${toString sshLocalPort}
+          HostKeyAlias ssh.cmu.dev
       '';
+
+      # Go through haproxy since git's ssh client can't send PROXY headers
+      services.haproxy = {
+        enable = true;
+        config = ''
+          listen forgejo-ssh
+            mode tcp
+            bind 127.0.0.1:${toString sshLocalPort}
+            timeout connect 5s
+            timeout client 1h
+            timeout server 1h
+            server forgejo 127.0.0.1:${toString sshListenPort} send-proxy
+        '';
+      };
 
       catppuccin = {
         enable = true;

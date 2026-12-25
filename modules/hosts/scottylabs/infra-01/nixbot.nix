@@ -222,7 +222,7 @@
 
         # vendor key for nixbot's evaluators
         programs.ssh.extraConfig = ''
-          Match host git.cmu.dev localuser nixbot
+          Match originalhost ssh.cmu.dev localuser nixbot
             IdentityFile ${vendorSsh}/id_ed25519
             IdentitiesOnly yes
         '';
