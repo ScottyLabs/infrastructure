@@ -73,9 +73,29 @@ in
       };
     };
 
-  flake.modules.darwin.harmonia = {
-    imports = [ harmonia ];
+  flake.modules.darwin.harmonia =
+    { config, ... }:
 
-    sops.secrets.harmonia-signing-key.owner = "_harmonia";
-  };
+    let
+      hashKey = "$(shasum -a 256 ${config.sops.secrets.harmonia-signing-key.path} 2>/dev/null || true)";
+    in
+    {
+      imports = [ harmonia ];
+
+      sops.secrets.harmonia-signing-key.owner = "_harmonia";
+
+      # TODO: sops-nix only supports restartUnits on NixOS
+      system.activationScripts = {
+        preActivation.text = ''
+          harmoniaKey=${hashKey}
+        '';
+        # After sops-nix installs secrets with mkAfter
+        postActivation.text = lib.mkOrder 1600 ''
+          if [[ "$harmoniaKey" != "${hashKey}" ]]; then
+            echo "restarting harmonia for its new signing key" >&2
+            launchctl kickstart -k system/org.nixos.harmonia
+          fi
+        '';
+      };
+    };
 }
