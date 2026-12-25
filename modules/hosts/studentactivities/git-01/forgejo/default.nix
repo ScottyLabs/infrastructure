@@ -55,7 +55,7 @@
             ROOT_URL = "https://git.andrew.cmu.edu/";
             # Metrics for infra-01's Prometheus over the tailnet
             HTTP_ADDR = "0.0.0.0";
-            HTTP_PORT = 3002;
+            HTTP_PORT = data.ports.forgejo.http;
             # git SSH over the host sshd on port 22
             SSH_PORT = 22;
             SSH_DOMAIN = "git.andrew.cmu.edu";
@@ -260,7 +260,7 @@
       services.caddy = {
         enable = true;
         virtualHosts."git.andrew.cmu.edu" = {
-          anubis.upstream = "http://127.0.0.1:3002";
+          anubis.upstream = "http://127.0.0.1:${toString data.ports.forgejo.http}";
           extraConfig = ''
             @metrics path /metrics
             handle @metrics {
@@ -269,7 +269,7 @@
 
             @actions path /api/actions/*
             handle @actions {
-              reverse_proxy 127.0.0.1:3002
+              reverse_proxy 127.0.0.1:${toString data.ports.forgejo.http}
             }
           '';
         };

@@ -1,4 +1,9 @@
-{ inputs, grafana, ... }:
+{
+  data,
+  inputs,
+  grafana,
+  ...
+}:
 {
   flake.modules.nixos.scottylabs-infra-01-litellm =
     {
@@ -51,12 +56,6 @@
           type = lib.types.str;
           default = "127.0.0.1";
           description = "LiteLLM HTTP listen address.";
-        };
-
-        port = lib.mkOption {
-          type = lib.types.port;
-          default = 4000;
-          description = "LiteLLM HTTP listen port.";
         };
 
         keycloakIssuerBase = lib.mkOption {
@@ -122,7 +121,7 @@
 
         cliProxyApiUrl = lib.mkOption {
           type = lib.types.str;
-          default = "http://127.0.0.1:8317";
+          default = "http://127.0.0.1:${toString data.ports.cliProxyApi}";
           description = "Base URL of the cli-proxy-api backend.";
         };
 
@@ -184,7 +183,8 @@
 
         services.litellm = {
           enable = true;
-          inherit (cfg) host port;
+          inherit (cfg) host;
+          port = data.ports.litellm;
           environmentFile = cfg.runtimeEnvFile;
 
           environment = {
@@ -261,7 +261,7 @@
 
         services.caddy.virtualHosts.${cfg.domain}.extraConfig = ''
           redir / /ui/
-          reverse_proxy ${cfg.host}:${toString cfg.port}
+          reverse_proxy ${cfg.host}:${toString data.ports.litellm}
         '';
 
         scottylabs.postgresql.databases = [ "litellm" ];

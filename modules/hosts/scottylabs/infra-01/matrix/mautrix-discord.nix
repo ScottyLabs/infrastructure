@@ -1,3 +1,4 @@
+{ data, ... }:
 {
   flake.modules.nixos.scottylabs-infra-01-mautrix-discord =
     {
@@ -82,10 +83,11 @@
           inherit (bridge) environmentFile;
           settings = {
             homeserver = {
-              address = "http://127.0.0.1:${toString cfg.synapse.listenPort}";
+              address = "http://127.0.0.1:${toString data.ports.synapse.http}";
               inherit (cfg) domain;
             };
             appservice = {
+              port = data.ports.mautrix.discord;
               database = {
                 type = "postgres";
                 uri = "postgresql:///mautrix-discord?host=/run/postgresql";

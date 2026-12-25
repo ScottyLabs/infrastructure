@@ -1,4 +1,4 @@
-{ config, ... }:
+{ config, data, ... }:
 let
   obs = config.scottylabs.observability;
 in
@@ -46,11 +46,6 @@ in
           default = "grafana.scottylabs.org";
         };
 
-        httpPort = lib.mkOption {
-          type = lib.types.port;
-          default = 3000;
-        };
-
         oidcSecretFile = lib.mkOption {
           type = lib.types.path;
           default = "/run/credentials/grafana.service/oidc";
@@ -65,17 +60,17 @@ in
 
         prometheusUrl = lib.mkOption {
           type = lib.types.str;
-          default = "http://localhost:9090";
+          default = "http://localhost:${toString data.ports.prometheus}";
         };
 
         lokiUrl = lib.mkOption {
           type = lib.types.str;
-          default = "http://localhost:3101";
+          default = "http://localhost:${toString data.ports.loki.http}";
         };
 
         tempoUrl = lib.mkOption {
           type = lib.types.str;
-          default = "http://localhost:3200";
+          default = "http://localhost:${toString data.ports.tempo.http}";
         };
       };
 
@@ -88,7 +83,7 @@ in
           settings = {
             server = {
               http_addr = "127.0.0.1";
-              http_port = cfg.httpPort;
+              http_port = data.ports.grafana;
               root_url = "https://${cfg.domain}";
               inherit (cfg) domain;
             };
@@ -217,7 +212,7 @@ in
         };
 
         services.caddy.virtualHosts.${cfg.domain}.anubis.upstream =
-          "http://127.0.0.1:${toString cfg.httpPort}";
+          "http://127.0.0.1:${toString data.ports.grafana}";
       };
     };
 }

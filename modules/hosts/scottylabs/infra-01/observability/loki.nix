@@ -15,11 +15,6 @@
       options.scottylabs.loki = {
         enable = lib.mkEnableOption "Loki log aggregator";
 
-        port = lib.mkOption {
-          type = lib.types.port;
-          default = 3101;
-        };
-
         bucket = lib.mkOption {
           type = lib.types.str;
           default = "loki-chunks";
@@ -27,7 +22,7 @@
 
         s3Endpoint = lib.mkOption {
           type = lib.types.str;
-          default = "http://127.0.0.1:${toString config.scottylabs.garage.s3Port}";
+          default = "http://127.0.0.1:${toString data.ports.garage.s3}";
         };
       };
 
@@ -40,8 +35,8 @@
             auth_enabled = false;
 
             server = {
-              http_listen_port = cfg.port;
-              grpc_listen_port = 9095;
+              http_listen_port = data.ports.loki.http;
+              grpc_listen_port = data.ports.loki.grpc;
             };
 
             common = {

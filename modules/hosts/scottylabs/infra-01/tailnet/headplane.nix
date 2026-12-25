@@ -1,3 +1,4 @@
+{ data, ... }:
 {
   flake.modules.nixos.scottylabs-infra-01-headplane =
     {
@@ -32,11 +33,6 @@
           default = "127.0.0.1";
         };
 
-        port = lib.mkOption {
-          type = lib.types.port;
-          default = 3100;
-        };
-
         cookieSecretFile = lib.mkOption {
           type = lib.types.path;
           description = "Path to a file containing the Headplane cookie secret.";
@@ -61,7 +57,7 @@
           settings = {
             server = {
               inherit (cfg) host;
-              inherit (cfg) port;
+              port = data.ports.headplane;
               cookie_secret_path = cfg.cookieSecretFile;
               base_url = "https://${cfg.domain}";
             };
@@ -100,7 +96,7 @@
         };
 
         services.caddy.virtualHosts.${cfg.domain}.anubis.upstream =
-          "http://${cfg.host}:${toString cfg.port}";
+          "http://${cfg.host}:${toString data.ports.headplane}";
       };
     };
 }

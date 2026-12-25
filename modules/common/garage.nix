@@ -1,3 +1,4 @@
+{ data, ... }:
 {
   flake.modules.nixos.server =
     {
@@ -23,35 +24,6 @@
           '';
         };
 
-        s3Port = lib.mkOption {
-          type = lib.types.port;
-          default = 3900;
-          description = "Port for the S3 API";
-        };
-
-        rpcPort = lib.mkOption {
-          type = lib.types.port;
-          default = 3901;
-          description = "Port for internal RPC";
-        };
-
-        adminPort = lib.mkOption {
-          type = lib.types.port;
-          default = 3903;
-          description = "Port for the admin API";
-        };
-
-        webPort = lib.mkOption {
-          type = lib.types.port;
-          default = 3902;
-          description = ''
-            Port for the s3_web (anonymous public-read) API. Serves only
-            buckets that have been flagged via PutBucketWebsite. Routes
-            requests to a bucket by matching the Host header against the
-            bucket's globalAlias.
-          '';
-        };
-
         domain = lib.mkOption {
           type = lib.types.str;
           default = "s3.scottylabs.org";
@@ -69,21 +41,22 @@
           settings = {
             replication_factor = 1;
 
-            rpc_bind_addr = "[::]:${toString cfg.rpcPort}";
+            rpc_bind_addr = "[::]:${toString data.ports.garage.rpc}";
 
             s3_api = {
               s3_region = "us-east-1";
-              api_bind_addr = "[::]:${toString cfg.s3Port}";
+              api_bind_addr = "[::]:${toString data.ports.garage.s3}";
             };
 
+            # Public reads for PutBucketWebsite buckets
             s3_web = {
-              bind_addr = "[::]:${toString cfg.webPort}";
+              bind_addr = "[::]:${toString data.ports.garage.web}";
               # Empty root_domain matches buckets by full Host header against their globalAlias
               root_domain = "";
             };
 
             admin = {
-              api_bind_addr = "[::]:${toString cfg.adminPort}";
+              api_bind_addr = "[::]:${toString data.ports.garage.admin}";
             };
           };
         };
@@ -103,7 +76,7 @@
             request_body {
               max_size 100MB
             }
-            reverse_proxy localhost:${toString cfg.s3Port}
+            reverse_proxy localhost:${toString data.ports.garage.s3}
           '';
         };
       };

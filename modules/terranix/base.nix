@@ -152,7 +152,7 @@ in
           cloudflare = lib.mkIf (config.cloudflare.token != null) {
             api_token = "\${ephemeral.vault_kv_secret_v2.cloudflare_token.data[\"TOKEN\"]}";
           };
-          vault.address = "http://127.0.0.1:8200";
+          vault.address = "http://127.0.0.1:${toString data.ports.openbao.api}";
         };
 
         data.cloudflare_api_token_permission_groups_list = lib.mkIf (config.cloudflare.tokens != { }) {
@@ -318,7 +318,7 @@ in
         ];
         text = ''
           role=$1
-          vault=http://127.0.0.1:8200/v1
+          vault=http://127.0.0.1:${toString data.ports.openbao.api}/v1
           child=$(curl -sf -X POST -H "X-Vault-Token: $VAULT_TOKEN" -d '{"entity_alias":"atlantis"}' "$vault/auth/token/create/atlantis" | jq -r .auth.client_token)
           curl -sf -H "X-Vault-Token: $child" "$vault/identity/oidc/token/$role" \
             | jq -c '{version: 1, success: true, token_type: "urn:ietf:params:oauth:token-type:jwt", id_token: .data.token, expiration_time: (now + .data.ttl | floor)}'

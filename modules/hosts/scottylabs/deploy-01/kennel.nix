@@ -46,7 +46,7 @@
         webhookSecretFile = config.sops.secrets.kennel-webhook-secret.path;
         nixbotTokenFile = "/run/credentials/kennel.service/nixbot-token";
         environmentFile = config.sops.secrets.kennel.path;
-        api.port = 3001;
+        api.port = data.ports.kennel;
 
         # Published for ricochet's return_to allowlist (services.ricochet.allowedHostsFile)
         customDomainsFile = "/run/kennel/custom-domains";

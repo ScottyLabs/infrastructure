@@ -232,7 +232,7 @@
               environment = {
                 RCLONE_CONFIG_GARAGE_TYPE = "s3";
                 RCLONE_CONFIG_GARAGE_PROVIDER = "Other";
-                RCLONE_CONFIG_GARAGE_ENDPOINT = "http://127.0.0.1:${toString config.scottylabs.garage.s3Port}";
+                RCLONE_CONFIG_GARAGE_ENDPOINT = "http://127.0.0.1:${toString data.ports.garage.s3}";
                 RCLONE_CONFIG_GARAGE_REGION = config.services.garage.settings.s3_api.s3_region;
                 RCLONE_CONFIG_GARAGE_FORCE_PATH_STYLE = "true";
               };

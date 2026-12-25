@@ -1,5 +1,7 @@
 { data, inputs, ... }:
 let
+  listen = "127.0.0.1:${toString data.ports.ncro}";
+
   ncro =
     { lib, ... }:
 
@@ -7,8 +9,7 @@ let
       services.ncro = {
         enable = true;
         settings = {
-          # macOS's AirPlay Receiver holds 5000
-          server.listen = "127.0.0.1:5002";
+          server = { inherit listen; };
 
           upstreams = data.caches;
 
@@ -25,7 +26,7 @@ let
       };
 
       # Route all substitution on this host through ncro
-      nix.settings.substituters = lib.mkForce [ "http://127.0.0.1:5002" ];
+      nix.settings.substituters = lib.mkForce [ "http://${listen}" ];
       # ncro's negative_ttl already covers misses
       nix.settings.narinfo-cache-negative-ttl = 0;
     };

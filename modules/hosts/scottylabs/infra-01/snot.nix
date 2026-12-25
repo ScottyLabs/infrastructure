@@ -1,4 +1,4 @@
-{ config, ... }:
+{ config, data, ... }:
 {
   flake.modules.nixos.scottylabs-infra-01-snot =
     {
@@ -16,7 +16,7 @@
         environmentFiles = [ config.sops.secrets.snot-webhook-secret.path ];
         settings = {
           hostname = "knot.cmu.dev";
-          listen_addr = "127.0.0.1:5555";
+          listen_addr = "127.0.0.1:${toString data.ports.snot}";
           owner_did = "did:plc:fvrytycduivujsvng7t4ihgk";
           plc_url = "https://plc.directory";
           push_remote = "git@ssh.cmu.dev";
@@ -40,7 +40,7 @@
       '';
 
       services.caddy.virtualHosts."knot.cmu.dev".extraConfig = ''
-        reverse_proxy 127.0.0.1:5555
+        reverse_proxy 127.0.0.1:${toString data.ports.snot}
       '';
     };
 

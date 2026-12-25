@@ -23,18 +23,6 @@
           description = "Path to an extra YAML config file merged into synapse (e.g. double-puppet bridge secret).";
         };
 
-        listenPort = lib.mkOption {
-          type = lib.types.port;
-          default = 8008;
-          description = "HTTP listener port for clients and federation.";
-        };
-
-        metricsPort = lib.mkOption {
-          type = lib.types.port;
-          default = 9008;
-          description = "Prometheus metrics listener port (synapse exposes /_synapse/metrics).";
-        };
-
         maxUploadSize = lib.mkOption {
           type = lib.types.str;
           default = "100M";
@@ -65,7 +53,7 @@
 
             listeners = [
               {
-                port = cfg.synapse.listenPort;
+                port = data.ports.synapse.http;
                 bind_addresses = [ "127.0.0.1" ];
                 type = "http";
                 tls = false;
@@ -78,7 +66,7 @@
                 ];
               }
               {
-                port = cfg.synapse.metricsPort;
+                port = data.ports.synapse.metrics;
                 bind_addresses = [ "127.0.0.1" ];
                 type = "metrics";
                 tls = false;
@@ -112,7 +100,7 @@
           request_body {
             max_size 100MB
           }
-          reverse_proxy 127.0.0.1:${toString cfg.synapse.listenPort}
+          reverse_proxy 127.0.0.1:${toString data.ports.synapse.http}
         '';
 
         scottylabs.postgresql.databases = [ "matrix-synapse" ];

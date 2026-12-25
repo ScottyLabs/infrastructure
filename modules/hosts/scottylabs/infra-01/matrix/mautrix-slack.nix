@@ -1,3 +1,4 @@
+{ data, ... }:
 {
   flake.modules.nixos.scottylabs-infra-01-mautrix-slack =
     {
@@ -98,7 +99,7 @@
           inherit (bridge) environmentFile;
           settings = {
             homeserver = {
-              address = "http://127.0.0.1:${toString cfg.synapse.listenPort}";
+              address = "http://127.0.0.1:${toString data.ports.synapse.http}";
               inherit (cfg) domain;
             };
             database = {
@@ -107,7 +108,7 @@
             };
             appservice = {
               hostname = "127.0.0.1";
-              port = 29335;
+              port = data.ports.mautrix.slack;
               public_address = bridgePublicURL;
               bot = {
                 username = "slack";

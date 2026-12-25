@@ -4,10 +4,6 @@
   grafana,
   ...
 }:
-let
-  sshListenPort = 2222;
-  sshLocalPort = 2223;
-in
 {
   flake.modules.nixos.scottylabs-infra-01-forgejo =
     {
@@ -67,7 +63,7 @@ in
             ROOT_URL = "https://git.cmu.dev/";
             # Metrics for Prometheus over the tailnet
             HTTP_ADDR = "0.0.0.0";
-            HTTP_PORT = 3002;
+            HTTP_PORT = data.ports.forgejo.http;
             # Cloudflare Spectrum listens on 22 and forwards to SSH_LISTEN_PORT
             SSH_PORT = 22;
             # SSH can't go through git.cmu.dev's Cloudflare Tunnel hostname
@@ -75,7 +71,7 @@ in
             START_SSH_SERVER = true;
             BUILTIN_SSH_SERVER_USER = "git";
             SSH_LISTEN_HOST = "127.0.0.1";
-            SSH_LISTEN_PORT = sshListenPort;
+            SSH_LISTEN_PORT = data.ports.forgejo.ssh;
             SSH_SERVER_HOST_KEYS = sshHostKey;
             SSH_SERVER_USE_PROXY_PROTOCOL = true;
             # The Worker sends UNKNOWN if Cloudflare doesn't provide the client address
@@ -153,7 +149,7 @@ in
           # blob storage on Garage over S3
           storage = {
             STORAGE_TYPE = "minio";
-            MINIO_ENDPOINT = "127.0.0.1:${toString config.scottylabs.garage.s3Port}";
+            MINIO_ENDPOINT = "127.0.0.1:${toString data.ports.garage.s3}";
             MINIO_USE_SSL = false;
             MINIO_BUCKET = "forgejo";
             MINIO_BUCKET_LOOKUP = "path";
@@ -174,7 +170,7 @@ in
       programs.ssh.extraConfig = ''
         Host ssh.cmu.dev
           HostName 127.0.0.1
-          Port ${toString sshLocalPort}
+          Port ${toString data.ports.forgejo.sshLocal}
           HostKeyAlias ssh.cmu.dev
       '';
 
@@ -184,11 +180,11 @@ in
         config = ''
           listen forgejo-ssh
             mode tcp
-            bind 127.0.0.1:${toString sshLocalPort}
+            bind 127.0.0.1:${toString data.ports.forgejo.sshLocal}
             timeout connect 5s
             timeout client 1h
             timeout server 1h
-            server forgejo 127.0.0.1:${toString sshListenPort} send-proxy
+            server forgejo 127.0.0.1:${toString data.ports.forgejo.ssh} send-proxy
         '';
       };
 
@@ -349,7 +345,7 @@ in
       };
 
       services.caddy.virtualHosts."git.cmu.dev" = {
-        anubis.upstream = "http://127.0.0.1:3002";
+        anubis.upstream = "http://127.0.0.1:${toString data.ports.forgejo.http}";
         extraConfig = ''
           @metrics path /metrics
           handle @metrics {
@@ -358,7 +354,7 @@ in
 
           @actions path /api/actions/*
           handle @actions {
-            reverse_proxy 127.0.0.1:3002
+            reverse_proxy 127.0.0.1:${toString data.ports.forgejo.http}
           }
         '';
       };
@@ -563,7 +559,7 @@ in
               zone = "cmu.dev";
               hostname = "ssh.cmu.dev";
               port = 22;
-              target = "127.0.0.1:${toString sshListenPort}";
+              target = "127.0.0.1:${toString data.ports.forgejo.ssh}";
             };
 
             resource.keycloak_openid_client.forgejo = {

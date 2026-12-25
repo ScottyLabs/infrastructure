@@ -1,4 +1,9 @@
-{ config, grafana, ... }:
+{
+  config,
+  data,
+  grafana,
+  ...
+}:
 {
   flake.modules.nixos.scottylabs-infra-01-garage =
     { config, ... }:
@@ -11,7 +16,7 @@
 
       scottylabs.caddy.sso.sites.garage-webadmin.domain = "garage.scottylabs.org";
       services.caddy.virtualHosts."garage.scottylabs.org".extraConfig = ''
-        reverse_proxy 127.0.0.1:${toString config.scottylabs.garage.adminPort}
+        reverse_proxy 127.0.0.1:${toString data.ports.garage.admin}
       '';
 
       sops.secrets.garage = {
@@ -26,7 +31,7 @@
 
       # Public read-only vhost for the scottylabs-assets bucket, Host rewritten to its globalAlias
       services.caddy.virtualHosts."assets.scottylabs.org".extraConfig = ''
-        reverse_proxy localhost:${toString config.scottylabs.garage.webPort} {
+        reverse_proxy localhost:${toString data.ports.garage.web} {
           header_up Host scottylabs-assets
         }
       '';
@@ -35,7 +40,7 @@
       services.caddy.virtualHosts."cdn.scottylabs.org".extraConfig = ''
         @cdn path_regexp seg ^/([^/]+)/(.*)$
         rewrite @cdn /{re.seg.2}
-        reverse_proxy localhost:${toString config.scottylabs.garage.webPort} {
+        reverse_proxy localhost:${toString data.ports.garage.web} {
           header_up Host cdn-{re.seg.1}
         }
       '';
@@ -70,7 +75,7 @@
         header @markdown >Content-Type "text/markdown; charset=utf-8"
         header Vary "Accept"
 
-        reverse_proxy localhost:${toString config.scottylabs.garage.webPort} {
+        reverse_proxy localhost:${toString data.ports.garage.web} {
           header_up Host scottylabs-docs
         }
       '';

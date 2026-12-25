@@ -1,4 +1,4 @@
-{ grafana, ... }:
+{ data, grafana, ... }:
 {
   flake.modules.nixos.scottylabs-infra-01-uptime-kuma =
     {
@@ -14,12 +14,6 @@
       options.scottylabs.uptime-kuma = {
         enable = lib.mkEnableOption "Uptime Kuma uptime monitor and status page";
 
-        port = lib.mkOption {
-          type = lib.types.port;
-          default = 3001;
-          description = "Loopback port for the Uptime Kuma web UI and API.";
-        };
-
         domain = lib.mkOption {
           type = lib.types.str;
           default = "uptime.scottylabs.org";
@@ -32,13 +26,14 @@
           enable = true;
           settings = {
             HOST = "127.0.0.1";
-            PORT = toString cfg.port;
+            PORT = toString data.ports.uptimeKuma;
           };
         };
 
         scottylabs.backup.sqlite.uptime-kuma = "${config.services.uptime-kuma.settings.DATA_DIR}kuma.db";
 
-        services.caddy.virtualHosts.${cfg.domain}.anubis.upstream = "http://127.0.0.1:${toString cfg.port}";
+        services.caddy.virtualHosts.${cfg.domain}.anubis.upstream =
+          "http://127.0.0.1:${toString data.ports.uptimeKuma}";
       };
     };
 

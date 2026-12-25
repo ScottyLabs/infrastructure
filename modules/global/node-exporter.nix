@@ -1,4 +1,4 @@
-{ grafana, ... }:
+{ data, grafana, ... }:
 {
   flake.modules.nixos.node-exporter =
     {
@@ -11,19 +11,12 @@
       cfg = config.scottylabs.nodeExporter;
     in
     {
-      options.scottylabs.nodeExporter = {
-        enable = lib.mkEnableOption "Prometheus node_exporter";
-
-        port = lib.mkOption {
-          type = lib.types.port;
-          default = 9100;
-        };
-      };
+      options.scottylabs.nodeExporter.enable = lib.mkEnableOption "Prometheus node_exporter";
 
       config = lib.mkIf cfg.enable {
         services.prometheus.exporters.node = {
           enable = true;
-          inherit (cfg) port;
+          port = data.ports.nodeExporter;
           listenAddress = "0.0.0.0";
           enabledCollectors = [
             "systemd"
@@ -35,7 +28,10 @@
     };
 
   flake.modules.darwin.node-exporter = {
-    services.prometheus.exporters.node.enable = true;
+    services.prometheus.exporters.node = {
+      enable = true;
+      port = data.ports.nodeExporter;
+    };
   };
 
   scottylabs.observability = {

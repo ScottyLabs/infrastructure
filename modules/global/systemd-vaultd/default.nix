@@ -1,4 +1,4 @@
-{ inputs, ... }:
+{ data, inputs, ... }:
 {
   flake.modules.nixos.systemd-vaultd =
     {
@@ -76,7 +76,7 @@
         services.vault.agents.default.settings = {
           vault.address =
             if config.services.openbao.enable then
-              "http://127.0.0.1:8200"
+              "http://127.0.0.1:${toString data.ports.openbao.api}"
             else
               "https://secrets.scottylabs.org";
           auto_auth.method = [

@@ -1,3 +1,4 @@
+{ data, ... }:
 {
   flake.modules.nixos.scottylabs-ci-01-runner =
     {
@@ -43,7 +44,7 @@
           };
           cache = {
             enabled = true;
-            port = 8088;
+            port = data.ports.runnerCache;
           };
           server.connections.default = {
             url = "https://git.cmu.dev/";

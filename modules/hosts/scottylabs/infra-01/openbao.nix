@@ -1,5 +1,6 @@
 {
   config,
+  data,
   grafana,
   inputs,
   lib,
@@ -21,7 +22,7 @@ in
         ui = true;
         listener.default = {
           type = "tcp";
-          address = "127.0.0.1:8200";
+          address = "127.0.0.1:${toString data.ports.openbao.api}";
           tls_disable = true;
           telemetry.unauthenticated_metrics_access = true;
         };
@@ -31,7 +32,7 @@ in
         log_level = "debug";
 
         cluster_name = "default";
-        cluster_addr = "http://127.0.0.1:8201";
+        cluster_addr = "http://127.0.0.1:${toString data.ports.openbao.cluster}";
 
         api_addr = "https://secrets.scottylabs.org";
 
@@ -43,7 +44,7 @@ in
     };
 
     services.caddy.virtualHosts."secrets.scottylabs.org".extraConfig = ''
-      reverse_proxy 127.0.0.1:8200
+      reverse_proxy 127.0.0.1:${toString data.ports.openbao.api}
     '';
 
     scottylabs.postgresql.databases = [ "openbao" ];

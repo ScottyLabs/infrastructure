@@ -1,4 +1,9 @@
-{ config, grafana, ... }:
+{
+  config,
+  data,
+  grafana,
+  ...
+}:
 {
   flake.modules.nixos.scottylabs-infra-01-ai-gateway =
     { config, ... }:
@@ -13,7 +18,7 @@
         enable = true;
         settings = {
           host = "127.0.0.1";
-          port = 8317;
+          port = data.ports.cliProxyApi;
           api-keys = [ { _secret = apiKeyFile; } ];
           remote-management = {
             allow-remote = false;

@@ -1,4 +1,4 @@
-{ config, ... }:
+{ config, data, ... }:
 {
   flake.modules.nixos.scottylabs-infra-01-collar-broker =
     {
@@ -30,7 +30,7 @@
         serviceConfig = {
           ExecStart = "${
             inputs.collar.packages.${pkgs.stdenv.hostPlatform.system}.collar
-          }/bin/collar-broker --listen 127.0.0.1:8094 --client-secret-file /run/credentials/collar-broker.service/client-secret";
+          }/bin/collar-broker --listen 127.0.0.1:${toString data.ports.collarBroker} --client-secret-file /run/credentials/collar-broker.service/client-secret";
           DynamicUser = true;
           NoNewPrivileges = true;
           PrivateTmp = true;
@@ -42,7 +42,7 @@
       };
 
       services.caddy.virtualHosts."collar-broker.scottylabs.org".extraConfig = ''
-        reverse_proxy 127.0.0.1:8094 {
+        reverse_proxy 127.0.0.1:${toString data.ports.collarBroker} {
           transport http {
             dial_timeout 5s
             response_header_timeout 40s

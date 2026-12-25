@@ -14,21 +14,6 @@
       options.scottylabs.tempo = {
         enable = lib.mkEnableOption "Tempo distributed tracing backend";
 
-        httpPort = lib.mkOption {
-          type = lib.types.port;
-          default = 3200;
-        };
-
-        otlpGrpcPort = lib.mkOption {
-          type = lib.types.port;
-          default = 4327;
-        };
-
-        otlpHttpPort = lib.mkOption {
-          type = lib.types.port;
-          default = 4328;
-        };
-
         bucket = lib.mkOption {
           type = lib.types.str;
           default = "tempo-traces";
@@ -36,7 +21,7 @@
 
         s3Endpoint = lib.mkOption {
           type = lib.types.str;
-          default = "http://127.0.0.1:${toString config.scottylabs.garage.s3Port}";
+          default = "http://127.0.0.1:${toString data.ports.garage.s3}";
         };
       };
 
@@ -47,13 +32,13 @@
           enable = true;
           settings = {
             server = {
-              http_listen_port = cfg.httpPort;
-              grpc_listen_port = 9096;
+              http_listen_port = data.ports.tempo.http;
+              grpc_listen_port = data.ports.tempo.grpc;
             };
 
             distributor.receivers.otlp.protocols = {
-              grpc.endpoint = "0.0.0.0:${toString cfg.otlpGrpcPort}";
-              http.endpoint = "0.0.0.0:${toString cfg.otlpHttpPort}";
+              grpc.endpoint = "0.0.0.0:${toString data.ports.tempo.otlpGrpc}";
+              http.endpoint = "0.0.0.0:${toString data.ports.tempo.otlpHttp}";
             };
 
             storage.trace = {

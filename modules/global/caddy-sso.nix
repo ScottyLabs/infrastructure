@@ -1,3 +1,4 @@
+{ data, ... }:
 {
   # OIDC login for caddy vhosts
   flake.modules.nixos.caddy-sso =
@@ -96,7 +97,7 @@
 
                 metadataUrl = lib.mkOption {
                   type = lib.types.str;
-                  default = "http://127.0.0.1:8080/realms/${realm}/.well-known/openid-configuration";
+                  default = "http://127.0.0.1:${toString data.ports.keycloak.http}/realms/${realm}/.well-known/openid-configuration";
                   description = "OIDC discovery URL";
                 };
 

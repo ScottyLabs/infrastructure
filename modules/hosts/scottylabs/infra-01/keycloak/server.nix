@@ -1,5 +1,6 @@
 {
   config,
+  data,
   grafana,
   inputs,
   ...
@@ -123,12 +124,12 @@
           proxy-trusted-addresses = "127.0.0.1";
           http-enabled = true;
           http-host = "127.0.0.1";
-          http-port = 8080;
+          http-port = data.ports.keycloak.http;
           log-level = "org.keycloak.broker:debug,org.keycloak.events:debug,org.keycloak.saml:debug,org.keycloak.federation.ldap:debug";
           features = "scripts,identity-brokering-api:v2";
           metrics-enabled = true;
           health-enabled = true;
-          http-management-port = 9092;
+          http-management-port = data.ports.keycloak.management;
           vault = "file";
           vault-dir = "/run/credentials/keycloak.service";
         };
@@ -157,7 +158,7 @@
       services.caddy = {
         enable = true;
         virtualHosts."idp.scottylabs.org".extraConfig = ''
-          reverse_proxy 127.0.0.1:8080 {
+          reverse_proxy 127.0.0.1:${toString data.ports.keycloak.http} {
             header_up X-Forwarded-For {client_ip}
           }
         '';

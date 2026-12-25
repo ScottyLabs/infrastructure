@@ -1,4 +1,4 @@
-{ config, ... }:
+{ config, data, ... }:
 {
   flake.modules.nixos.scottylabs-infra-01-observability =
     {
@@ -15,9 +15,9 @@
         builtins.attrValues inputs.self.darwinConfigurations
       );
 
-      nodeTargets = map (h: "${h}:9100") (hostnames ++ darwinHostnames);
-      systemdTargets = map (h: "${h}:9558") hostnames;
-      cadvisorTargets = map (h: "${h}:4194") hostnames;
+      nodeTargets = map (h: "${h}:${toString data.ports.nodeExporter}") (hostnames ++ darwinHostnames);
+      systemdTargets = map (h: "${h}:${toString data.ports.systemdExporter}") hostnames;
+      cadvisorTargets = map (h: "${h}:${toString data.ports.cadvisor}") hostnames;
 
       postgresTargets = map (
         host:
@@ -91,7 +91,7 @@
         scrapeJobs = [
           {
             job_name = "prometheus";
-            static_configs = [ { targets = [ "localhost:9090" ]; } ];
+            static_configs = [ { targets = [ "localhost:${toString data.ports.prometheus}" ]; } ];
           }
           {
             job_name = "node";
@@ -103,20 +103,20 @@
           }
           {
             job_name = "loki";
-            static_configs = [ { targets = [ "localhost:3101" ]; } ];
+            static_configs = [ { targets = [ "localhost:${toString data.ports.loki.http}" ]; } ];
             metrics_path = "/metrics";
           }
           {
             job_name = "tempo";
-            static_configs = [ { targets = [ "localhost:3200" ]; } ];
+            static_configs = [ { targets = [ "localhost:${toString data.ports.tempo.http}" ]; } ];
           }
           {
             job_name = "grafana";
-            static_configs = [ { targets = [ "localhost:3000" ]; } ];
+            static_configs = [ { targets = [ "localhost:${toString data.ports.grafana}" ]; } ];
           }
           {
             job_name = "otel-collector";
-            static_configs = [ { targets = [ "localhost:8888" ]; } ];
+            static_configs = [ { targets = [ "localhost:${toString data.ports.otelCollector.metrics}" ]; } ];
           }
           {
             job_name = "postgres";
@@ -124,29 +124,29 @@
           }
           {
             job_name = "caddy";
-            static_configs = [ { targets = [ "localhost:2019" ]; } ];
+            static_configs = [ { targets = [ "localhost:${toString data.ports.caddyAdmin}" ]; } ];
           }
           {
             job_name = "openbao";
-            static_configs = [ { targets = [ "localhost:8200" ]; } ];
+            static_configs = [ { targets = [ "localhost:${toString data.ports.openbao.api}" ]; } ];
             metrics_path = "/v1/sys/metrics";
             params.format = [ "prometheus" ];
           }
           {
             job_name = "garage";
-            static_configs = [ { targets = [ "localhost:3903" ]; } ];
+            static_configs = [ { targets = [ "localhost:${toString data.ports.garage.admin}" ]; } ];
           }
           {
             job_name = "headscale";
-            static_configs = [ { targets = [ "localhost:9091" ]; } ];
+            static_configs = [ { targets = [ "localhost:${toString data.ports.headscale.metrics}" ]; } ];
           }
           {
             job_name = "keycloak";
-            static_configs = [ { targets = [ "localhost:9092" ]; } ];
+            static_configs = [ { targets = [ "localhost:${toString data.ports.keycloak.management}" ]; } ];
           }
           {
             job_name = "keycloak-events";
-            static_configs = [ { targets = [ "localhost:8080" ]; } ];
+            static_configs = [ { targets = [ "localhost:${toString data.ports.keycloak.http}" ]; } ];
             metrics_path = "/realms/master/metrics";
           }
           {
@@ -165,7 +165,7 @@
           }
           {
             job_name = "uptime-kuma";
-            static_configs = [ { targets = [ "localhost:3001" ]; } ];
+            static_configs = [ { targets = [ "localhost:${toString data.ports.uptimeKuma}" ]; } ];
             metrics_path = "/metrics";
             basic_auth = {
               username = "prometheus";
@@ -174,18 +174,20 @@
           }
           {
             job_name = "litellm";
-            static_configs = [ { targets = [ "localhost:4000" ]; } ];
+            static_configs = [ { targets = [ "localhost:${toString data.ports.litellm}" ]; } ];
             metrics_path = "/metrics/";
             authorization.credentials_file = "/run/credentials/prometheus.service/litellmmetrics";
           }
           {
             job_name = "atlantis";
-            static_configs = [ { targets = [ "localhost:4141" ]; } ];
+            static_configs = [
+              { targets = [ "localhost:${toString config.services.atlantis.settings.port}" ]; }
+            ];
             metrics_path = "/metrics";
           }
           {
             job_name = "synapse";
-            static_configs = [ { targets = [ "localhost:9008" ]; } ];
+            static_configs = [ { targets = [ "localhost:${toString data.ports.synapse.metrics}" ]; } ];
             metrics_path = "/_synapse/metrics";
           }
         ];

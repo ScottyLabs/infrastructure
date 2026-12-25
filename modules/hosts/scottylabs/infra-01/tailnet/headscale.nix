@@ -1,7 +1,9 @@
-{ config, grafana, ... }:
-let
-  spectrumPort = 8444;
-in
+{
+  config,
+  data,
+  grafana,
+  ...
+}:
 {
   flake.modules.nixos.scottylabs-infra-01-headscale =
     {
@@ -46,16 +48,6 @@ in
           default = "127.0.0.1";
         };
 
-        port = lib.mkOption {
-          type = lib.types.port;
-          default = 8085;
-        };
-
-        metricsPort = lib.mkOption {
-          type = lib.types.port;
-          default = 9091;
-        };
-
         baseDomain = lib.mkOption {
           type = lib.types.str;
           default = "tail.scottylabs.org";
@@ -94,7 +86,7 @@ in
         services.headscale = {
           enable = true;
           inherit (cfg) address;
-          inherit (cfg) port;
+          port = data.ports.headscale.http;
 
           settings = {
             server_url = "https://${cfg.domain}";
@@ -133,13 +125,13 @@ in
 
             log.level = "info";
 
-            metrics_listen_addr = "${cfg.address}:${toString cfg.metricsPort}";
+            metrics_listen_addr = "${cfg.address}:${toString data.ports.headscale.metrics}";
 
             database = {
               type = "postgres";
               postgres = {
                 host = "/run/postgresql";
-                port = 5432;
+                inherit (config.services.postgresql.settings) port;
                 name = "headscale";
                 user = "headscale";
               };
@@ -171,7 +163,7 @@ in
         services.caddy =
           let
             site = ''
-              reverse_proxy ${cfg.address}:${toString cfg.port} {
+              reverse_proxy ${cfg.address}:${toString data.ports.headscale.http} {
                 flush_interval -1
               }
             '';
@@ -179,7 +171,7 @@ in
           {
             virtualHosts = {
               ${cfg.domain}.extraConfig = site;
-              "${cfg.domain}:${toString spectrumPort}".extraConfig = ''
+              "${cfg.domain}:${toString data.ports.headscale.spectrum}".extraConfig = ''
                 bind 127.0.0.1
                 ${site}
               '';
@@ -187,7 +179,7 @@ in
 
             # The spectrum-proxy Worker sends the client address in a PROXY protocol header
             globalConfig = ''
-              servers 127.0.0.1:${toString spectrumPort} {
+              servers 127.0.0.1:${toString data.ports.headscale.spectrum} {
                 listener_wrappers {
                   proxy_protocol {
                     allow 127.0.0.1/32
@@ -320,7 +312,7 @@ in
               zone = "scottylabs.org";
               hostname = "headscale.scottylabs.org";
               port = 443;
-              target = "127.0.0.1:${toString spectrumPort}";
+              target = "127.0.0.1:${toString data.ports.headscale.spectrum}";
             };
 
             resource.keycloak_openid_client = {

@@ -1,4 +1,4 @@
-{ config, ... }:
+{ config, data, ... }:
 {
   flake.modules.nixos.scottylabs-infra-01-vaultwarden =
     { config, ... }:
@@ -22,7 +22,7 @@
           LOG_LEVEL = "info";
           EXTENDED_LOGGING = true;
           ROCKET_ADDRESS = "127.0.0.1";
-          ROCKET_PORT = 8222;
+          ROCKET_PORT = data.ports.vaultwarden;
           IP_HEADER = "X-Forwarded-For";
 
           # SMTP
@@ -53,7 +53,7 @@
       };
 
       services.caddy.virtualHosts."vault.scottylabs.org".extraConfig = ''
-        reverse_proxy 127.0.0.1:8222
+        reverse_proxy 127.0.0.1:${toString data.ports.vaultwarden}
       '';
 
       scottylabs.postgresql.databases = [ "vaultwarden" ];

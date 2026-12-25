@@ -20,11 +20,6 @@
           description = "Bind address. Tailscale interface only is enforced by the host firewall.";
         };
 
-        port = lib.mkOption {
-          type = lib.types.port;
-          default = 9090;
-        };
-
         scrapeJobs = lib.mkOption {
           type = lib.types.listOf lib.types.attrs;
           default = [ ];
@@ -37,7 +32,7 @@
           enable = true;
           checkConfig = "syntax-only";
           inherit (cfg) listenAddress;
-          inherit (cfg) port;
+          port = data.ports.prometheus;
           retentionTime = data.retention.metrics.d;
           scrapeConfigs = cfg.scrapeJobs;
           globalConfig = {

@@ -1,3 +1,4 @@
+{ data, ... }:
 {
   flake.modules.terranix.garage = {
     terraform.required_providers.garage = {
@@ -8,7 +9,7 @@
     variable.garage_admin_token.sensitive = true;
 
     provider.garage = {
-      endpoint = "http://127.0.0.1:3903";
+      endpoint = "http://127.0.0.1:${toString data.ports.garage.admin}";
       token = "\${var.garage_admin_token}";
     };
   };

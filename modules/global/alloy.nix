@@ -110,7 +110,7 @@
 
         lokiUrl = lib.mkOption {
           type = lib.types.str;
-          default = "http://infra-01:3101/loki/api/v1/push";
+          default = "http://infra-01:${toString data.ports.loki.http}/loki/api/v1/push";
         };
       };
 
