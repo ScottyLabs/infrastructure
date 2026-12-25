@@ -37,15 +37,12 @@ in
     {
       services.openssh.enable = false;
 
-      launchd.daemons.sshd.serviceConfig = {
-        ProgramArguments = [
-          "${pkgs.openssh}/bin/sshd"
-          "-D"
-          "-f"
-          "${sshdConfig}"
-        ];
-        KeepAlive = true;
-        RunAtLoad = true;
+      launchd.daemons.sshd = {
+        command = "${pkgs.openssh}/bin/sshd -D -f ${sshdConfig}";
+        serviceConfig = {
+          KeepAlive = true;
+          RunAtLoad = true;
+        };
       };
     };
 }
