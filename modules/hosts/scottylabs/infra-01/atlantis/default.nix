@@ -44,7 +44,7 @@ in
         }
       '';
 
-      plugins = import ./_providers.nix { inherit pkgs forgejoProvider; };
+      plugins = import ./_providers.nix { inherit inputs pkgs forgejoProvider; };
 
       cmuvpn = pkgs.callPackage "${inputs.cmuvpn}/nix/package.nix" { };
 

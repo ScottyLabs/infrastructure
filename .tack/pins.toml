@@ -130,6 +130,10 @@ url = "github:ap-1/nixpkgs/forgejo-dump-extra-args"
 [inputs.nixpkgs-keycloak-events]
 url = "github:ap-1/nixpkgs/keycloak-events-init"
 
+# TODO: https://github.com/NixOS/nixpkgs/pull/606737
+[inputs.nixpkgs-keycloak-provider]
+url = "github:NixOS/nixpkgs?rev=a89459c73d762c87d945687039e95b22f65cc854"
+
 [inputs.nixpkgs]
 url = "github:NixOS/nixpkgs/nixos-unstable"
 

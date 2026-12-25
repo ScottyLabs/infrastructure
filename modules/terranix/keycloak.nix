@@ -2,7 +2,7 @@
   flake.modules.terranix.keycloak = {
     terraform.required_providers.keycloak = {
       source = "keycloak/keycloak";
-      version = "~> 5.10";
+      version = "~> 5.12";
     };
 
     ephemeral.vault_kv_secret_v2.keycloak = {

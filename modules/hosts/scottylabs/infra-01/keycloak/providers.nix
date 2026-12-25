@@ -54,11 +54,6 @@ in
   perSystem = _: {
     terranix.terranixConfigurations.keycloak.modules = [
       {
-        data.vault_kv_secret_v2.keycloak_idp = {
-          mount = "secret";
-          name = "infra/keycloak-idp";
-        };
-
         ephemeral.vault_kv_secret_v2.keycloak_idp = {
           mount = "secret";
           name = "infra/keycloak-idp";
@@ -92,9 +87,8 @@ in
           sync_mode = "IMPORT";
           default_scopes = "openid profile email";
           client_id = "193590704321-04lnrs4bkqn7jmpva58g4utnqao7bgio.apps.googleusercontent.com";
-          # TODO: https://github.com/keycloak/terraform-provider-keycloak/issues/1601
-          # TODO: https://github.com/keycloak/terraform-provider-keycloak/pull/1838
-          client_secret = "\${data.vault_kv_secret_v2.keycloak_idp.data[\"GOOGLE_CLIENT_SECRET\"]}";
+          client_secret_wo = "\${ephemeral.vault_kv_secret_v2.keycloak_idp.data[\"GOOGLE_CLIENT_SECRET\"]}";
+          client_secret_wo_version = 1;
         };
 
         resource.keycloak_oidc_identity_provider.apple = {

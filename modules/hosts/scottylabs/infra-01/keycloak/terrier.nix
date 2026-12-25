@@ -177,7 +177,7 @@ in
           };
         };
 
-        data.vault_kv_secret_v2.keycloak_terrier_google = {
+        ephemeral.vault_kv_secret_v2.keycloak_terrier_google = {
           mount = "secret";
           name = "infra/keycloak-terrier-google";
         };
@@ -189,8 +189,9 @@ in
           store_token = false;
           sync_mode = "FORCE";
           default_scopes = "openid profile email";
-          client_id = "\${data.vault_kv_secret_v2.keycloak_terrier_google.data[\"CLIENT_ID\"]}";
-          client_secret = "\${data.vault_kv_secret_v2.keycloak_terrier_google.data[\"CLIENT_SECRET\"]}";
+          client_id = "651069244905-d7614j5mnmbh157aveld7sgpi0aprpfo.apps.googleusercontent.com";
+          client_secret_wo = "\${ephemeral.vault_kv_secret_v2.keycloak_terrier_google.data[\"CLIENT_SECRET\"]}";
+          client_secret_wo_version = 1;
         };
 
         resource.keycloak_custom_identity_provider_mapper = builtins.listToAttrs (

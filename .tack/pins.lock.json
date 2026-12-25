@@ -22,6 +22,7 @@
     "nixpkgs": "github:NixOS/nixpkgs/nixos-unstable",
     "nixpkgs-forgejo-dump": "github:ap-1/nixpkgs/forgejo-dump-extra-args",
     "nixpkgs-keycloak-events": "github:ap-1/nixpkgs/keycloak-events-init",
+    "nixpkgs-keycloak-provider": "github:NixOS/nixpkgs?rev=a89459c73d762c87d945687039e95b22f65cc854",
     "ricochet": "git+https://codeberg.org/anish/ricochet",
     "snot": "git+https://tangled.org/isabelroses.com/snot",
     "sops-nix": "github:Mic92/sops-nix",
@@ -238,6 +239,15 @@
     "rev": "57cfeb34e4f58ab86336e2eb00edda023ac991e1",
     "narHash": "sha256-soJH2mX16A6iqQ5TQpQIwzUDOahQwPoAfVGKAWZeRYU=",
     "lastModified": 1796285283,
+    "public": true
+  },
+  "nixpkgs-keycloak-provider": {
+    "type": "github",
+    "owner": "NixOS",
+    "repo": "nixpkgs",
+    "rev": "a89459c73d762c87d945687039e95b22f65cc854",
+    "narHash": "sha256-yxWSKWCol9UvZ0NYg14fVzzcqV9B7O9J8Kot8Be450o=",
+    "lastModified": 1798076623,
     "public": true
   },
   "ricochet": {

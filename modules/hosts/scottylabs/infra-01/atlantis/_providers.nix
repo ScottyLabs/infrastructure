@@ -1,4 +1,8 @@
-{ pkgs, forgejoProvider }:
+{
+  inputs,
+  pkgs,
+  forgejoProvider,
+}:
 let
   inherit (pkgs) lib;
   p = pkgs.opentofu.plugins;
@@ -34,6 +38,10 @@ let
     vendorHash = "sha256-IakHMXfSiIazr2sPSugOc/+2JQ7wh2rUcY0hYJYf6Eg=";
     mkProviderGoModule = pkgs.buildGoLatestModule;
   };
+  keycloak =
+    (import inputs.nixpkgs-keycloak-provider {
+      inherit (pkgs.stdenv.hostPlatform) system;
+    }).opentofu.plugins.keycloak_keycloak;
   vault = p.hashicorp_vault.override {
     rev = "v5.13.0";
     hash = "sha256-kfIulbpyQrUCpCYvUTupqfxRVFl6n+wAJyyq5U4NhFg=";
@@ -73,7 +81,7 @@ in
   terranix = pkgs.linkFarm "terranix-tofu-plugins" (
     opentofu [
       cloudflare
-      p.keycloak_keycloak
+      keycloak
       vault
       p.hashicorp_random
       p.hashicorp_tls
@@ -102,7 +110,7 @@ in
   governance = pkgs.linkFarm "governance-tofu-plugins" (
     opentofu [
       cloudflare
-      p.keycloak_keycloak
+      keycloak
       vault
       p.hashicorp_random
       p.hashicorp_null
