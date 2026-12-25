@@ -116,7 +116,8 @@ in
           gitea-base-url = "https://git.cmu.dev";
           gitea-user = "scottylabs-bot";
           repo-allowlist = lib.concatMapStringsSep "," (repo: "git.cmu.dev/ScottyLabs/${repo}") repos;
-          allow-fork-prs = true;
+          # Plans run code from the PR with atlantis's credentials
+          allow-fork-prs = false;
           default-tf-distribution = "opentofu";
           write-git-creds = true;
           allow-commands = "all";
@@ -178,6 +179,9 @@ in
           "caddy.service"
         ];
         serviceConfig.ExecStartPre = "${pkgs.curl}/bin/curl --fail --silent --output /dev/null --retry 60 --retry-delay 1 --retry-all-errors https://git.cmu.dev/api/v1/version";
+        # Paused: never true, so deploys and reboots skip starting it.
+        # services.atlantis.enable = false would remove the user that owns its secrets.
+        unitConfig.ConditionPathExists = "!/";
       };
 
       systemd.services.atlantis.serviceConfig.EnvironmentFile = [
@@ -631,6 +635,8 @@ in
             resource.random_password.atlantis_webhook_secret = {
               length = 64;
               special = false;
+              # Change the date to generate a new secret
+              keepers.rotated = "2026-12-25";
             };
 
             resource.vault_kv_secret_v2.atlantis_webhook = {
@@ -712,7 +718,8 @@ in
                 content_type = "json";
                 secret = "\${random_password.atlantis_webhook_secret.result}";
               };
-              active = true;
+              # Off while atlantis is paused, see ConditionPathExists
+              active = false;
               events = [
                 "pull_request"
                 "pull_request_assign"
