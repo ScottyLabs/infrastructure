@@ -136,18 +136,14 @@ in
   flake.modules.nixos.scottylabs-deploy-01 =
     { config, ... }:
     let
-      file = config.services.kennel.customDomainsFile;
+      inherit (config.services.kennel) api;
     in
     {
       # Only allowed over Tailscale
       services.caddy.extraConfig = ''
         http://:${toString domainsPort} {
-          root ${dirOf file}
-          header Content-Type application/json
-          templates {
-            mime application/json
-          }
-          respond `[{"targets": {{ readFile "${baseNameOf file}" | trim | splitList "\n" | compact | toJson }}}]`
+          rewrite * /targets
+          reverse_proxy 127.0.0.1:${toString api.port}
         }
       '';
     };
@@ -198,6 +194,15 @@ in
                 source_labels = [ "__address__" ];
                 target_label = "__param_target";
                 replacement = "https://$1";
+              }
+              {
+                source_labels = [
+                  "__meta_kennel_kind"
+                  "__address__"
+                ];
+                regex = "service;(.+)";
+                target_label = "__param_target";
+                replacement = "https://$1/api/health";
               }
               {
                 source_labels = [ "__address__" ];
