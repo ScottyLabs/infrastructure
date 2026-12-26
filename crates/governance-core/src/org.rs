@@ -64,6 +64,7 @@ pub mod endpoints {
     pub const OAUTH2_PROXY_DEV_CALLBACK: &str = "http://localhost:8090/oauth2/callback";
     pub const OPENBAO: &str = "https://secrets.scottylabs.org";
     pub const S3: &str = "https://s3.scottylabs.org";
+    pub const GARAGE_S3: &str = "http://127.0.0.1:3900";
     pub const GARAGE_ADMIN: &str = "http://127.0.0.1:3903";
     pub const CDN: &str = "https://cdn.scottylabs.org";
     pub const LITELLM: &str = "https://litellm.scottylabs.org";

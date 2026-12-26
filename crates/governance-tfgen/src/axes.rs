@@ -165,7 +165,7 @@ fn backend_s3(axis: &str) -> Value {
         "bucket": "tofu-state",
         "key": format!("governance/{axis}.tfstate"),
         "region": "us-east-1",
-        "endpoints": { "s3": endpoints::S3 },
+        "endpoints": { "s3": endpoints::GARAGE_S3 },
         "skip_credentials_validation": true,
         "skip_requesting_account_id": true,
         "skip_metadata_api_check": true,
