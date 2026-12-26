@@ -11,6 +11,15 @@ in
       version = "~> 0.4.0";
     };
 
+    credentials.porkbun = {
+      path = "tofu/porkbun";
+      readOnly = true;
+    };
+    provider.porkbun = {
+      api_key = "\${ephemeral.vault_kv_secret_v2.porkbun.data[\"API_KEY\"]}";
+      secret_key = "\${ephemeral.vault_kv_secret_v2.porkbun.data[\"SECRET_KEY\"]}";
+    };
+
     dns = lib.mapAttrs (id: host: {
       inherit (host.SYSTEM) name;
       zone = host.APEX;

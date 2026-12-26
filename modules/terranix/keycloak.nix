@@ -9,9 +9,9 @@ in
       version = "~> 5.12";
     };
 
-    ephemeral.vault_kv_secret_v2.keycloak = {
-      mount = "secret";
-      name = "infra/keycloak-terranix";
+    credentials.keycloak = {
+      path = "infra/keycloak-terranix";
+      readOnly = true;
     };
 
     provider.keycloak = {

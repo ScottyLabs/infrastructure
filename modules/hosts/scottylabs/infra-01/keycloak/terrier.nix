@@ -177,10 +177,7 @@ in
       };
     };
 
-    ephemeral.vault_kv_secret_v2.keycloak_terrier_google = {
-      mount = "secret";
-      name = "infra/keycloak-terrier-google";
-    };
+    credentials.keycloak_terrier_google.path = "infra/keycloak-terrier-google";
 
     resource.keycloak_oidc_google_identity_provider.terrier_google = {
       realm = terrier;

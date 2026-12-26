@@ -8,6 +8,12 @@ let
 in
 {
   tofu.governance-access = {
+    managedPaths = [
+      "auth/approle/role/governance"
+      "auth/approle/role/governance/*"
+      "sys/policies/acl/governance"
+    ];
+
     # Policy for governance CI to manage project identity resources
     resource.vault_policy.governance = {
       name = "governance";

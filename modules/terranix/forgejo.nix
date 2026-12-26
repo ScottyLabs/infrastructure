@@ -28,12 +28,15 @@ in
           type = "string";
           default = "https://${git.FQDN}";
         };
-        variable.forgejo_token.sensitive = true;
+        credentials.forgejo = {
+          path = "tofu/forgejo";
+          readOnly = true;
+        };
 
         provider.forgejo = [
           {
             host = "\${var.forgejo_url}";
-            api_token = "\${var.forgejo_token}";
+            api_token = "\${ephemeral.vault_kv_secret_v2.forgejo.data[\"TOKEN\"]}";
           }
         ]
         # Forgejo creates tokens only over basic auth

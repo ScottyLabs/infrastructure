@@ -55,15 +55,8 @@ let
 in
 {
   tofu.keycloak = {
-    ephemeral.vault_kv_secret_v2.keycloak_idp = {
-      mount = "secret";
-      name = "infra/keycloak-idp";
-    };
-
-    ephemeral.vault_kv_secret_v2.forgejo_idp = {
-      mount = "secret";
-      name = "infra/forgejo-idp";
-    };
+    credentials.keycloak_idp.path = "infra/keycloak-idp";
+    credentials.forgejo_idp.path = "infra/forgejo-idp";
 
     resource.keycloak_oidc_identity_provider.slack = oidcIdp {
       alias = "slack";

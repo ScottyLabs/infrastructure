@@ -19,10 +19,15 @@ in
           terranix.base
           project
         ]
-        # The garage project creates the state bucket
+        # The garage project creates the state buckets
         ++ lib.optionals (name != "garage") [
           terranix.s3-state
-          { terraform.backend.s3.key = "services/${name}.tfstate"; }
+          {
+            terraform.backend.s3 = {
+              bucket = "tofu-${name}";
+              key = "terraform.tfstate";
+            };
+          }
         ];
       }) tofu;
     };

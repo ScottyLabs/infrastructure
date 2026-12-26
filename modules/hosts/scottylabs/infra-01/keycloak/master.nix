@@ -1,8 +1,25 @@
-{ config, keycloak, ... }:
+{
+  config,
+  keycloak,
+  lib,
+  ...
+}:
 let
   inherit (config.flake.dns.org.scottylabs) idp;
   master = "\${data.keycloak_realm.master.id}";
   scottylabs = keycloak.issuer;
+
+  # Grants admin API access
+  adminScopes = [
+    "acr"
+    "basic"
+    "email"
+    "kc-admin-api"
+    "profile"
+    "roles"
+    "service_account"
+    "web-origins"
+  ];
 in
 {
   tofu.keycloak = {
@@ -29,20 +46,58 @@ in
       role = "\${data.keycloak_role.master_admin.name}";
     };
 
-    # Grant admin API access
     resource.keycloak_openid_client_default_scopes.terranix = {
       realm_id = master;
       client_id = "\${keycloak_openid_client.terranix.id}";
-      default_scopes = [
-        "acr"
-        "basic"
-        "email"
-        "kc-admin-api"
-        "profile"
-        "roles"
-        "service_account"
-        "web-origins"
-      ];
+      default_scopes = adminScopes;
+    };
+
+    # Used by plans
+    resource.keycloak_openid_client.terranix_read = {
+      realm_id = master;
+      client_id = "terranix-read";
+      name = "terranix (read-only)";
+      access_type = "CONFIDENTIAL";
+      service_accounts_enabled = true;
+      standard_flow_enabled = false;
+      direct_access_grants_enabled = false;
+    };
+
+    resource.keycloak_openid_client_default_scopes.terranix_read = {
+      realm_id = master;
+      client_id = "\${keycloak_openid_client.terranix_read.id}";
+      default_scopes = adminScopes;
+    };
+
+    # Clients that hold each realm's admin roles
+    data.keycloak_openid_client.realm_admin = {
+      for_each = lib.genAttrs [ "master-realm" "scottylabs-realm" ] (client: client);
+      realm_id = master;
+      client_id = "\${each.key}";
+    };
+
+    resource.keycloak_openid_client_service_account_role.terranix_read = {
+      for_each = lib.listToAttrs (
+        lib.mapCartesianProduct
+          ({ client, role }: lib.nameValuePair "${client}/${role}" { inherit client role; })
+          {
+            client = [
+              "master-realm"
+              "scottylabs-realm"
+            ];
+            role = [
+              "view-authorization"
+              "view-clients"
+              "view-identity-providers"
+              "view-realm"
+              "view-users"
+            ];
+          }
+      );
+      realm_id = master;
+      service_account_user_id = "\${keycloak_openid_client.terranix_read.service_account_user_id}";
+      client_id = "\${data.keycloak_openid_client.realm_admin[each.value.client].id}";
+      role = "\${each.value.role}";
     };
 
     data.keycloak_openid_client.labrador_governance = {
@@ -50,26 +105,22 @@ in
       client_id = "labrador-governance";
     };
 
-    # Grant admin API access
     resource.keycloak_openid_client_default_scopes.labrador_governance = {
       realm_id = master;
       client_id = "\${data.keycloak_openid_client.labrador_governance.id}";
-      default_scopes = [
-        "acr"
-        "basic"
-        "email"
-        "kc-admin-api"
-        "profile"
-        "roles"
-        "service_account"
-        "web-origins"
-      ];
+      default_scopes = adminScopes;
     };
 
     resource.vault_kv_secret_v2.keycloak_terranix = {
       mount = "secret";
       name = "infra/keycloak-terranix";
       data_json = "\${jsonencode({ CLIENT_ID = keycloak_openid_client.terranix.client_id, CLIENT_SECRET = keycloak_openid_client.terranix.client_secret })}";
+    };
+
+    resource.vault_kv_secret_v2.keycloak_terranix_read = {
+      mount = "secret";
+      name = "infra/keycloak-terranix-read";
+      data_json = "\${jsonencode({ CLIENT_ID = keycloak_openid_client.terranix_read.client_id, CLIENT_SECRET = keycloak_openid_client.terranix_read.client_secret })}";
     };
 
     # Admin console login for devops admins

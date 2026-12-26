@@ -9,11 +9,14 @@ in
       version = "~> 1.0";
     };
 
-    variable.garage_admin_token.sensitive = true;
+    credentials.garage = {
+      path = "tofu/garage";
+      readOnly = true;
+    };
 
     provider.garage = {
       endpoint = "http://${garage.PROXY.address}";
-      token = "\${var.garage_admin_token}";
+      token = "\${ephemeral.vault_kv_secret_v2.garage.data[\"TOKEN\"]}";
     };
   };
 }

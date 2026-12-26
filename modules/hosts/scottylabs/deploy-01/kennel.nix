@@ -437,6 +437,12 @@ in
   };
 
   tofu.kennel = {
+    managedPaths = [
+      "auth/approle/role/kennel"
+      "auth/approle/role/kennel/*"
+      "sys/policies/acl/kennel"
+    ];
+
     resource.vault_policy.kennel = {
       name = "kennel";
       policy = ''

@@ -276,6 +276,12 @@ in
       )
     })}";
 
+    managedPaths = [
+      "auth/*"
+      "identity/*"
+      "sys/*"
+    ];
+
     resource.vault_mount.kv = {
       path = "secret";
       type = "kv";
@@ -283,10 +289,7 @@ in
       description = "KV v2 secrets engine";
     };
 
-    ephemeral.vault_kv_secret_v2.openbao_oidc = {
-      mount = "secret";
-      name = "infra/openbao-oidc";
-    };
+    credentials.openbao_oidc.path = "infra/openbao-oidc";
 
     resource.vault_jwt_auth_backend.oidc = {
       path = "oidc";

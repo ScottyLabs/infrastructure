@@ -104,18 +104,19 @@ in
           };
         };
 
-        ephemeral.vault_kv_secret_v2 = {
-          cloudflare_token = lib.mkIf (config.cloudflare.token != null) {
-            mount = "secret";
-            name = "infra/cloudflare-${config.cloudflare.token}";
-          };
+        credentials.cloudflare_token = lib.mkIf (config.cloudflare.token != null) {
+          path = "infra/cloudflare-${config.cloudflare.token}";
+          readOnly = true;
         };
 
         provider = {
           cloudflare = lib.mkIf (config.cloudflare.token != null) {
             api_token = "\${ephemeral.vault_kv_secret_v2.cloudflare_token.data[\"TOKEN\"]}";
           };
-          vault.address = "http://${secrets.PROXY.address}";
+          vault = {
+            address = "http://${secrets.PROXY.address}";
+            skip_child_token = true;
+          };
         };
 
         data.cloudflare_api_token_permission_groups_list = lib.mkIf (config.cloudflare.tokens != { }) {

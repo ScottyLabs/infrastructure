@@ -5,10 +5,13 @@
       version = "~> 1.0";
     };
 
-    variable.posthog_token.sensitive = true;
+    credentials.posthog = {
+      path = "tofu/posthog";
+      readOnly = true;
+    };
 
     provider.posthog = {
-      api_key = "\${var.posthog_token}";
+      api_key = "\${ephemeral.vault_kv_secret_v2.posthog.data[\"TOKEN\"]}";
       host = "https://us.posthog.com";
       organization_id = "019303f4-c39e-0000-25b3-e4957563fd6b";
     };

@@ -24,10 +24,7 @@ let
 in
 {
   tofu.keycloak = {
-    ephemeral.vault_kv_secret_v2.keycloak_ldap = {
-      mount = "secret";
-      name = "infra/keycloak-ldap";
-    };
+    credentials.keycloak_ldap.path = "infra/keycloak-ldap";
 
     resource.keycloak_ldap_user_federation.cmu = {
       realm_id = realm;
