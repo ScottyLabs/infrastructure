@@ -24,7 +24,12 @@ in
 
       services.matrix-synapse = {
         enable = true;
-        plugins = [ pkgs.matrix-synapse-plugins.matrix-synapse-shared-secret-auth ];
+        plugins = [
+          # TODO: fix pname in nixpkgs
+          (pkgs.matrix-synapse-plugins.matrix-synapse-shared-secret-auth.overridePythonAttrs {
+            dontCheckPythonMetadata = true;
+          })
+        ];
         extraConfigFiles = [ config.sops.secrets.double-puppet.path ];
         settings = {
           server_name = doggylabs.FQDN;
