@@ -220,13 +220,13 @@
   scottylabs.observability.alerts.rules = [
     {
       name = "postgres-down";
-      source = grafana.upAlert {
+      source = grafana.promAlert {
         name = "postgres";
-        job = "postgres";
         uid = "infra-postgres-down";
         title = "Postgres down";
+        expr = "pg_up == bool 0";
         severity = "critical";
-        summary = "PostgreSQL is not responding to Prometheus scrapes";
+        summary = "PostgreSQL on {{ $labels.instance }} is not accepting connections";
         duration = "2m";
       };
     }
