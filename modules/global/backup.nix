@@ -1,8 +1,23 @@
-{ data, grafana, ... }:
 {
-  flake.modules.nixos.backup =
+  config,
+  data,
+  grafana,
+  ...
+}:
+let
+  inherit (config.flake.dns.org.scottylabs) s3;
+  # Restic snapshots and pgBackRest full backups
+  retentionDays = 90;
+
+  jobs = "(restic-backups|pgbackrest|forgejo-dump)";
+  # Counts pgBackRest's full and differential backups as one job
+  lastRun = "label_replace(node_systemd_timer_last_trigger_seconds{name=~\"${jobs}.*\"}, \"name\", \"pgbackrest\", \"name\", \"pgbackrest-.*\")";
+in
+{
+  flake.modules.nixos.global =
     {
       config,
+      host,
       lib,
       pkgs,
       ...
@@ -10,16 +25,14 @@
 
     let
       cfg = config.scottylabs.backup;
-      inherit (config.scottylabs) organization;
-      inherit (config.networking) hostName;
 
       endpoint = "${data.cloudflareAccount}.r2.cloudflarestorage.com";
       # Provisioned by the cloudflare-tokens terranix configuration
-      credentials = "secret/data/infra/cloudflare-backups-${organization}-${hostName}";
+      credentials = "secret/data/infra/cloudflare-backups-${host.SYSTEM.id}";
       credentialsFile = "/run/backup/r2.env";
 
       postgres = config.services.postgresql.enable;
-      garage = config.scottylabs.garage.enable or false;
+      garage = config.services.garage.enable;
 
       garageMirror = "/var/lib/backup-garage";
 
@@ -38,7 +51,7 @@
           extraOptions = [ "s3.region=auto" ];
           initialize = true;
           timerConfig = daily;
-          pruneOpts = [ "--keep-within ${data.retention.backups.d}" ];
+          pruneOpts = [ "--keep-within ${toString retentionDays}d" ];
         }
         // job;
 
@@ -60,8 +73,8 @@
           initialize = false;
           pruneOpts = [
             "--retry-lock 5m"
-            "--keep-within ${data.retention.valkeySnapshots.d}"
-            "--keep-daily ${toString data.retention.backups.days}"
+            "--keep-within 2d"
+            "--keep-daily ${toString retentionDays}"
           ];
         };
       }) cfg.valkey;
@@ -129,7 +142,7 @@
 
         bucket = lib.mkOption {
           type = lib.types.str;
-          default = "${organization}-${hostName}-backups";
+          default = "${host.SYSTEM.id}-backups";
           readOnly = true;
           description = "R2 bucket created by the backups terranix configuration";
         };
@@ -211,10 +224,6 @@
           }
 
           (lib.mkIf (resticJobs != { }) {
-            sops.secrets.restic = {
-              mode = "0400";
-            };
-
             services.restic.backups = resticJobs;
           })
 
@@ -222,17 +231,12 @@
             # Keep out of btrbk snapshots
             systemd.tmpfiles.rules = [ "v ${garageMirror} 0700 root root -" ];
 
-            # Import into Garage once with garage key import
-            sops.secrets.garage-backup = {
-              mode = "0400";
-            };
-
             systemd.services.restic-backups-garage = {
               after = [ "garage.service" ];
               environment = {
                 RCLONE_CONFIG_GARAGE_TYPE = "s3";
                 RCLONE_CONFIG_GARAGE_PROVIDER = "Other";
-                RCLONE_CONFIG_GARAGE_ENDPOINT = "http://127.0.0.1:${toString data.ports.garage.s3}";
+                RCLONE_CONFIG_GARAGE_ENDPOINT = "http://${s3.PROXY.address}";
                 RCLONE_CONFIG_GARAGE_REGION = config.services.garage.settings.s3_api.s3_region;
                 RCLONE_CONFIG_GARAGE_FORCE_PATH_STYLE = "true";
               };
@@ -245,13 +249,6 @@
           })
 
           (lib.mkIf postgres {
-            # Keep out of OpenBao, which stores its data in infra-01's PostgreSQL
-            sops.secrets.pgbackrest = {
-              owner = "postgres";
-              group = "postgres";
-              mode = "0440";
-            };
-
             # TODO: https://github.com/pgbackrest/pgbackrest/commit/228203e595484966c8c042ceb8e52346fb634e88
             nixpkgs.overlays = [
               (_: prev: {
@@ -296,7 +293,7 @@
                 cipher-type = "aes-256-cbc";
                 # Expire full backups by age, along with the WAL that only they need
                 retention-full-type = "time";
-                retention-full = data.retention.backups.days;
+                retention-full = retentionDays;
                 # Pack small files into larger objects to cut R2 requests
                 bundle = true;
                 # Store only the changed blocks of changed files
@@ -347,7 +344,81 @@
       );
     };
 
+  scottylabs.observability.dashboards = [
+    {
+      folder = "infra";
+      name = "backups";
+      source = grafana.dashboard {
+        title = "Backups";
+        uid = "infra-backups";
+        panels = grafana.grid [
+          (grafana.table {
+            title = "Last run";
+            pos = {
+              w = 12;
+              h = 16;
+            };
+            targets = [
+              (grafana.target {
+                expr = "sort(max by (instance, name) (${lastRun})) * 1000";
+                format = "table";
+                instant = true;
+              })
+            ];
+            defaults.unit = "dateTimeFromNow";
+            transformations = [
+              {
+                id = "organize";
+                options.excludeByName.Time = true;
+              }
+            ];
+          })
+          (grafana.table {
+            title = "Failing";
+            pos = {
+              w = 12;
+              h = 16;
+            };
+            targets = [
+              (grafana.target {
+                expr = "node_systemd_unit_state{name=~\"${jobs}.*[.]service\",state=\"failed\"} == 1";
+                format = "table";
+                instant = true;
+              })
+            ];
+            transformations = [
+              {
+                id = "organize";
+                options.excludeByName = {
+                  "__name__" = true;
+                  Time = true;
+                  Value = true;
+                  job = true;
+                  state = true;
+                  type = true;
+                };
+              }
+            ];
+          })
+        ];
+      };
+    }
+  ];
+
   scottylabs.observability.alerts.rules = [
+    {
+      name = "backup-late";
+      source = grafana.thresholdAlert {
+        name = "backups";
+        uid = "infra-backup-late";
+        title = "Backup hasn't run";
+        expr = "time() - max by (instance, name) (${lastRun})";
+        threshold = 36 * 60 * 60;
+        severity = "critical";
+        summary = "{{ $labels.name }} on {{ $labels.instance }} last ran {{ $values.A.Value | humanizeDuration }} ago";
+        duration = "1h";
+      };
+    }
     {
       name = "backup-failing";
       source = grafana.promAlert {
@@ -355,7 +426,7 @@
         uid = "infra-backup-failing";
         title = "Backup failing";
         # About four failed runs in a row for the 5-minute jobs
-        expr = "avg_over_time(systemd_unit_state{name=~\"restic-backups-.*\\\\.service\",state=\"failed\"}[30m]) > bool 0.5";
+        expr = "avg_over_time(node_systemd_unit_state{name=~\"${jobs}.*[.]service\",state=\"failed\"}[30m]) > bool 0.5";
         severity = "critical";
         summary = "{{ $labels.name }} on {{ $labels.instance }} has been failing for most of the last 30 minutes";
         duration = "5m";
