@@ -3,8 +3,6 @@ let
   inherit (config.flake.dns.dev.cmu) git;
 in
 {
-  flake.dns.dev.cmu.git.SECRETS.renovate-token = { };
-
   flake.modules.nixos.scottylabs-infra-01 =
     {
       config,
@@ -27,16 +25,12 @@ in
         enable = true;
         schedule = "weekly";
 
-        credentials = {
-          RENOVATE_TOKEN = config.sops.secrets.renovate-token.path;
-        };
-
         runtimePackages = [ config.nix.package ];
 
         settings = {
           platform = "forgejo";
           endpoint = "https://${git.FQDN}";
-          gitAuthor = "scottylabs-bot <ops+cmu-dev@scottylabs.org>";
+          gitAuthor = "renovate <ops+renovate@scottylabs.org>";
           autodiscover = true;
           autodiscoverFilter = [ "ScottyLabs/*" ];
           onboarding = false;
@@ -46,13 +40,6 @@ in
           semanticCommitScope = null;
           # Drops the emoji config summary, header and footer
           prBodyTemplate = "{{{table}}}{{{warnings}}}{{{notes}}}{{{changelogs}}}{{{controls}}}";
-          automerge = true;
-          automergeStrategy = "fast-forward";
-          # Renovate merges in the same run instead of Forgejo waiting on CI
-          platformAutomerge = false;
-          ignoreTests = true;
-          # a merged PR with the same title otherwise disables automerge
-          recreateWhen = "always";
 
           enabledManagers = [ "nix" ];
           nix.enabled = true;
@@ -78,5 +65,38 @@ in
           };
         };
       };
+
+      systemd.services.renovate.vault.environmentTemplate = ''
+        {{ with secret "secret/data/infra/renovate-forgejo" }}RENOVATE_TOKEN={{ .Data.data.TOKEN }}{{ end }}
+      '';
     };
+
+  tofu.renovate = {
+    imports = [ config.flake.modules.terranix.forgejo ];
+
+    forgejo.bots.renovate = [
+      "write:repository"
+      "write:issue"
+      "read:organization"
+      "read:user"
+    ];
+
+    resource.forgejo_team.renovate = {
+      organization = "ScottyLabs";
+      name = "renovate";
+      description = "Renovate";
+      permission = "write";
+      includes_all_repositories = true;
+      units_map = {
+        "repo.code" = "write";
+        "repo.issues" = "write";
+        "repo.pulls" = "write";
+      };
+    };
+
+    resource.forgejo_team_member.renovate = {
+      team_id = "\${forgejo_team.renovate.id}";
+      user = "\${forgejo_user.renovate.login}";
+    };
+  };
 }

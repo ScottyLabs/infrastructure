@@ -370,55 +370,15 @@ in
   ];
 
   tofu.nixbot = {
-    imports = [ config.flake.modules.terranix.random ];
+    imports = [ config.flake.modules.terranix.forgejo ];
 
-    terraform.required_providers.forgejo = {
-      source = "svalabs/forgejo";
-      version = "~> 1.0";
-    };
     terraform.required_providers.tls.source = "hashicorp/tls";
-    provider.forgejo = [
-      {
-        host = "\${var.forgejo_url}";
-        api_token = "\${var.forgejo_token}";
-      }
-      # Forgejo creates tokens only over basic auth
-      {
-        alias = "nixbot";
-        host = "\${var.forgejo_url}";
-        username = "\${forgejo_user.nixbot.login}";
-        password = "\${random_password.nixbot_forgejo.result}";
-      }
+
+    forgejo.bots.nixbot = [
+      "write:repository"
+      "write:issue"
+      "read:user"
     ];
-    variable.forgejo_url = {
-      type = "string";
-      default = "https://${git.FQDN}";
-    };
-    variable.forgejo_token.sensitive = true;
-
-    resource.random_password.nixbot_forgejo = {
-      length = 64;
-      special = false;
-    };
-
-    resource.forgejo_user.nixbot = {
-      login = "nixbot";
-      full_name = "nixbot";
-      email = "ops+nixbot@scottylabs.org";
-      password = "\${random_password.nixbot_forgejo.result}";
-      must_change_password = false;
-    };
-
-    resource.forgejo_personal_access_token.nixbot = {
-      provider = "forgejo.nixbot";
-      user = "\${forgejo_user.nixbot.login}";
-      name = "nixbot";
-      scopes = [
-        "write:repository"
-        "write:issue"
-        "read:user"
-      ];
-    };
 
     # nixbot needs repo admin to manage its webhooks
     resource.forgejo_team.nixbot = {
@@ -445,12 +405,6 @@ in
     resource.forgejo_team_member.nixbot = {
       team_id = "\${forgejo_team.nixbot.id}";
       user = "\${forgejo_user.nixbot.login}";
-    };
-
-    resource.vault_kv_secret_v2.nixbot_forgejo = {
-      mount = "secret";
-      name = "infra/nixbot-forgejo";
-      data_json = "\${jsonencode({ TOKEN = forgejo_personal_access_token.nixbot.token })}";
     };
 
     # private flake inputs are fetched over SSH

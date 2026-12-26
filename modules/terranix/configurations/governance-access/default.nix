@@ -116,8 +116,6 @@ in
       ];
     };
 
-    variable.forgejo_token.sensitive = true;
-
     # CI secrets with tofu owners
     resource.vault_kv_secret_v2.governance_ci_keycloak_client_id = {
       mount = "secret";
@@ -129,12 +127,6 @@ in
       mount = "secret";
       name = "secretspec/governance/ci/KEYCLOAK_CLIENT_SECRET";
       data_json = "\${jsonencode({ value = keycloak_openid_client.governance_cli.client_secret })}";
-    };
-
-    resource.vault_kv_secret_v2.governance_ci_bot_token = {
-      mount = "secret";
-      name = "secretspec/governance/ci/BOT_TOKEN";
-      data_json = "\${jsonencode({ value = var.forgejo_token })}";
     };
   };
 }

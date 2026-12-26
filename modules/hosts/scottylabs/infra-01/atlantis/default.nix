@@ -154,7 +154,7 @@ in
           # atlantis defaults to ~/.atlantis
           data-dir = config.services.atlantis.dataDir;
           gitea-base-url = "https://${git.FQDN}";
-          gitea-user = "scottylabs-bot";
+          gitea-user = "atlantis";
           repo-allowlist = lib.concatMapStringsSep "," (repo: "${git.FQDN}/ScottyLabs/${repo}") repos;
           allow-fork-prs = true;
           default-tf-distribution = "opentofu";
@@ -208,6 +208,7 @@ in
 
       systemd.services.atlantis.vault.environmentTemplate = ''
         {{ with secret "secret/data/infra/atlantis" }}ATLANTIS_GITEA_WEBHOOK_SECRET={{ .Data.data.GITEA_WEBHOOK_SECRET }}{{ end }}
+        {{ with secret "secret/data/infra/atlantis-forgejo" }}ATLANTIS_GITEA_TOKEN={{ .Data.data.TOKEN }}{{ end }}
         {{ with secret "secret/data/infra/nixbot-governance" }}NIXBOT_TOKEN={{ .Data.data.TOKEN }}{{ end }}
       '';
 
@@ -612,22 +613,21 @@ in
   ];
 
   tofu.atlantis = {
-    imports = [ config.flake.modules.terranix.random ];
+    imports = [ config.flake.modules.terranix.forgejo ];
 
-    terraform.required_providers.forgejo = {
-      source = "svalabs/forgejo";
-      version = "~> 1.0";
-    };
     terraform.required_providers.tls.source = "hashicorp/tls";
-    provider.forgejo = {
-      host = "\${var.forgejo_url}";
-      api_token = "\${var.forgejo_token}";
-    };
-    variable.forgejo_url = {
-      type = "string";
-      default = "https://${git.FQDN}";
-    };
-    variable.forgejo_token.sensitive = true;
+
+    forgejo.bots.atlantis = [
+      "write:repository"
+      "write:issue"
+      "read:user"
+    ];
+
+    resource.forgejo_collaborator = lib.genAttrs repos (repo: {
+      repository_id = "\${data.forgejo_repository.${repo}.id}";
+      user = "\${forgejo_user.atlantis.login}";
+      permission = "write";
+    });
 
     resource.random_password.atlantis_webhook_secret = {
       length = 64;
