@@ -10,7 +10,7 @@ const RETRY_DELAY: Duration = Duration::from_secs(15);
 
 /// Enables a Forgejo repo in nixbot, refreshing until nixbot has discovered it
 pub fn enable(url: &str, repo: &str) -> Result<(), String> {
-    let token = std::env::var("NIXBOT_TOKEN").map_err(|_| "NIXBOT_TOKEN not set".to_string())?;
+    let token = std::env::var("NIXBOT_TOKEN").map_err(|e| format!("NIXBOT_TOKEN: {e}"))?;
     let auth = format!("Bearer {token}");
     let url = url.trim_end_matches('/');
     let agent: Agent = Agent::config_builder()

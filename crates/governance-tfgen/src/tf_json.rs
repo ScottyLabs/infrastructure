@@ -61,7 +61,7 @@ impl TfJsonFile {
     }
 
     pub fn write_to(&self, path: &Path) -> std::io::Result<()> {
-        let json = serde_json::to_string_pretty(self).expect("TfJsonFile is always serializable");
+        let json = serde_json::to_string_pretty(self)?;
         std::fs::write(path, json)
     }
 }

@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process;
 
+use anyhow::Context;
 use clap::{Parser, Subcommand};
 
 use governance_core::identities::Identity;
@@ -93,7 +94,6 @@ enum Command {
 }
 
 fn main() -> anyhow::Result<()> {
-    let _ = dotenvy::dotenv();
     let cli = Cli::parse();
 
     match cli.command {
@@ -367,10 +367,9 @@ fn groups_schema(data: &GovernanceData) -> serde_json::Result<String> {
 
 fn cmd_resolve_identities(data_dir: &Path) -> anyhow::Result<()> {
     let data = GovernanceData::load(data_dir)?;
-    let client_id = std::env::var("KEYCLOAK_CLIENT_ID")
-        .map_err(|_| anyhow::anyhow!("KEYCLOAK_CLIENT_ID not set"))?;
-    let client_secret = std::env::var("KEYCLOAK_CLIENT_SECRET")
-        .map_err(|_| anyhow::anyhow!("KEYCLOAK_CLIENT_SECRET not set"))?;
+    let client_id = std::env::var("KEYCLOAK_CLIENT_ID").context("KEYCLOAK_CLIENT_ID")?;
+    let client_secret =
+        std::env::var("KEYCLOAK_CLIENT_SECRET").context("KEYCLOAK_CLIENT_SECRET")?;
 
     let kc = governance_core::keycloak::KeycloakClient::connect(
         services::KEYCLOAK.base_url,

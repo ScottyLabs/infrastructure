@@ -4,8 +4,12 @@ use crate::org::services::SLACK;
 
 pub fn invite(channel: &str, user: &str) -> Result<(), String> {
     let token = token()?;
+
     // Best-effort self-join so a freshly authed relay user can invite others
-    let _ = post(&token, "conversations.join", &json!({ "channel": channel }));
+    if let Err(e) = post(&token, "conversations.join", &json!({ "channel": channel })) {
+        eprintln!("{e}");
+    }
+
     let body = post(
         &token,
         "conversations.invite",
@@ -53,7 +57,7 @@ pub fn leave(channel: &str) -> Result<(), String> {
 }
 
 fn token() -> Result<String, String> {
-    std::env::var("SLACK_TOKEN").map_err(|_| "SLACK_TOKEN not set".to_string())
+    std::env::var("SLACK_TOKEN").map_err(|e| format!("SLACK_TOKEN: {e}"))
 }
 
 fn post(token: &str, method: &str, body: &serde_json::Value) -> Result<serde_json::Value, String> {

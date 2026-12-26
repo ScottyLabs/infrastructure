@@ -329,13 +329,13 @@ mod tests {
     }
 
     #[test]
-    fn collar_clients_use_loopback_and_access_token_audiences() {
+    fn collar_clients_use_loopback_and_access_token_audiences() -> serde_json::Result<()> {
         let oidc: OidcClientFeature = serde_json::from_value(json!({
             "public": true,
             "redirect_uris": ["http://127.0.0.1/callback"],
             "audiences": ["grafana", "collar-broker"],
-        }))
-        .unwrap();
+        }))?;
+
         let mut tf = TfJsonFile::default();
         for (key, client_id) in [
             ("collar", "collar"),
@@ -370,5 +370,7 @@ mod tests {
                 assert_eq!(mapper["add_to_id_token"], false);
             }
         }
+
+        Ok(())
     }
 }
