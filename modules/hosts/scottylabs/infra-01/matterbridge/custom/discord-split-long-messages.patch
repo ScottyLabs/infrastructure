@@ -1,0 +1,50 @@
+diff --git a/bridge/discord/webhook.go b/bridge/discord/webhook.go
+index cba0297..f9e8a0a 100644
+--- a/bridge/discord/webhook.go
++++ b/bridge/discord/webhook.go
+@@ -61,6 +61,27 @@ func (b *Bdiscord) messageText(msg *config.Message) string {
+ 	return ""
+ }
+ 
++func (b *Bdiscord) splitText(text string, maxParts int) []string {
++	var parts []string
++
++	for len(text) > MessageLength && len(parts) < maxParts-1 {
++		end := strings.LastIndexByte(text[:MessageLength], '\n')
++		if end <= 0 {
++			end = strings.LastIndexByte(text[:MessageLength], ' ')
++		}
++
++		if end <= 0 {
++			break
++		}
++
++		parts, text = append(parts, text[:end]), text[end+1:]
++	}
++
++	rest := helper.ClipOrSplitMessage(text, MessageLength, b.GetString("MessageClipped"), maxParts-len(parts))
++
++	return append(parts, rest...)
++}
++
+ func (b *Bdiscord) webhookSend(msg *config.Message, channelID string) (string, error) {
+ 	// If avatar is unset, mutate the message to include the local avatar (but only if settings say we should do this)
+ 	if msg.Avatar == "" {
+@@ -77,7 +98,7 @@ func (b *Bdiscord) webhookSend(msg *config.Message, channelID string) (string, e
+ 
+ 	var parts, ids []string
+ 	if msg.Text != "" {
+-		parts = helper.ClipOrSplitMessage(msg.Text, MessageLength, b.GetString("MessageClipped"), b.GetInt("MessageSplitMaxCount"))
++		parts = b.splitText(msg.Text, b.GetInt("MessageSplitMaxCount"))
+ 	}
+ 
+ 	for len(parts) > 0 || len(files) > 0 {
+@@ -133,7 +154,7 @@ func (b *Bdiscord) handleEventWebhook(msg *config.Message, channelID string) (st
+ 	if msg.ID != "" {
+ 		// Exploit that a discord message ID is actually just a large number, and we encode a list of IDs by separating them with ";".
+ 		msgIds := strings.Split(msg.ID, ";")
+-		msgParts := helper.ClipOrSplitMessage(msg.Text, MessageLength, b.GetString("MessageClipped"), len(msgIds))
++		msgParts := b.splitText(msg.Text, len(msgIds))
+ 		for len(msgParts) < len(msgIds) {
+ 			msgParts = append(msgParts, "((obsoleted by edit))")
+ 		}

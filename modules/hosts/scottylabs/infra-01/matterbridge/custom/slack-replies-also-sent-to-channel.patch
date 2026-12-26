@@ -1,0 +1,142 @@
+diff --git a/bridge/config/config.go b/bridge/config/config.go
+index 98d36b0..535387b 100644
+--- a/bridge/config/config.go
++++ b/bridge/config/config.go
+@@ -40,6 +40,10 @@ const (
+ 
+ const ParentIDNotFound = "msg-parent-not-found"
+ 
++const (
++	ExtraBroadcast = "thread_broadcast"
++)
++
+ func QuoteForward(author, text, link string) string {
+ 	title := "*[Forwarded message](" + link + "):*"
+ 	if author != "" {
+diff --git a/bridge/discord/discord.go b/bridge/discord/discord.go
+index 3c3400e..dfe923e 100644
+--- a/bridge/discord/discord.go
++++ b/bridge/discord/discord.go
+@@ -286,9 +286,40 @@ func (b *Bdiscord) JoinChannel(channel config.ChannelInfo) error {
+ 	return nil
+ }
+ 
++// Replies also sent to the channel have two IDs separated by |.
+ func (b *Bdiscord) Send(msg config.Message) (string, error) {
+ 	b.Log.Debugf("=> Receiving %#v", msg)
+ 
++	if inThread, inChannel, ok := strings.Cut(msg.ID, "|"); ok {
++		var errs []error
++
++		for _, id := range []string{inThread, inChannel} {
++			change := msg
++			change.ID, change.ParentID = id, ""
++			_, err := b.sendMessage(change)
++			errs = append(errs, err)
++		}
++
++		return msg.ID, errors.Join(errs...)
++	}
++
++	id, err := b.sendMessage(msg)
++	if err != nil || msg.ID != "" || msg.Extra[config.ExtraBroadcast] == nil || !strings.Contains(id, "/") {
++		return id, err
++	}
++
++	msg.ParentID = ""
++
++	channelCopy, err := b.sendMessage(msg)
++	if err != nil || channelCopy == "" {
++		return id, err
++	}
++
++	return id + "|" + channelCopy, nil
++}
++
++func (b *Bdiscord) sendMessage(msg config.Message) (string, error) {
++
+ 	channelID := b.getChannelID(msg.Channel)
+ 	if channelID == "" {
+ 		return "", fmt.Errorf("Could not find channelID for %v", msg.Channel)
+diff --git a/bridge/slack/handlers.go b/bridge/slack/handlers.go
+index d15d75f..f52ebf3 100644
+--- a/bridge/slack/handlers.go
++++ b/bridge/slack/handlers.go
+@@ -3,6 +3,8 @@ package bslack
+ import (
+ 	"errors"
+ 	"fmt"
++	"reflect"
++	"slices"
+ 	"strings"
+ 	"time"
+ 
+@@ -316,7 +318,19 @@ func (b *Bslack) skipMessageEventRTM(ev *slack.MessageEvent) bool {
+ 	return b.skipMessageEvent(msg, ev.PreviousMessage)
+ }
+ 
+-// skipMessageEvent skips event that need to be skipped
++// Slack also sends message_changed for link previews and replies sent to the channel.
++func isUnchanged(msg, previous *slack.Msg) bool {
++	sameFiles := slices.EqualFunc(msg.Files, previous.Files, func(a, b slack.File) bool {
++		return a.ID == b.ID && a.Mode == b.Mode
++	})
++	if !sameFiles || msg.Text != previous.Text || !reflect.DeepEqual(msg.Blocks, previous.Blocks) {
++		return false
++	}
++
++	return msg.BotID == "" || len(msg.Attachments) != len(previous.Attachments) ||
++		reflect.DeepEqual(msg.Attachments, previous.Attachments)
++}
++
+ func (b *Bslack) skipMessageEvent(msg *slack.Msg, prevmsg *slack.Msg) bool {
+ 	if b.skipIgnoredMsgSubtypes(msg) {
+ 		return true
+@@ -324,11 +338,7 @@ func (b *Bslack) skipMessageEvent(msg *slack.Msg, prevmsg *slack.Msg) bool {
+ 
+ 	hasOurCallbackID := b.isOwnMessage(msg)
+ 
+-	// skip message changed from attachment changes
+-	// this includes link unfurling
+-	if msg.SubType == sMessageChanged &&
+-		msg.Text == prevmsg.Text &&
+-		len(msg.Attachments) != len(prevmsg.Attachments) {
++	if prevmsg != nil && msg.SubType != sMessageDeleted && isUnchanged(msg, prevmsg) {
+ 		return true
+ 	}
+ 
+@@ -424,6 +434,10 @@ func (b *Bslack) handleMessage(msg *slack.Msg, channel string, edited bool) (*co
+ 		return rmsg, nil
+ 	}
+ 
++	if msg.SubType == slack.MsgSubTypeThreadBroadcast {
++		rmsg.Extra[config.ExtraBroadcast] = []any{true}
++	}
++
+ 	if text, ok := b.richText(msg.Blocks); ok {
+ 		rmsg.Text = text + strings.TrimPrefix(rmsg.Text, msg.Text)
+ 	} else {
+diff --git a/gateway/gateway.go b/gateway/gateway.go
+index 5715d19..a5b1b87 100644
+--- a/gateway/gateway.go
++++ b/gateway/gateway.go
+@@ -100,6 +100,10 @@ func (gw *Gateway) AddConfig(cfg *config.Gateway) error {
+ }
+ 
+ // FindCanonicalMsgID returns the ID under which a message was stored in the cache.
++func isIDSeparator(r rune) bool {
++	return r == ';' || r == '|'
++}
++
+ func (gw *Gateway) FindCanonicalMsgID(protocol string, mID string) string {
+ 	ID := protocol + " " + mID
+ 	if gw.Messages.Contains(ID) {
+@@ -112,7 +116,7 @@ func (gw *Gateway) FindCanonicalMsgID(protocol string, mID string) string {
+ 		for _, downstreamMsgObj := range ids {
+ 			// Split messages have several IDs.
+ 			downstreamIDs, ok := strings.CutPrefix(downstreamMsgObj.ID, protocol+" ")
+-			if ok && slices.Contains(strings.Split(downstreamIDs, ";"), mID) {
++			if ok && slices.Contains(strings.FieldsFunc(downstreamIDs, isIDSeparator), mID) {
+ 				return mid
+ 			}
+ 		}

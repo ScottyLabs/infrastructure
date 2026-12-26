@@ -1,0 +1,99 @@
+diff --git a/bridge/discord/webhook.go b/bridge/discord/webhook.go
+index f3ba9f7..3d13cbd 100644
+--- a/bridge/discord/webhook.go
++++ b/bridge/discord/webhook.go
+@@ -2,9 +2,12 @@ package bdiscord
+ 
+ import (
+ 	"bytes"
++	"cmp"
++	"io"
+ 	"regexp"
+ 	"strconv"
+ 	"strings"
++	"time"
+ 
+ 	"github.com/bwmarrin/discordgo"
+ 	"github.com/matterbridge-org/matterbridge/bridge/config"
+@@ -14,6 +17,11 @@ import (
+ const (
+ 	maxFiles          = 10
+ 	maxUsernameLength = 80
++
++	avatarChecks        = 8
++	avatarCheckInterval = 250 * time.Millisecond
++
++	cNoAvatar = "no_avatar"
+ )
+ 
+ var reservedNameRE = regexp.MustCompile(`(?i)(dis)(cord)|(cly)(de)`)
+@@ -126,7 +134,7 @@ func (b *Bdiscord) webhookSend(msg *config.Message, channelID string, threadID s
+ 			params.Files, files = files[:count], files[count:]
+ 		}
+ 
+-		res, err := b.transmitter.Send(channelID, threadID, params)
++		res, err := b.sendWithAvatar(channelID, threadID, params)
+ 		if err != nil {
+ 			return strings.Join(ids, ";"), err
+ 		}
+@@ -141,6 +149,60 @@ func (b *Bdiscord) webhookSend(msg *config.Message, channelID string, threadID s
+ 	return strings.Join(ids, ";"), nil
+ }
+ 
++// Discord doesn't show new avatars on the first message.
++func (b *Bdiscord) sendWithAvatar(channelID, threadID string, params *discordgo.WebhookParams) (*discordgo.Message, error) {
++	first, err := b.transmitter.Send(channelID, threadID, params)
++	if err != nil || params.AvatarURL == "" || first.Author == nil || first.Author.Avatar != "" {
++		return first, err
++	}
++
++	messageChannelID := cmp.Or(threadID, channelID)
++	if !b.waitForAvatar(messageChannelID, first.ID, params.AvatarURL) {
++		return first, nil
++	}
++
++	for _, file := range params.Files {
++		if reader, ok := file.Reader.(io.Seeker); ok {
++			_, err = reader.Seek(0, io.SeekStart)
++			if err != nil {
++				return first, nil
++			}
++		}
++	}
++
++	second, err := b.transmitter.Send(channelID, threadID, params)
++	if err != nil {
++		b.Log.Errorf("Could not send message %s again with its avatar: %s", first.ID, err)
++		return first, nil
++	}
++
++	err = b.c.ChannelMessageDelete(messageChannelID, first.ID)
++	if err != nil {
++		b.Log.Errorf("Could not delete message %s without an avatar: %s", first.ID, err)
++	}
++
++	return second, nil
++}
++
++func (b *Bdiscord) waitForAvatar(channelID, messageID, avatarURL string) bool {
++	if b.cache.Contains(cNoAvatar + avatarURL) {
++		return false
++	}
++
++	for range avatarChecks {
++		time.Sleep(avatarCheckInterval)
++
++		message, err := b.c.ChannelMessage(channelID, messageID)
++		if err == nil && message.Author != nil && message.Author.Avatar != "" {
++			return true
++		}
++	}
++
++	b.cache.Add(cNoAvatar+avatarURL, messageID)
++
++	return false
++}
++
+ func webhookUsername(name string) string {
+ 	name = reservedNameRE.ReplaceAllString(name, "$1$3\u2060$2$4")
+ 

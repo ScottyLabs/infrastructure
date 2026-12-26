@@ -1,0 +1,402 @@
+diff --git a/bridge/config/config.go b/bridge/config/config.go
+index 65fcfb4..6d99a9e 100644
+--- a/bridge/config/config.go
++++ b/bridge/config/config.go
+@@ -43,6 +43,7 @@ const ParentIDNotFound = "msg-parent-not-found"
+ const (
+ 	ExtraMentionEveryone = "mention_everyone"
+ 	ExtraBroadcast       = "thread_broadcast"
++	ExtraEmoji           = "custom_emoji"
+ )
+ 
+ func QuoteForward(author, text, link string) string {
+diff --git a/bridge/discord/discord.go b/bridge/discord/discord.go
+index f536a02..e6aa318 100644
+--- a/bridge/discord/discord.go
++++ b/bridge/discord/discord.go
+@@ -44,6 +44,8 @@ type Bdiscord struct {
+ 
+ 	threadsMutex sync.Mutex
+ 
++	emoji map[string]*discordgo.Emoji
++
+ 	topicsMutex   sync.Mutex
+ 	topics        map[string]string
+ 	topicsPending map[string]bool
+@@ -67,6 +69,7 @@ func New(cfg *bridge.Config) bridge.Bridger {
+ 	b.nickMemberMap = make(map[string]*discordgo.Member)
+ 	b.channelInfoMap = make(map[string]*config.ChannelInfo)
+ 	b.pins = make(map[string]map[string]bool)
++	b.emoji = make(map[string]*discordgo.Emoji)
+ 	b.topics = make(map[string]string)
+ 	b.topicsPending = make(map[string]bool)
+ 
+@@ -189,6 +192,8 @@ func (b *Bdiscord) Connect() error {
+ 	b.transmitter = transmitter.New(b.c, b.guildID, "matterbridge", b.useAutoWebhooks)
+ 	b.transmitter.Log = b.Log
+ 
++	b.loadEmoji()
++
+ 	var webhookChannelIDs []string
+ 	for _, channel := range b.Channels {
+ 		channelID := b.getChannelID(channel.Name) // note(qaisjp): this readlocks channelsMutex
+@@ -405,6 +410,15 @@ func (b *Bdiscord) sendReaction(msg *config.Message, channelID string) error {
+ 	// Discord only knows emoji in their fully qualified form.
+ 	emojiID := helper.QualifyEmoji(msg.Text)
+ 
++	if url, ok := emojiImages(msg)[msg.Text]; ok {
++		emoji := b.customEmoji(msg.Text, url)
++		if emoji == nil {
++			return nil
++		}
++
++		emojiID = emoji.APIName()
++	}
++
+ 	messageID, _, _ := strings.Cut(msg.ID, ";")
+ 
+ 	if msg.Event == config.EventReactionAdd {
+diff --git a/bridge/discord/emoji.go b/bridge/discord/emoji.go
+new file mode 100644
+index 0000000..73a49dc
+--- /dev/null
++++ b/bridge/discord/emoji.go
+@@ -0,0 +1,73 @@
++package bdiscord
++
++import (
++	"encoding/base64"
++	"fmt"
++	"net/http"
++	"strings"
++
++	"github.com/bwmarrin/discordgo"
++	"github.com/matterbridge-org/matterbridge/bridge/config"
++	"github.com/matterbridge-org/matterbridge/bridge/helper"
++)
++
++func (b *Bdiscord) loadEmoji() {
++	emojis, err := b.c.ApplicationEmojis(b.userID)
++	if err != nil {
++		b.Log.Errorf("Could not get the bot's emoji: %s", err)
++		return
++	}
++
++	for _, emoji := range emojis {
++		b.emoji[emoji.Name] = emoji
++	}
++}
++
++func (b *Bdiscord) customEmoji(name, url string) *discordgo.Emoji {
++	name = helper.SafeEmojiName(name)
++
++	if emoji, ok := b.emoji[name]; ok {
++		return emoji
++	}
++
++	emoji, err := b.uploadEmoji(name, url)
++	if err != nil {
++		b.Log.Errorf("Could not add emoji %s: %s", name, err)
++		return nil
++	}
++
++	b.emoji[name] = emoji
++
++	return emoji
++}
++
++func (b *Bdiscord) uploadEmoji(name, url string) (*discordgo.Emoji, error) {
++	data, err := helper.DownloadFile(url)
++	if err != nil {
++		return nil, fmt.Errorf("could not download it: %w", err)
++	}
++
++	image := "data:" + http.DetectContentType(*data) + ";base64," + base64.StdEncoding.EncodeToString(*data)
++
++	return b.c.ApplicationEmojiCreate(b.userID, &discordgo.EmojiParams{Name: name, Image: image})
++}
++
++func emojiImages(msg *config.Message) map[string]string {
++	for _, extra := range msg.Extra[config.ExtraEmoji] {
++		if images, ok := extra.(map[string]string); ok {
++			return images
++		}
++	}
++
++	return nil
++}
++
++func (b *Bdiscord) replaceEmoji(msg *config.Message, text string) string {
++	for name, url := range emojiImages(msg) {
++		if emoji := b.customEmoji(name, url); emoji != nil {
++			text = strings.ReplaceAll(text, ":"+name+":", emoji.MessageFormat())
++		}
++	}
++
++	return text
++}
+diff --git a/bridge/discord/handlers.go b/bridge/discord/handlers.go
+index bc50f84..92e6978 100644
+--- a/bridge/discord/handlers.go
++++ b/bridge/discord/handlers.go
+@@ -63,13 +63,13 @@ func (b *Bdiscord) handleReaction(r *discordgo.MessageReaction, event string) {
+ 		return
+ 	}
+ 
+-	// Custom guild emoji can't be shown on other platforms.
++	var rmsg config.Message
++
+ 	if r.Emoji.ID != "" {
+-		return
++		images := map[string]string{r.Emoji.Name: discordgo.EndpointEmoji(r.Emoji.ID)}
++		rmsg.Extra = map[string][]any{config.ExtraEmoji: {images}}
+ 	}
+ 
+-	var rmsg config.Message
+-
+ 	rmsg.Account, rmsg.Event, rmsg.Text, rmsg.UserID = b.Account, event, r.Emoji.Name, r.UserID
+ 	rmsg.Channel, rmsg.ID = b.resolveMessage(r.ChannelID, r.MessageID)
+ 
+diff --git a/bridge/discord/webhook.go b/bridge/discord/webhook.go
+index dce0478..b8ca5c8 100644
+--- a/bridge/discord/webhook.go
++++ b/bridge/discord/webhook.go
+@@ -158,7 +158,7 @@ func (b *Bdiscord) handleEventWebhook(msg *config.Message, channelID string, thr
+ 	}
+ 
+ 	msg.Username = webhookUsername(msg.Username)
+-	msg.Text = b.replaceUserMentions(b.messageText(msg))
++	msg.Text = b.replaceEmoji(msg, b.replaceUserMentions(b.messageText(msg)))
+ 
+ 	if msg.ID != "" {
+ 		// Exploit that a discord message ID is actually just a large number, and we encode a list of IDs by separating them with ";".
+diff --git a/bridge/helper/emoji.go b/bridge/helper/emoji.go
+index cf0e8f8..6006ece 100644
+--- a/bridge/helper/emoji.go
++++ b/bridge/helper/emoji.go
+@@ -1,6 +1,7 @@
+ package helper
+ 
+ import (
++	"regexp"
+ 	"slices"
+ 	"strings"
+ 	"sync"
+@@ -13,8 +14,12 @@ const (
+ 	variationSelector = "️"
+ 	skinToneLightest  = '\U0001F3FB'
+ 	skinToneDarkest   = '\U0001F3FF'
++
++	maxEmojiNameLength = 32
+ )
+ 
++var unsafeEmojiCharacterRE = regexp.MustCompile(`[^A-Za-z0-9_]`)
++
+ // knownEmoji maps every emoji the library knows, without variation selectors or skin
+ // tones, to its fully qualified form: the library's form with the most variation selectors.
+ var knownEmoji = sync.OnceValue(func() map[string]string {
+@@ -172,3 +177,17 @@ func isSkinTone(s string) bool {
+ func isSkinToneRune(r rune) bool {
+ 	return r >= skinToneLightest && r <= skinToneDarkest
+ }
++
++func IsKnownEmojiName(name string) bool {
++	_, ok := emojiFromName(name)
++	return ok
++}
++
++func SafeEmojiName(name string) string {
++	name = unsafeEmojiCharacterRE.ReplaceAllString(name, "_")
++	if len(name) < 2 {
++		name += "_"
++	}
++
++	return name[:min(len(name), maxEmojiNameLength)]
++}
+diff --git a/bridge/slack/emoji.go b/bridge/slack/emoji.go
+new file mode 100644
+index 0000000..c0903e7
+--- /dev/null
++++ b/bridge/slack/emoji.go
+@@ -0,0 +1,99 @@
++package bslack
++
++import (
++	"regexp"
++	"strings"
++	"time"
++
++	"github.com/matterbridge-org/matterbridge/bridge/config"
++	"github.com/matterbridge-org/matterbridge/bridge/helper"
++)
++
++const emojiRefreshInterval = time.Minute
++
++var emojiCodeRE = regexp.MustCompile(`:([A-Za-z0-9_'+-]+):`)
++
++func (b *Bslack) customEmoji(name string) string {
++	b.emojiMutex.Lock()
++	defer b.emojiMutex.Unlock()
++
++	if b.emoji[name] == "" && time.Since(b.emojiRefreshed) > emojiRefreshInterval {
++		b.emojiRefreshed = time.Now()
++
++		list, err := b.sc.GetEmoji()
++		if err != nil {
++			b.Log.Errorf("Could not get custom emoji: %s", err)
++			return ""
++		}
++
++		b.emoji = list
++	}
++
++	value := b.emoji[name]
++	if alias, ok := strings.CutPrefix(value, "alias:"); ok {
++		value = b.emoji[alias]
++	}
++
++	if !strings.HasPrefix(value, "https://") {
++		return ""
++	}
++
++	return value
++}
++
++func (b *Bslack) addCustomEmoji(rmsg *config.Message, text string) {
++	images := make(map[string]string)
++
++	for _, match := range emojiCodeRE.FindAllStringSubmatch(text, -1) {
++		if helper.IsKnownEmojiName(match[1]) {
++			continue
++		}
++
++		if url := b.customEmoji(match[1]); url != "" {
++			images[match[1]] = url
++		}
++	}
++
++	if len(images) == 0 {
++		return
++	}
++
++	if rmsg.Extra == nil {
++		rmsg.Extra = make(map[string][]any)
++	}
++
++	rmsg.Extra[config.ExtraEmoji] = []any{images}
++}
++
++func (b *Bslack) emojiName(name string) string {
++	name = strings.ToLower(name)
++	if b.customEmoji(name) != "" {
++		return name
++	}
++
++	b.emojiMutex.Lock()
++	defer b.emojiMutex.Unlock()
++
++	for candidate := range b.emoji {
++		if helper.SafeEmojiName(candidate) == name {
++			return candidate
++		}
++	}
++
++	return ""
++}
++
++func (b *Bslack) replaceEmojiNames(text string) string {
++	return emojiCodeRE.ReplaceAllStringFunc(text, func(code string) string {
++		name := strings.Trim(code, ":")
++		if helper.IsKnownEmojiName(name) {
++			return code
++		}
++
++		if known := b.emojiName(name); known != "" {
++			return ":" + known + ":"
++		}
++
++		return code
++	})
++}
+diff --git a/bridge/slack/handlers.go b/bridge/slack/handlers.go
+index f52ebf3..3c50bbc 100644
+--- a/bridge/slack/handlers.go
++++ b/bridge/slack/handlers.go
+@@ -211,6 +211,8 @@ func (b *Bslack) handleReaction(ev *slack.ReactionEvent, event string) (*config.
+ 		rmsg.Channel = "ID:" + schan.ID
+ 	}
+ 
++	b.addCustomEmoji(&rmsg, ":"+ev.Reaction+":")
++
+ 	return &rmsg, nil
+ }
+ 
+@@ -519,6 +521,7 @@ func (b *Bslack) handleAttachments(msg *slack.Msg, rmsg *config.Message) {
+ 	}
+ 
+ 	rmsg.Text = strings.TrimSpace(rmsg.Text + "\n" + b.attachmentsText(msg))
++	b.addCustomEmoji(rmsg, rmsg.Text)
+ 
+ 	// Save the attachments, so that we can send them to other slack (compatible) bridges.
+ 	if len(msg.Attachments) > 0 {
+diff --git a/bridge/slack/slack.go b/bridge/slack/slack.go
+index 89ae1c3..1c253c7 100644
+--- a/bridge/slack/slack.go
++++ b/bridge/slack/slack.go
+@@ -39,7 +39,12 @@ type Bslack struct {
+ 	// it identifies them when they come back from Slack.
+ 	actingBotID string
+ 
+-	cache        *lru.Cache[string, any]
++	cache *lru.Cache[string, any]
++
++	emojiMutex     sync.Mutex
++	emoji          map[string]string
++	emojiRefreshed time.Time
++
+ 	uuid         string
+ 	useChannelID bool
+ 
+@@ -471,6 +476,15 @@ func (b *Bslack) sendReaction(msg *config.Message) error {
+ 	item := slack.NewRefToMessage(channelInfo.ID, msg.ID)
+ 
+ 	names := b.reactionNames(msg.Text)
++	if msg.Extra[config.ExtraEmoji] != nil {
++		name := b.emojiName(msg.Text)
++		if name == "" {
++			return nil
++		}
++
++		names = []string{name}
++	}
++
+ 	for _, name := range names {
+ 		err = b.reactionRequest(msg.Event, name, item)
+ 		if slackError(err) == "invalid_name" {
+@@ -785,7 +799,7 @@ func (b *Bslack) uploadedFileMessageID(fileID, channelID string) string {
+ func (b *Bslack) messageBlocks(msg *config.Message) (string, []slack.Block) {
+ 	var blocks []slack.Block
+ 
+-	text := escapeTokens(msg.Text)
++	text := b.replaceEmojiNames(escapeTokens(msg.Text))
+ 	if msg.Extra[config.ExtraMentionEveryone] != nil {
+ 		text = strings.TrimSpace(broadcastRE.ReplaceAllString(text, ""))
+ 		mention := slack.NewTextBlockObject(slack.MarkdownType, "<!channel>", false, false)
+diff --git a/gateway/gateway.go b/gateway/gateway.go
+index a5b1b87..3c80e52 100644
+--- a/gateway/gateway.go
++++ b/gateway/gateway.go
+@@ -706,8 +706,11 @@ func (gw *Gateway) modifyMessage(msg *config.Message) {
+ 	// A reaction's text is the emoji alone; message replacements and nick extraction
+ 	// are meant for message text and could change it into something else.
+ 	if msg.IsReaction() {
+-		// Custom emoji can't cross platforms and are left empty, so they get dropped.
+-		msg.Text, _ = helper.NormalizeEmoji(msg.Text)
++		// Custom emoji without an image get dropped.
++		if emoji, ok := helper.NormalizeEmoji(msg.Text); ok || msg.Extra[config.ExtraEmoji] == nil {
++			msg.Text = emoji
++		}
++
+ 		gw.setGateway(msg)
+ 
+ 		return

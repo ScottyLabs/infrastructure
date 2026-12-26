@@ -1,0 +1,74 @@
+diff --git a/bridge/helper/helper.go b/bridge/helper/helper.go
+index 03322d4..d3ce416 100644
+--- a/bridge/helper/helper.go
++++ b/bridge/helper/helper.go
+@@ -38,7 +38,7 @@ func DownloadFile(url string) (*[]byte, error) {
+ func DownloadFileAuth(url string, auth string) (*[]byte, error) {
+ 	var buf bytes.Buffer
+ 	client := &http.Client{
+-		Timeout: time.Second * 5,
++		Timeout: time.Minute,
+ 	}
+ 	req, err := http.NewRequest("GET", url, nil)
+ 	if auth != "" {
+diff --git a/bridge/slack/files.go b/bridge/slack/files.go
+index baa6dc6..6f85b82 100644
+--- a/bridge/slack/files.go
++++ b/bridge/slack/files.go
+@@ -251,3 +251,7 @@ func (b *Bslack) editFiles(msg *config.Message, channelID string) ([]slack.MsgOp
+ 		form.Set("file_ids", string(list))
+ 	})}, nil
+ }
++
++func fileLink(file *slack.File) string {
++	return file.Name + ": " + file.Permalink
++}
+diff --git a/bridge/slack/handlers.go b/bridge/slack/handlers.go
+index 02f1a7f..f0eef49 100644
+--- a/bridge/slack/handlers.go
++++ b/bridge/slack/handlers.go
+@@ -542,7 +542,8 @@ func (b *Bslack) handleAttachments(msg *slack.Msg, rmsg *config.Message) {
+ 		// keep reference in cache on which channel we added this file
+ 		b.cache.Add(cfileDownloadChannel+msg.Files[i].ID, msg.Channel)
+ 		if err := b.handleDownloadFile(rmsg, &msg.Files[i], false); err != nil {
+-			b.Log.Errorf("Could not download incoming file: %#v", err)
++			b.Log.Errorf("Could not download incoming file: %s", err)
++			rmsg.Text = strings.TrimSpace(rmsg.Text + "\n" + fileLink(&msg.Files[i]))
+ 		}
+ 	}
+ }
+@@ -580,12 +581,16 @@ func (b *Bslack) handleDownloadFile(rmsg *config.Message, file *slack.File, retr
+ 		if err != nil {
+ 			return fmt.Errorf("GetFileInfo for file %s failed: %w", file.ID, err)
+ 		}
+-		file = fullFile
++		*file = *fullFile
+ 	}
+ 
+-	// Check that the file is neither too large nor blacklisted.
+-	if err := helper.HandleDownloadSize(b.Log, rmsg, file.Name, int64(file.Size), b.General); err != nil {
+-		b.Log.WithError(err).Infof("Skipping download of incoming file.")
++	if file.IsExternal {
++		rmsg.Text = strings.TrimSpace(rmsg.Text + "\n" + file.URLPrivate)
++		return nil
++	}
++
++	if file.Size > b.General.MediaDownloadSize {
++		rmsg.Text = strings.TrimSpace(rmsg.Text + "\n" + fileLink(file))
+ 		return nil
+ 	}
+ 
+@@ -601,12 +606,7 @@ func (b *Bslack) handleDownloadFile(rmsg *config.Message, file *slack.File, retr
+ 		return b.handleDownloadFile(rmsg, file, true)
+ 	}
+ 
+-	// If a comment is attached to the file(s) it is in the 'Text' field of the Slack messge event
+-	// and should be added as comment to only one of the files. We reset the 'Text' field to ensure
+-	// that the comment is not duplicated.
+-	comment := rmsg.Text
+-	rmsg.Text = ""
+-	helper.HandleDownloadData2(b.Log, rmsg, file.Name, file.ID, comment, file.URLPrivateDownload, data, b.General)
++	helper.HandleDownloadData2(b.Log, rmsg, file.Name, file.ID, "", file.URLPrivateDownload, data, b.General)
+ 	return nil
+ }
+ 

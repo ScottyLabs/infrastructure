@@ -1,0 +1,776 @@
+diff --git a/bridge/bridge.go b/bridge/bridge.go
+index 57b980b..bfe3530 100644
+--- a/bridge/bridge.go
++++ b/bridge/bridge.go
+@@ -16,6 +16,10 @@ import (
+ 	"github.com/sirupsen/logrus"
+ )
+ 
++type CatchUpper interface {
++	CatchUp(since time.Time)
++}
++
+ type Bridger interface {
+ 	Send(msg config.Message) (string, error)
+ 	Connect() error
+diff --git a/bridge/config/catchup.go b/bridge/config/catchup.go
+new file mode 100644
+index 0000000..7b3cd48
+--- /dev/null
++++ b/bridge/config/catchup.go
+@@ -0,0 +1,18 @@
++package config
++
++import "time"
++
++const (
++	catchUpOverlap = 5 * time.Minute
++	CatchUpLimit   = 7 * 24 * time.Hour
++)
++
++// Disconnects are detected late.
++func CatchUpStart(lastSeen time.Time) time.Time {
++	start := lastSeen.Add(-catchUpOverlap)
++	if limit := time.Now().Add(-CatchUpLimit); start.Before(limit) {
++		return limit
++	}
++
++	return start
++}
+diff --git a/bridge/config/config.go b/bridge/config/config.go
+index 05b9781..bb64bec 100644
+--- a/bridge/config/config.go
++++ b/bridge/config/config.go
+@@ -43,6 +43,7 @@ const ParentIDNotFound = "msg-parent-not-found"
+ const (
+ 	ExtraMentionEveryone = "mention_everyone"
+ 	ExtraBroadcast       = "thread_broadcast"
++	ExtraCatchUp         = "catch_up"
+ 	ExtraEmoji           = "custom_emoji"
+ )
+ 
+@@ -208,6 +209,7 @@ type Protocol struct {
+ 	MediaConvertWebPToPNG  bool       // telegram
+ 	MessageDelay           int        // IRC, time in millisecond to wait between messages
+ 	MessageFormat          string     // telegram
++	MessageStore           string     // general, SQLite file that keeps track of messages across restarts
+ 	MessageLength          int        // IRC, max length of a message allowed, defaults to 512 (counting CRLF)
+ 	MessagePrefix          int        // IRC, current length of message prefix for bot, not configurable
+ 	MessageQueue           int        // IRC, size of message queue for flood control
+diff --git a/bridge/discord/catchup.go b/bridge/discord/catchup.go
+new file mode 100644
+index 0000000..782e2d5
+--- /dev/null
++++ b/bridge/discord/catchup.go
+@@ -0,0 +1,124 @@
++package bdiscord
++
++import (
++	"cmp"
++	"slices"
++	"strconv"
++	"time"
++
++	"github.com/bwmarrin/discordgo"
++	"github.com/matterbridge-org/matterbridge/bridge/config"
++)
++
++const (
++	discordEpoch    = 1420070400000
++	historyPageSize = 100
++)
++
++func compareIDs(a, b string) int {
++	return cmp.Or(cmp.Compare(len(a), len(b)), cmp.Compare(a, b))
++}
++
++func (b *Bdiscord) CatchUp(since time.Time) {
++	after := strconv.FormatInt((since.UnixMilli()-discordEpoch)<<22, 10)
++
++	var channelIDs []string
++
++	for _, channel := range b.Channels {
++		channelIDs = append(channelIDs, b.getChannelID(channel.Name))
++	}
++
++	threads, err := b.c.GuildThreadsActive(b.guildID)
++	if err != nil {
++		b.Log.Errorf("Could not get threads to catch up on: %s", err)
++	} else {
++		parentIDs := channelIDs
++		for _, thread := range threads.Threads {
++			if isPublicThread(thread) && slices.Contains(parentIDs, thread.ParentID) && compareIDs(thread.LastMessageID, after) > 0 {
++				channelIDs = append(channelIDs, thread.ID)
++			}
++		}
++	}
++
++	var missed []*discordgo.Message
++
++	for _, channelID := range channelIDs {
++		messages, err := b.messagesAfter(channelID, after)
++		if err != nil {
++			b.Log.Errorf("Could not catch up on channel %s: %s", channelID, err)
++		}
++
++		missed = append(missed, messages...)
++	}
++
++	slices.SortFunc(missed, func(a, b *discordgo.Message) int { return compareIDs(a.ID, b.ID) })
++
++	for _, message := range missed {
++		message.GuildID = b.guildID
++
++		if message.Type == discordgo.MessageTypeChannelPinnedMessage && !b.isStillPinned(message) {
++			continue
++		}
++
++		rmsg := b.receiveMessage(b.c, &discordgo.MessageCreate{Message: message})
++		if rmsg != nil {
++			rmsg.Extra[config.ExtraCatchUp] = []any{true}
++			b.Remote <- *rmsg
++		}
++	}
++}
++
++// Discord has no notice for removed pins.
++func (b *Bdiscord) isStillPinned(notice *discordgo.Message) bool {
++	if notice.MessageReference == nil {
++		return false
++	}
++
++	message, err := b.c.ChannelMessage(notice.ChannelID, notice.MessageReference.MessageID)
++
++	return err == nil && message.Pinned
++}
++
++func (b *Bdiscord) messagesAfter(channelID, after string) ([]*discordgo.Message, error) {
++	var messages []*discordgo.Message
++
++	for {
++		page, err := b.c.ChannelMessages(channelID, historyPageSize, "", after, "")
++		messages = append(messages, page...)
++
++		if err != nil || len(page) < historyPageSize {
++			return messages, err
++		}
++
++		// Pages start with the newest message.
++		after = page[0].ID
++	}
++}
++
++func (b *Bdiscord) disconnected(_ *discordgo.Session, _ *discordgo.Disconnect) {
++	b.disconnectedMutex.Lock()
++	defer b.disconnectedMutex.Unlock()
++
++	if b.disconnectedAt.IsZero() {
++		b.disconnectedAt = time.Now()
++	}
++}
++
++func (b *Bdiscord) resumed(_ *discordgo.Session, _ *discordgo.Resumed) {
++	b.disconnectedMutex.Lock()
++	defer b.disconnectedMutex.Unlock()
++
++	b.disconnectedAt = time.Time{}
++}
++
++// Discord doesn't resend missed events in a new session.
++func (b *Bdiscord) ready(_ *discordgo.Session, _ *discordgo.Ready) {
++	b.disconnectedMutex.Lock()
++	defer b.disconnectedMutex.Unlock()
++
++	if !b.disconnectedAt.IsZero() {
++		go b.CatchUp(config.CatchUpStart(b.disconnectedAt))
++	}
++
++	b.disconnectedAt = time.Time{}
++}
+diff --git a/bridge/discord/discord.go b/bridge/discord/discord.go
+index e6aa318..6e281c9 100644
+--- a/bridge/discord/discord.go
++++ b/bridge/discord/discord.go
+@@ -6,6 +6,7 @@ import (
+ 	"fmt"
+ 	"strings"
+ 	"sync"
++	"time"
+ 
+ 	"github.com/bwmarrin/discordgo"
+ 	lru "github.com/hashicorp/golang-lru/v2"
+@@ -50,6 +51,9 @@ type Bdiscord struct {
+ 	topics        map[string]string
+ 	topicsPending map[string]bool
+ 
++	disconnectedMutex sync.Mutex
++	disconnectedAt    time.Time
++
+ 	pinsMutex sync.Mutex
+ 	pins      map[string]map[string]bool
+ }
+@@ -265,6 +269,9 @@ func (b *Bdiscord) Connect() error {
+ 	b.c.AddHandler(b.memberRemove)
+ 	b.c.AddHandler(b.memberUpdate)
+ 	b.c.AddHandler(b.threadDelete)
++	b.c.AddHandler(b.disconnected)
++	b.c.AddHandler(b.resumed)
++	b.c.AddHandler(b.ready)
+ 
+ 	if b.GetBool("Reactions") {
+ 		b.c.AddHandler(b.messageReactionAdd)
+diff --git a/bridge/discord/handlers.go b/bridge/discord/handlers.go
+index 6295457..2c56967 100644
+--- a/bridge/discord/handlers.go
++++ b/bridge/discord/handlers.go
+@@ -166,27 +166,33 @@ func (b *Bdiscord) handleQuote(s *discordgo.Session, m *discordgo.Message, msg s
+ 	return format
+ }
+ 
+-func (b *Bdiscord) messageCreate(s *discordgo.Session, m *discordgo.MessageCreate) { //nolint:unparam
++func (b *Bdiscord) messageCreate(s *discordgo.Session, m *discordgo.MessageCreate) {
++	if rmsg := b.receiveMessage(s, m); rmsg != nil {
++		b.Remote <- *rmsg
++	}
++}
++
++func (b *Bdiscord) receiveMessage(s *discordgo.Session, m *discordgo.MessageCreate) *config.Message {
+ 	if m.GuildID != b.guildID {
+ 		b.Log.Debugf("Ignoring messageCreate because it originates from a different guild")
+-		return
++		return nil
+ 	}
+ 
+ 	// not relay our own messages
+ 	if m.Author.Username == b.nick {
+-		return
++		return nil
+ 	}
+ 	// if using webhooks, do not relay if it's ours
+ 	if m.Author.Bot && b.transmitter.HasWebhook(m.Author.ID) {
+-		return
++		return nil
+ 	}
+ 
+ 	switch m.Type {
+ 	case discordgo.MessageTypeThreadCreated, discordgo.MessageTypeThreadStarterMessage:
+-		return
++		return nil
+ 	case discordgo.MessageTypeChannelPinnedMessage:
+ 		b.handlePinNotice(m.Message)
+-		return
++		return nil
+ 	}
+ 
+ 	rmsg := config.Message{Account: b.Account, Avatar: "https://cdn.discordapp.com/avatars/" + m.Author.ID + "/" + m.Author.Avatar + ".jpg", UserID: "@" + m.Author.Username, ID: m.ID, Extra: make(map[string][]any)} // here we use .jpg over .webp for wider support across bridges and clients in general. discord automatically converts as needed anyhow.
+@@ -238,7 +244,7 @@ func (b *Bdiscord) messageCreate(s *discordgo.Session, m *discordgo.MessageCreat
+ 
+ 	// no empty messages
+ 	if rmsg.Text == "" && len(m.Attachments) == 0 {
+-		return
++		return nil
+ 	}
+ 
+ 	if thread != nil && rmsg.Channel != "" {
+@@ -256,7 +262,7 @@ func (b *Bdiscord) messageCreate(s *discordgo.Session, m *discordgo.MessageCreat
+ 	b.Log.Debugf("<= Sending message from %s on %s to gateway", m.Author.Username, b.Account)
+ 	b.Log.Debugf("<= Message is %#v", rmsg)
+ 
+-	b.Remote <- rmsg
++	return &rmsg
+ }
+ 
+ func (b *Bdiscord) memberUpdate(s *discordgo.Session, m *discordgo.GuildMemberUpdate) {
+diff --git a/bridge/slack/catchup.go b/bridge/slack/catchup.go
+new file mode 100644
+index 0000000..2558448
+--- /dev/null
++++ b/bridge/slack/catchup.go
+@@ -0,0 +1,214 @@
++package bslack
++
++import (
++	"cmp"
++	"encoding/json"
++	"fmt"
++	"net/http"
++	"net/url"
++	"slices"
++	"strconv"
++	"time"
++
++	"github.com/matterbridge-org/matterbridge/bridge/config"
++	"github.com/slack-go/slack"
++)
++
++const historyPageSize = 200
++
++func timestamp(t time.Time) string {
++	return fmt.Sprintf("%d.%06d", t.Unix(), t.Nanosecond()/int(time.Microsecond))
++}
++
++func (b *Bslack) CatchUp(since time.Time) {
++	b.setActingBotID()
++
++	var (
++		missed     []slack.Message
++		channelIDs []string
++	)
++
++	for _, channel := range b.Channels {
++		info, err := b.channels.getChannel(channel.Name)
++		if err != nil {
++			b.Log.Errorf("Could not catch up on a channel: %s", err)
++			continue
++		}
++
++		channelIDs = append(channelIDs, info.ID)
++
++		messages, err := b.messagesAfter(info.ID, timestamp(since))
++		if err != nil {
++			b.Log.Errorf("Could not catch up on channel %s: %s", info.ID, err)
++		}
++
++		missed = append(missed, messages...)
++	}
++
++	slices.SortFunc(missed, func(a, b slack.Message) int { return cmp.Compare(a.Timestamp, b.Timestamp) })
++
++	for i := range missed {
++		msg := &missed[i].Msg
++		if msg.SubType == deleted || b.skipMessageEvent(msg, nil) {
++			continue
++		}
++
++		rmsg, err := b.handleMessage(msg, msg.Channel, false)
++		if err != nil {
++			b.Log.Errorf("Could not catch up on message %s: %s", msg.Timestamp, err)
++			continue
++		}
++
++		rmsg.Avatar = b.users.getAvatar(rmsg.UserID)
++		rmsg.Extra[config.ExtraCatchUp] = []any{true}
++		b.Remote <- *rmsg
++	}
++
++	if b.GetBool("Pins") {
++		for _, channelID := range channelIDs {
++			b.catchUpPins(channelID, since)
++		}
++	}
++}
++
++func (b *Bslack) catchUpPins(channelID string, since time.Time) {
++	pins, err := b.listPins(channelID)
++	if err != nil {
++		b.Log.Errorf("Could not catch up on the pins of channel %s: %s", channelID, err)
++		return
++	}
++
++	for _, pin := range slices.Backward(pins) {
++		if pin.Created < since.Unix() || pin.CreatedBy == b.actingUserID || pin.Message.Timestamp == "" {
++			continue
++		}
++
++		rmsg, err := b.pinMessage(channelID, pin.Message.Timestamp, config.EventPinAdd)
++		if err != nil {
++			b.Log.Errorf("Could not relay pin: %s", err)
++			continue
++		}
++
++		b.Remote <- *rmsg
++	}
++}
++
++type pin struct {
++	Created   int64  `json:"created"`
++	CreatedBy string `json:"created_by"`
++	Message   struct {
++		Timestamp string `json:"ts"`
++	} `json:"message"`
++}
++
++// slack.Client.ListPins leaves out who added a pin and when.
++func (b *Bslack) listPins(channelID string) ([]pin, error) {
++	for {
++		resp, err := http.PostForm(apiURL+"pins.list", url.Values{"token": {b.GetString(tokenConfig)}, "channel": {channelID}})
++		if err != nil {
++			return nil, err
++		}
++
++		var result struct {
++			slack.SlackResponse
++
++			Items []pin `json:"items"`
++		}
++
++		if resp.StatusCode == http.StatusTooManyRequests {
++			seconds, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
++			err = &slack.RateLimitedError{RetryAfter: time.Duration(max(seconds, 1)) * time.Second}
++		} else {
++			err = json.NewDecoder(resp.Body).Decode(&result)
++		}
++
++		resp.Body.Close()
++
++		if err == nil {
++			return result.Items, result.Err()
++		}
++
++		if err = handleRateLimit(b.Log, err); err != nil {
++			return nil, err
++		}
++	}
++}
++
++func (b *Bslack) messagesAfter(channelID, after string) ([]slack.Message, error) {
++	var messages []slack.Message
++
++	params := slack.GetConversationHistoryParameters{
++		ChannelID: channelID, Oldest: timestamp(time.Now().Add(-config.CatchUpLimit)), Limit: historyPageSize,
++	}
++
++	for {
++		page, err := b.sc.GetConversationHistory(&params)
++		if err != nil {
++			if err = handleRateLimit(b.Log, err); err != nil {
++				return messages, err
++			}
++
++			continue
++		}
++
++		for i := range page.Messages {
++			message := page.Messages[i]
++			message.Channel = channelID
++
++			if message.Timestamp > after {
++				messages = append(messages, message)
++			}
++
++			if message.LatestReply <= after {
++				continue
++			}
++
++			replies, err := b.repliesAfter(channelID, message.Timestamp, after)
++			messages = append(messages, replies...)
++
++			if err != nil {
++				return messages, err
++			}
++		}
++
++		if !page.HasMore {
++			return messages, nil
++		}
++
++		params.Cursor = page.ResponseMetaData.NextCursor
++	}
++}
++
++func (b *Bslack) repliesAfter(channelID, parentID, after string) ([]slack.Message, error) {
++	var replies []slack.Message
++
++	params := slack.GetConversationRepliesParameters{
++		ChannelID: channelID, Timestamp: parentID, Oldest: after, Limit: historyPageSize,
++	}
++
++	for {
++		page, more, cursor, err := b.sc.GetConversationReplies(&params)
++		if err != nil {
++			if err = handleRateLimit(b.Log, err); err != nil {
++				return replies, err
++			}
++
++			continue
++		}
++
++		for i := range page {
++			page[i].Channel = channelID
++
++			// conversations.replies always includes the first message.
++			if page[i].Timestamp > after && page[i].Timestamp != parentID && page[i].SubType != slack.MsgSubTypeThreadBroadcast {
++				replies = append(replies, page[i])
++			}
++		}
++
++		if !more {
++			return replies, nil
++		}
++
++		params.Cursor = cursor
++	}
++}
+diff --git a/bridge/slack/handlers.go b/bridge/slack/handlers.go
+index f0eef49..7a5f758 100644
+--- a/bridge/slack/handlers.go
++++ b/bridge/slack/handlers.go
+@@ -50,12 +50,21 @@ func (b *Bslack) handleSlack() {
+ func (b *Bslack) handleSlackClientEAPI(messages chan *config.Message) {
+ 	b.Log.Warn("Socket mode Events API is currently WORK IN PROGRESS")
+ 
++	var (
++		connected      bool
++		disconnectedAt time.Time
++	)
++
+ 	for sockEvt := range b.smc.Events {
+ 		b.Log.Debugf("== Received socket event: %#v", sockEvt)
+ 
+ 		switch sockEvt.Type {
+ 		case socketmode.EventTypeConnecting:
+ 			b.Log.Info("Connecting to Slack with socket mode")
++
++			if disconnectedAt.IsZero() {
++				disconnectedAt = time.Now()
++			}
+ 		case socketmode.EventTypeConnectionError:
+ 			b.Log.Error("Socket mode connection failed")
+ 		case socketmode.EventTypeConnected:
+@@ -70,6 +79,12 @@ func (b *Bslack) handleSlackClientEAPI(messages chan *config.Message) {
+ 			b.actingBotID = si.BotID
+ 			b.channels.populateChannels(true)
+ 			b.users.populateUsers(true)
++
++			if connected {
++				go b.CatchUp(config.CatchUpStart(disconnectedAt))
++			}
++
++			connected, disconnectedAt = true, time.Time{}
+ 		case socketmode.EventTypeHello:
+ 			appID := sockEvt.Request.ConnectionInfo.AppID
+ 			b.Log.Debugf("Hello received, AppID %v", appID)
+diff --git a/gateway/gateway.go b/gateway/gateway.go
+index 3c80e52..c7752f2 100644
+--- a/gateway/gateway.go
++++ b/gateway/gateway.go
+@@ -44,6 +44,8 @@ type BrMsgID struct {
+ 	ChannelID string
+ }
+ 
++const messageCacheSize = 5000
++
+ const apiProtocol = "api"
+ const ircProtocol = "irc"
+ 
+@@ -129,8 +131,8 @@ func (gw *Gateway) FindCanonicalMsgID(protocol string, mID string) string {
+ func New(rootLogger *logrus.Logger, cfg *config.Gateway, r *Router) *Gateway {
+ 	logger := rootLogger.WithFields(logrus.Fields{"prefix": "gateway"})
+ 
+-	cache, _ := lru.New[string, []*BrMsgID](5000)
+-	origins, _ := lru.New[string, string](5000)
++	cache, _ := lru.New[string, []*BrMsgID](messageCacheSize)
++	origins, _ := lru.New[string, string](messageCacheSize)
+ 	reactions, _ := lru.New[string, *reactionState](5000)
+ 	gw := &Gateway{
+ 		Channels:  make(map[string]*config.ChannelInfo),
+diff --git a/gateway/router.go b/gateway/router.go
+index e69229f..f7f7074 100644
+--- a/gateway/router.go
++++ b/gateway/router.go
+@@ -21,6 +21,7 @@ type Router struct {
+ 	MattermostPlugin chan config.Message
+ 
+ 	logger *logrus.Entry
++	store  *messageStore
+ }
+ 
+ // NewRouter initializes a new Matterbridge router for the specified configuration and
+@@ -36,6 +37,16 @@ func NewRouter(rootLogger *logrus.Logger, cfg config.Config, bridgeMap map[strin
+ 		Gateways:         make(map[string]*Gateway),
+ 		logger:           logger,
+ 	}
++
++	if path := cfg.BridgeValues().General.MessageStore; path != "" {
++		store, err := openMessageStore(path)
++		if err != nil {
++			return nil, err
++		}
++
++		r.store = store
++	}
++
+ 	sgw := samechannel.New(cfg)
+ 	gwconfigs := append(sgw.GetConfig(), cfg.BridgeValues().Gateway...)
+ 
+@@ -52,6 +63,10 @@ func NewRouter(rootLogger *logrus.Logger, cfg config.Config, bridgeMap map[strin
+ 			return nil, fmt.Errorf("Gateway with name %s already exists", entry.Name)
+ 		}
+ 		r.Gateways[entry.Name] = New(rootLogger, entry, r)
++
++		if err := r.Gateways[entry.Name].loadMessages(); err != nil {
++			return nil, err
++		}
+ 	}
+ 	return r, nil
+ }
+@@ -106,6 +121,7 @@ func (r *Router) Start() error {
+ 			}
+ 		}
+ 	}
++	r.catchUp(m)
+ 	go r.handleReceive()
+ 	//go r.updateChannelMembers()
+ 	return nil
+@@ -150,6 +166,9 @@ func (r *Router) handleReceive() {
+ 			if gw.ignoreMessage(&msg) {
+ 				continue
+ 			}
++			if msg.Extra[config.ExtraCatchUp] != nil && gw.Messages.Contains(msg.Protocol+" "+msg.ID) {
++				continue
++			}
+ 			msg.Timestamp = time.Now()
+ 			gw.modifyMessage(&msg)
+ 
+@@ -175,8 +194,7 @@ func (r *Router) handleReceive() {
+ 				// This is necessary as msgIDs will change if a bridge returns
+ 				// a different ID in response to edits.
+ 				if !exists {
+-					gw.Messages.Add(msg.Protocol+" "+msg.ID, msgIDs)
+-					gw.Origins.Add(msg.Protocol+" "+msg.ID, getChannelID(&msg))
++					gw.addMessage(msg.Protocol+" "+msg.ID, getChannelID(&msg), msgIDs)
+ 				}
+ 			}
+ 		}
+diff --git a/gateway/store.go b/gateway/store.go
+new file mode 100644
+index 0000000..cc8ed94
+--- /dev/null
++++ b/gateway/store.go
+@@ -0,0 +1,136 @@
++package gateway
++
++import (
++	"database/sql"
++	"encoding/json"
++	"fmt"
++	"slices"
++	"time"
++
++	"github.com/matterbridge-org/matterbridge/bridge"
++	"github.com/matterbridge-org/matterbridge/bridge/config"
++	_ "modernc.org/sqlite"
++)
++
++type messageStore struct {
++	db *sql.DB
++}
++
++type storedCopy struct {
++	Account string `json:"account"`
++	Channel string `json:"channel"`
++	ID      string `json:"id"`
++}
++
++func openMessageStore(path string) (*messageStore, error) {
++	db, err := sql.Open("sqlite", path)
++	if err != nil {
++		return nil, fmt.Errorf("could not open message store: %w", err)
++	}
++
++	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS messages (
++		gateway TEXT NOT NULL, id TEXT NOT NULL, origin TEXT NOT NULL, copies TEXT NOT NULL, time INTEGER NOT NULL,
++		PRIMARY KEY (gateway, id)
++	)`)
++	if err != nil {
++		return nil, fmt.Errorf("could not create message store: %w", err)
++	}
++
++	return &messageStore{db: db}, nil
++}
++
++func (gw *Gateway) addMessage(id, origin string, copies []*BrMsgID) {
++	gw.Messages.Add(id, copies)
++	gw.Origins.Add(id, origin)
++
++	if gw.Router.store == nil {
++		return
++	}
++
++	stored := make([]storedCopy, 0, len(copies))
++	for _, c := range copies {
++		stored = append(stored, storedCopy{Account: c.br.Account, Channel: c.ChannelID, ID: c.ID})
++	}
++
++	data, err := json.Marshal(stored)
++	if err == nil {
++		_, err = gw.Router.store.db.Exec("INSERT OR REPLACE INTO messages VALUES (?, ?, ?, ?, ?)",
++			gw.Name, id, origin, data, time.Now().Unix())
++	}
++
++	if err != nil {
++		gw.logger.Errorf("Could not store message %s: %s", id, err)
++	}
++}
++
++func (gw *Gateway) loadMessages() error {
++	if gw.Router.store == nil {
++		return nil
++	}
++
++	db := gw.Router.store.db
++
++	_, err := db.Exec(`DELETE FROM messages WHERE gateway = ?1 AND rowid NOT IN
++		(SELECT rowid FROM messages WHERE gateway = ?1 ORDER BY rowid DESC LIMIT ?2)`, gw.Name, messageCacheSize)
++	if err != nil {
++		return fmt.Errorf("could not prune message store: %w", err)
++	}
++
++	rows, err := db.Query("SELECT id, origin, copies FROM messages WHERE gateway = ? ORDER BY rowid", gw.Name)
++	if err != nil {
++		return fmt.Errorf("could not read message store: %w", err)
++	}
++	defer rows.Close()
++
++	for rows.Next() {
++		var (
++			id, origin string
++			data       []byte
++			stored     []storedCopy
++		)
++
++		if err := rows.Scan(&id, &origin, &data); err != nil {
++			return fmt.Errorf("could not read stored message: %w", err)
++		}
++
++		if err := json.Unmarshal(data, &stored); err != nil {
++			return fmt.Errorf("could not parse stored message %s: %w", id, err)
++		}
++
++		copies := make([]*BrMsgID, 0, len(stored))
++		for _, c := range stored {
++			copies = append(copies, &BrMsgID{br: gw.Bridges[c.Account], ID: c.ID, ChannelID: c.Channel})
++		}
++
++		copies = slices.DeleteFunc(copies, func(c *BrMsgID) bool { return c.br == nil })
++
++		gw.Messages.Add(id, copies)
++		gw.Origins.Add(id, origin)
++	}
++
++	return rows.Err()
++}
++
++func (r *Router) catchUp(bridges map[string]*bridge.Bridge) {
++	if r.store == nil {
++		return
++	}
++
++	var last int64
++
++	err := r.store.db.QueryRow("SELECT COALESCE(MAX(time), 0) FROM messages").Scan(&last)
++	if err != nil {
++		r.logger.Errorf("Could not get the time of the last message: %s", err)
++		return
++	}
++
++	if last == 0 {
++		return
++	}
++
++	for _, br := range bridges {
++		if b, ok := br.Bridger.(bridge.CatchUpper); ok {
++			go b.CatchUp(config.CatchUpStart(time.Unix(last, 0)))
++		}
++	}
++}

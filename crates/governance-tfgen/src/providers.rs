@@ -227,33 +227,6 @@ pub const POSTHOG: Provider = Provider {
     vars: &[Var::sensitive("posthog_token")],
 };
 
-pub const SYNAPSE: Provider = Provider {
-    name: "synapse",
-    source: "thesuperrl/synapse",
-    version: "0.2.0",
-    config: Some(|| {
-        json!({
-            "homeserver_url": "${var.matrix_homeserver_url}",
-            "domain": "${var.matrix_domain}",
-            "admin_token": "${var.matrix_admin_token}",
-            "bridge_command_room_id": "${var.matrix_bridge_command_room_id}",
-            "slack_team_id": services::SLACK.account,
-            "slack_relay_login_id": "${var.matrix_slack_relay_login_id}",
-        })
-    }),
-    vars: &[
-        Var::default("matrix_homeserver_url", services::MATRIX.base_url),
-        Var::default("matrix_domain", services::MATRIX.account),
-        Var::sensitive("matrix_admin_token"),
-        Var::default("matrix_bridge_command_room_id", "").described(
-            "Optional Matrix room ID for !discord create-portal when a portal is missing.",
-        ),
-        Var::default("matrix_slack_relay_login_id", "").described(
-            "mautrix-slack relay login ID from `list-logins` after `login app` in @slack",
-        ),
-    ],
-};
-
 pub const GOOGLEPLAY: Provider = Provider {
     name: "googleplay",
     source: "registry.terraform.io/Oliver-Binns/googleplay",

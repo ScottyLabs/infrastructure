@@ -1,0 +1,685 @@
+diff --git a/bridge/config/config.go b/bridge/config/config.go
+index 6d99a9e..05b9781 100644
+--- a/bridge/config/config.go
++++ b/bridge/config/config.go
+@@ -144,6 +144,7 @@ type FileInfo struct {
+ 	Avatar   bool
+ 	SHA      string
+ 	NativeID string
++	Link     string // URL of the original message
+ }
+ 
+ var errFileCast = errors.New("failed to cast config.FileInfo")
+diff --git a/bridge/discord/handlers.go b/bridge/discord/handlers.go
+index 92e6978..6295457 100644
+--- a/bridge/discord/handlers.go
++++ b/bridge/discord/handlers.go
+@@ -246,41 +246,17 @@ func (b *Bdiscord) messageCreate(s *discordgo.Session, m *discordgo.MessageCreat
+ 		rmsg.ID = joinMessageID(thread.ID, m.ID)
+ 	}
+ 
+-	// if no attachments, send the message as-is
+-	if len(m.Attachments) == 0 {
+-		b.Log.Debugf("<= Sending message from %s on %s to gateway", m.Author.Username, b.Account)
+-		b.Log.Debugf("<= Message is %#v", rmsg)
+-
+-		b.Remote <- rmsg
+-
+-		return
++	for _, attach := range m.Attachments {
++		rmsg.Extra["file"] = append(rmsg.Extra["file"], config.FileInfo{
++			Name: attach.Filename, URL: attach.URL, Size: int64(attach.Size), NativeID: attach.ID,
++			Link: "https://discord.com/channels/" + m.GuildID + "/" + m.ChannelID + "/" + m.ID,
++		})
+ 	}
+ 
+-	// We process attachments last, after all pre-processing is done
+-	// Perform the operations in the background, so we can process other
+-	// messages while we download the attachments.
+-	go func() {
+-		count := 0
+-		for _, attach := range m.Attachments {
+-			err := b.AddAttachmentFromURL(&rmsg, attach.Filename, attach.ID, "", attach.URL)
+-			if err != nil {
+-				b.Log.WithError(err).Warnf("Failed to download attachment %s", attach.Filename)
+-				continue
+-			}
+-
+-			count += 1
+-		}
+-
+-		if rmsg.Text == "" && count == 0 {
+-			b.Log.Warnf("Skipping message because there is no text and file uploads all failed")
+-			return
+-		}
+-
+-		b.Log.Debugf("<= Sending message attachments from %s on %s to gateway", m.Author.Username, b.Account)
+-		b.Log.Debugf("<= Message is %#v", rmsg)
++	b.Log.Debugf("<= Sending message from %s on %s to gateway", m.Author.Username, b.Account)
++	b.Log.Debugf("<= Message is %#v", rmsg)
+ 
+-		b.Remote <- rmsg
+-	}()
++	b.Remote <- rmsg
+ }
+ 
+ func (b *Bdiscord) memberUpdate(s *discordgo.Session, m *discordgo.GuildMemberUpdate) {
+diff --git a/bridge/discord/transmitter/transmitter.go b/bridge/discord/transmitter/transmitter.go
+index ad163f6..f6e4931 100644
+--- a/bridge/discord/transmitter/transmitter.go
++++ b/bridge/discord/transmitter/transmitter.go
+@@ -78,24 +78,23 @@ func (t *Transmitter) Send(channelID string, threadID string, params *discordgo.
+ }
+ 
+ // Edit will edit a message in a channel, if possible.
+-func (t *Transmitter) Edit(channelID string, threadID string, messageID string, params *discordgo.WebhookParams) error {
++func (t *Transmitter) Edit(channelID string, threadID string, messageID string, edit *discordgo.WebhookEdit) (*discordgo.Message, error) {
+ 	wh := t.getWebhook(channelID)
+ 
+ 	if wh == nil {
+-		return ErrWebhookNotFound
++		return nil, ErrWebhookNotFound
+ 	}
+ 
+-	uri := discordgo.EndpointWebhookToken(wh.ID, wh.Token) + "/messages/" + messageID
+ 	if threadID != "" {
+-		uri += "?thread_id=" + threadID
++		messageID += "?thread_id=" + threadID
+ 	}
+ 
+-	_, err := t.session.RequestWithBucketID("PATCH", uri, params, discordgo.EndpointWebhookToken("", ""))
++	msg, err := t.session.WebhookMessageEdit(wh.ID, wh.Token, messageID, edit)
+ 	if err != nil {
+-		return err
++		return nil, fmt.Errorf("edit failed: %w", err)
+ 	}
+ 
+-	return nil
++	return msg, nil
+ }
+ 
+ // HasWebhook checks whether the transmitter is using a particular webhook.
+diff --git a/bridge/discord/webhook.go b/bridge/discord/webhook.go
+index b8ca5c8..f3ba9f7 100644
+--- a/bridge/discord/webhook.go
++++ b/bridge/discord/webhook.go
+@@ -3,6 +3,7 @@ package bdiscord
+ import (
+ 	"bytes"
+ 	"regexp"
++	"strconv"
+ 	"strings"
+ 
+ 	"github.com/bwmarrin/discordgo"
+@@ -92,11 +93,15 @@ func (b *Bdiscord) webhookSend(msg *config.Message, channelID string, threadID s
+ 		msg.Avatar = b.maybeGetLocalAvatar(msg)
+ 	}
+ 
+-	var files []*discordgo.File
++	var (
++		files   []*discordgo.File
++		fileIDs []string
++	)
+ 
+ 	for _, fi := range *msg.GetFileInfos(b.Log) {
+ 		if fi.Data != nil {
+ 			files = append(files, &discordgo.File{Name: fi.Name, Reader: bytes.NewReader(*fi.Data)})
++			fileIDs = append(fileIDs, fi.NativeID)
+ 		}
+ 	}
+ 
+@@ -127,6 +132,10 @@ func (b *Bdiscord) webhookSend(msg *config.Message, channelID string, threadID s
+ 		}
+ 
+ 		ids = append(ids, res.ID)
++
++		count := len(params.Files)
++		b.cacheFileCopies(res, fileIDs[:count])
++		fileIDs = fileIDs[count:]
+ 	}
+ 
+ 	return strings.Join(ids, ";"), nil
+@@ -140,6 +149,88 @@ func webhookUsername(name string) string {
+ 	return string(runes[:min(len(runes), maxUsernameLength)])
+ }
+ 
++func (b *Bdiscord) editFiles(msg *config.Message, channelID, threadID string, messages []*discordgo.Message) error {
++	var (
++		added    []*discordgo.File
++		addedIDs []string
++	)
++
++	kept := make([][]*discordgo.MessageAttachment, len(messages))
++	last := len(messages) - 1
++
++	for _, fi := range *msg.GetFileInfos(b.Log) {
++		if fi.Data != nil && !b.keepFile(messages, kept, fi.NativeID) {
++			added = append(added, &discordgo.File{Name: fi.Name, Reader: bytes.NewReader(*fi.Data)})
++			addedIDs = append(addedIDs, fi.NativeID)
++		}
++	}
++
++	if space := maxFiles - len(kept[last]); len(added) > space {
++		b.Log.Errorf("Could not add %d files to a message that already has %d", len(added), len(kept[last]))
++		added = added[:space]
++	}
++
++	for i, message := range messages {
++		edit := discordgo.WebhookEdit{AllowedMentions: b.getAllowedMentions()}
++		if i == last {
++			edit.Files = added
++		}
++
++		if len(kept[i]) == len(message.Attachments) && len(edit.Files) == 0 {
++			continue
++		}
++
++		attachments := append([]*discordgo.MessageAttachment{}, kept[i]...)
++		for index, file := range edit.Files {
++			attachments = append(attachments, &discordgo.MessageAttachment{ID: strconv.Itoa(index), Filename: file.Name})
++		}
++
++		edit.Attachments = &attachments
++
++		edited, err := b.transmitter.Edit(channelID, threadID, message.ID, &edit)
++		if err != nil {
++			return err
++		}
++
++		b.cacheFileCopies(edited, addedIDs[:len(edit.Files)])
++	}
++
++	return nil
++}
++
++func fileCopyKey(messageID, fileID string) string {
++	return "file_copy" + messageID + "/" + fileID
++}
++
++func (b *Bdiscord) cacheFileCopies(message *discordgo.Message, fileIDs []string) {
++	first := len(message.Attachments) - len(fileIDs)
++	if first < 0 {
++		return
++	}
++
++	for i, attachment := range message.Attachments[first:] {
++		b.cache.Add(fileCopyKey(message.ID, fileIDs[i]), attachment.ID)
++	}
++}
++
++func (b *Bdiscord) keepFile(messages []*discordgo.Message, kept [][]*discordgo.MessageAttachment, fileID string) bool {
++	for i, message := range messages {
++		copyID, ok := b.cache.Get(fileCopyKey(message.ID, fileID))
++		if !ok {
++			continue
++		}
++
++		for _, attachment := range message.Attachments {
++			if attachment.ID == copyID {
++				kept[i] = append(kept[i], attachment)
++				return true
++			}
++		}
++	}
++
++	return false
++}
++
+ func (b *Bdiscord) handleEventWebhook(msg *config.Message, channelID string, threadID string) (string, error) {
+ 	// skip events
+ 	if msg.Event != "" &&
+@@ -168,19 +259,25 @@ func (b *Bdiscord) handleEventWebhook(msg *config.Message, channelID string, thr
+ 			msgParts = append(msgParts, "((obsoleted by edit))")
+ 		}
+ 		b.Log.Debugf("Editing webhook message")
+-		var editErr error = nil
++		var editErr error
++		messages := make([]*discordgo.Message, len(msgIds))
+ 		for i := range msgParts {
+ 			// In case of split-messages where some parts remain the same (i.e. only a typo-fix in a huge message), this causes some noop-updates.
+ 			// TODO: Optimize away noop-updates of un-edited messages
+-			editErr = b.transmitter.Edit(channelID, threadID, msgIds[i], &discordgo.WebhookParams{
+-				Content:         msgParts[i],
+-				Username:        msg.Username,
++			messages[i], editErr = b.transmitter.Edit(channelID, threadID, msgIds[i], &discordgo.WebhookEdit{
++				Content:         &msgParts[i],
+ 				AllowedMentions: b.getAllowedMentions(),
+ 			})
+ 			if editErr != nil {
+ 				break
+ 			}
+ 		}
++		if editErr == nil {
++			err := b.editFiles(msg, channelID, threadID, messages)
++			if err != nil {
++				b.Log.Errorf("Could not edit the files of a message: %s", err)
++			}
++		}
+ 		if editErr == nil {
+ 			return msg.ID, nil
+ 		}
+diff --git a/bridge/slack/files.go b/bridge/slack/files.go
+new file mode 100644
+index 0000000..baa6dc6
+--- /dev/null
++++ b/bridge/slack/files.go
+@@ -0,0 +1,253 @@
++package bslack
++
++import (
++	"bytes"
++	"context"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"io"
++	"net/http"
++	"net/url"
++	"slices"
++	"strings"
++	"time"
++
++	"github.com/matterbridge-org/matterbridge/bridge/config"
++	"github.com/slack-go/slack"
++)
++
++const (
++	uploadTimeout = 5 * time.Minute
++	deleted       = "tombstone"
++)
++
++var (
++	apiURL = slack.APIURL
++
++	errFileRequest = errors.New("file request failed")
++)
++
++func openFile(ctx context.Context, fi *config.FileInfo) (io.ReadCloser, int64, error) {
++	if fi.Data != nil {
++		return io.NopCloser(bytes.NewReader(*fi.Data)), int64(len(*fi.Data)), nil
++	}
++
++	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fi.URL, nil)
++	if err != nil {
++		return nil, 0, err
++	}
++
++	resp, err := http.DefaultClient.Do(req)
++	if err != nil {
++		return nil, 0, err
++	}
++
++	if resp.StatusCode != http.StatusOK || resp.ContentLength < 0 {
++		resp.Body.Close()
++		return nil, 0, fmt.Errorf("%w: download returned %s with length %d", errFileRequest, resp.Status, resp.ContentLength)
++	}
++
++	// Discord's attachment size can be wrong.
++	return resp.Body, resp.ContentLength, nil
++}
++
++func (b *Bslack) uploadFile(fi *config.FileInfo) (string, error) {
++	ctx, cancel := context.WithTimeout(context.Background(), uploadTimeout)
++	defer cancel()
++
++	content, size, err := openFile(ctx, fi)
++	if err != nil {
++		return "", err
++	}
++	defer content.Close()
++
++	upload, err := b.sc.GetUploadURLExternalContext(ctx, slack.GetUploadURLExternalParameters{
++		FileName: fi.Name, FileSize: int(size),
++	})
++	if err != nil {
++		return "", err
++	}
++
++	req, err := http.NewRequestWithContext(ctx, http.MethodPost, upload.UploadURL, content)
++	if err != nil {
++		return "", err
++	}
++
++	req.ContentLength = size
++
++	resp, err := http.DefaultClient.Do(req)
++	if err != nil {
++		return "", err
++	}
++	defer resp.Body.Close()
++
++	if resp.StatusCode != http.StatusOK {
++		return "", fmt.Errorf("%w: upload returned %s", errFileRequest, resp.Status)
++	}
++
++	return upload.FileID, nil
++}
++
++func (b *Bslack) uploadFiles(msg *config.Message, files []*config.FileInfo) []slack.FileSummary {
++	var uploaded []slack.FileSummary
++
++	for _, fi := range files {
++		id, err := b.uploadFile(fi)
++		if err != nil {
++			b.Log.Errorf("Could not upload %s: %s", fi.Name, err)
++			msg.Text = strings.TrimSpace(msg.Text + "\n" + fi.Name + ": " + fi.Link)
++
++			continue
++		}
++
++		b.cache.Add(fileCopyKey(fi), id)
++
++		uploaded = append(uploaded, slack.FileSummary{ID: id, Title: fi.Name})
++	}
++
++	return uploaded
++}
++
++func (b *Bslack) completeUpload(files []slack.FileSummary, channelID string, msg *config.Message) error {
++	list, err := json.Marshal(files)
++	if err != nil {
++		return err
++	}
++
++	// Slack can announce the files before this request returns.
++	for _, file := range files {
++		b.cache.Add("file"+file.ID, time.Now())
++	}
++
++	form := url.Values{"token": {b.GetString(tokenConfig)}, "files": {string(list)}}
++
++	if channelID != "" {
++		form.Set("channel_id", channelID)
++
++		for key, value := range map[string]string{
++			"thread_ts": msg.ParentID, "username": msg.Username, "icon_url": msg.Avatar,
++		} {
++			if value != "" {
++				form.Set(key, value)
++			}
++		}
++
++		if _, blocks := b.messageBlocks(msg); len(blocks) > 0 {
++			content, err := json.Marshal(blocks)
++			if err != nil {
++				return err
++			}
++
++			form.Set("blocks", string(content))
++		}
++	}
++
++	resp, err := http.PostForm(apiURL+"files.completeUploadExternal", form)
++	if err != nil {
++		return err
++	}
++	defer resp.Body.Close()
++
++	var result slack.SlackResponse
++
++	err = json.NewDecoder(resp.Body).Decode(&result)
++	if err != nil {
++		return err
++	}
++
++	return result.Err()
++}
++
++func addFileComments(msg *config.Message, files []*config.FileInfo) {
++	text := msg.Text
++
++	for _, fi := range files {
++		if fi.Comment != "" && fi.Comment != text {
++			msg.Text = strings.TrimSpace(msg.Text + "\n" + fi.Comment)
++		}
++	}
++}
++
++func (b *Bslack) sendFiles(msg *config.Message, channelInfo *slack.Channel) (string, error) {
++	files := *msg.GetFileInfos(b.Log)
++	addFileComments(msg, files)
++
++	uploaded := b.uploadFiles(msg, files)
++	if len(uploaded) == 0 {
++		return b.postMessage(msg, channelInfo)
++	}
++
++	err := b.completeUpload(uploaded, channelInfo.ID, msg)
++	if err != nil {
++		return "", fmt.Errorf("could not share files: %w", err)
++	}
++
++	return b.uploadedFileMessageID(uploaded[0].ID, channelInfo.ID), nil
++}
++
++func fileCopyKey(fi *config.FileInfo) string {
++	return "file_copy" + fi.Link + "/" + fi.NativeID
++}
++
++func (b *Bslack) editFiles(msg *config.Message, channelID string) ([]slack.MsgOption, error) {
++	files := *msg.GetFileInfos(b.Log)
++	addFileComments(msg, files)
++
++	message, err := b.getMessage(channelID, msg.ID)
++	if err != nil {
++		return nil, err
++	}
++
++	var current []slack.File
++
++	for i := range message.Files {
++		if message.Files[i].Mode != deleted {
++			current = append(current, message.Files[i])
++		}
++	}
++
++	ids := []string{}
++
++	var added []*config.FileInfo
++
++	remaining := append([]slack.File(nil), current...)
++
++	for _, fi := range files {
++		id, _ := b.cache.Get(fileCopyKey(fi))
++		index := slices.IndexFunc(remaining, func(file slack.File) bool { return file.ID == id })
++		if index < 0 {
++			added = append(added, fi)
++			continue
++		}
++
++		ids = append(ids, remaining[index].ID)
++		remaining = slices.Delete(remaining, index, index+1)
++	}
++
++	uploaded := b.uploadFiles(msg, added)
++	if len(uploaded) == 0 && len(remaining) == 0 {
++		return nil, nil
++	}
++
++	if len(uploaded) > 0 {
++		err = b.completeUpload(uploaded, "", msg)
++		if err != nil {
++			return nil, fmt.Errorf("could not add files: %w", err)
++		}
++	}
++
++	for _, file := range uploaded {
++		ids = append(ids, file.ID)
++	}
++
++	list, err := json.Marshal(ids)
++	if err != nil {
++		return nil, err
++	}
++
++	// slack.MsgOptionFileIDs can't remove the last file.
++	return []slack.MsgOption{slack.UnsafeMsgOptionEndpoint(apiURL+"chat.update", func(form url.Values) {
++		form.Set("file_ids", string(list))
++	})}, nil
++}
+diff --git a/bridge/slack/handlers.go b/bridge/slack/handlers.go
+index 3c50bbc..02f1a7f 100644
+--- a/bridge/slack/handlers.go
++++ b/bridge/slack/handlers.go
+@@ -448,6 +448,11 @@ func (b *Bslack) handleMessage(msg *slack.Msg, channel string, edited bool) (*co
+ 
+ 	b.handleAttachments(msg, rmsg)
+ 
++	if len(msg.Files) > 0 && len(rmsg.Extra["file"]) == 0 && rmsg.Text == "" {
++		rmsg.Event, rmsg.Text = config.EventMsgDelete, config.EventMsgDelete
++		return rmsg, nil
++	}
++
+ 	// Verify that we have the right information and the message
+ 	// is well-formed before sending it out to the router.
+ 	if len(msg.Files) == 0 && (rmsg.Text == "" || rmsg.Username == "") {
+@@ -530,6 +535,10 @@ func (b *Bslack) handleAttachments(msg *slack.Msg, rmsg *config.Message) {
+ 
+ 	// If we have files attached, download them (in memory) and put a pointer to it in msg.Extra.
+ 	for i := range msg.Files {
++		if msg.Files[i].Mode == deleted {
++			continue
++		}
++
+ 		// keep reference in cache on which channel we added this file
+ 		b.cache.Add(cfileDownloadChannel+msg.Files[i].ID, msg.Channel)
+ 		if err := b.handleDownloadFile(rmsg, &msg.Files[i], false); err != nil {
+@@ -635,8 +644,6 @@ func (b *Bslack) handleGetChannelMembers(rmsg *config.Message) bool {
+ func (b *Bslack) fileCached(file *slack.File) bool {
+ 	if ts, ok := b.cache.Get("file" + file.ID); ok && time.Since(ts.(time.Time)) < time.Minute {
+ 		return true
+-	} else if ts, ok = b.cache.Get("filename" + file.Name); ok && time.Since(ts.(time.Time)) < 10*time.Second {
+-		return true
+ 	}
+ 	return false
+ }
+diff --git a/bridge/slack/slack.go b/bridge/slack/slack.go
+index 1c253c7..f227366 100644
+--- a/bridge/slack/slack.go
++++ b/bridge/slack/slack.go
+@@ -1,7 +1,6 @@
+ package bslack
+ 
+ import (
+-	"bytes"
+ 	"context"
+ 	"errors"
+ 	"fmt"
+@@ -454,7 +453,7 @@ func (b *Bslack) sendAPI(msg config.Message) (string, error) {
+ 		// Messages that only carry other extras (e.g. Mattermost message
+ 		// attachments) are posted normally below, otherwise they'd be dropped.
+ 		if len(msg.Extra["file"]) > 0 {
+-			return b.uploadFile(&msg, channelInfo.ID)
++			return b.sendFiles(&msg, channelInfo)
+ 		}
+ 	}
+ 
+@@ -640,7 +639,13 @@ func (b *Bslack) editMessage(msg *config.Message, channelInfo *slack.Channel) (b
+ 	if msg.ID == "" {
+ 		return false, nil
+ 	}
+-	messageOptions := b.prepareMessageOptions(msg)
++
++	files, err := b.editFiles(msg, channelInfo.ID)
++	if err != nil {
++		b.Log.Errorf("Could not edit the files of a message: %s", err)
++	}
++
++	messageOptions := append(b.prepareMessageOptions(msg), files...)
+ 	for {
+ 		_, _, _, err := b.sc.UpdateMessage(channelInfo.ID, msg.ID, messageOptions...)
+ 		if err == nil {
+@@ -673,93 +678,6 @@ func (b *Bslack) postMessage(msg *config.Message, channelInfo *slack.Channel) (s
+ 	}
+ }
+ 
+-// uploadFile handles native upload of files
+-func (b *Bslack) uploadFile(msg *config.Message, channelID string) (string, error) {
+-	var messageID string
+-	for _, f := range msg.Extra["file"] {
+-		fi, ok := f.(config.FileInfo)
+-		if !ok {
+-			b.Log.Errorf("Received a file with unexpected content: %#v", f)
+-			continue
+-		}
+-		if msg.Text == fi.Comment {
+-			msg.Text = ""
+-		}
+-		// Because the result of the UploadFile is slower than the MessageEvent from slack
+-		// we can't match on the file ID yet, so we have to match on the filename too.
+-		ts := time.Now()
+-		b.Log.Debugf("Adding file %s to cache at %s with timestamp", fi.Name, ts.String())
+-		b.cache.Add("filename"+fi.Name, ts)
+-		initialComment := fmt.Sprintf("File from %s", msg.Username)
+-		if fi.Comment != "" {
+-			initialComment += fmt.Sprintf(" with comment: %s", fi.Comment)
+-		}
+-		fileID, err := b.uploadFileV2(fi, channelID, initialComment, msg.ParentID)
+-		if err != nil {
+-			b.Log.Errorf("UploadFileV2 error %#v", err)
+-			return "", err
+-		}
+-
+-		if id := b.uploadedFileMessageID(fileID, channelID); id != "" {
+-			messageID = id
+-		}
+-	}
+-	return messageID, nil
+-}
+-
+-// uploadFileV2 uploads the file fi to channelID like UploadFileV2 and returns
+-// its ID, but takes the three steps itself so that the file ID is cached
+-// before Slack shares the file.
+-//
+-// files.completeUploadExternal shares the file, and the resulting message
+-// event usually arrives before the call returns. With UploadFileV2 the file ID
+-// was only cached after it returned, so that event was recognized as ours by
+-// the file name alone, for 10 seconds from the start of the upload: a slow
+-// upload (a large image over a slow link) or a file name changed by Slack
+-// relayed our own upload back to the other bridges (e.g. a Mattermost image
+-// reposted in its thread as "File from ...").
+-func (b *Bslack) uploadFileV2(fi config.FileInfo, channelID, initialComment, threadTS string) (string, error) {
+-	ctx := context.Background()
+-
+-	u, err := b.sc.GetUploadURLExternalContext(ctx, slack.GetUploadURLExternalParameters{
+-		FileName: fi.Name,
+-		FileSize: len(*fi.Data),
+-	})
+-	if err != nil {
+-		return "", err
+-	}
+-
+-	err = b.sc.UploadToURL(ctx, slack.UploadToURLParameters{
+-		UploadURL: u.UploadURL,
+-		Reader:    bytes.NewReader(*fi.Data),
+-		Filename:  fi.Name,
+-	})
+-	if err != nil {
+-		return "", err
+-	}
+-
+-	// cache the ID right before the share, so that fileCached recognizes the
+-	// events of this share (the message, and its changes) for a minute from
+-	// now, however long the upload took
+-	b.Log.Debugf("Adding file ID %s to cache", u.FileID)
+-	b.cache.Add("file"+u.FileID, time.Now())
+-
+-	c, err := b.sc.CompleteUploadExternalContext(ctx, slack.CompleteUploadExternalParameters{
+-		Files:           []slack.FileSummary{{ID: u.FileID}},
+-		Channel:         channelID,
+-		InitialComment:  initialComment,
+-		ThreadTimestamp: threadTS,
+-	})
+-	if err != nil {
+-		return "", err
+-	}
+-	if len(c.Files) != 1 {
+-		return "", fmt.Errorf("file.upload.v2: received %d files instead of 1", len(c.Files))
+-	}
+-
+-	return u.FileID, nil
+-}
+-
+ // uploadedFileMessageID returns the ID (timestamp) of the message sharing the
+ // uploaded file fileID in channelID.
+ //

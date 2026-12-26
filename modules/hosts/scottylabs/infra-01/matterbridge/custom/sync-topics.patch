@@ -1,0 +1,164 @@
+diff --git a/bridge/discord/discord.go b/bridge/discord/discord.go
+index dfe923e..f536a02 100644
+--- a/bridge/discord/discord.go
++++ b/bridge/discord/discord.go
+@@ -44,6 +44,10 @@ type Bdiscord struct {
+ 
+ 	threadsMutex sync.Mutex
+ 
++	topicsMutex   sync.Mutex
++	topics        map[string]string
++	topicsPending map[string]bool
++
+ 	pinsMutex sync.Mutex
+ 	pins      map[string]map[string]bool
+ }
+@@ -63,6 +67,8 @@ func New(cfg *bridge.Config) bridge.Bridger {
+ 	b.nickMemberMap = make(map[string]*discordgo.Member)
+ 	b.channelInfoMap = make(map[string]*config.ChannelInfo)
+ 	b.pins = make(map[string]map[string]bool)
++	b.topics = make(map[string]string)
++	b.topicsPending = make(map[string]bool)
+ 
+ 	b.useAutoWebhooks = b.GetBool("AutoWebhooks")
+ 	if b.useAutoWebhooks {
+@@ -263,6 +269,10 @@ func (b *Bdiscord) Connect() error {
+ 	if b.GetBool("Pins") {
+ 		b.c.AddHandler(b.channelPinsUpdate)
+ 	}
++
++	if b.GetBool("SyncTopic") {
++		b.c.AddHandler(b.channelUpdate)
++	}
+ 	if b.GetInt("debuglevel") == 1 {
+ 		b.c.AddHandler(b.messageEvent)
+ 	}
+@@ -354,6 +364,11 @@ func (b *Bdiscord) sendMessage(msg config.Message) (string, error) {
+ 		return "", b.sendPin(&msg, botChannelID)
+ 	}
+ 
++	if msg.Event == config.EventTopicChange && b.GetBool("SyncTopic") {
++		b.setTopic(channelID, msg.Text)
++		return "", nil
++	}
++
+ 	// Make a action /me of the message
+ 	if msg.Event == config.EventUserAction {
+ 		msg.Text = "_" + msg.Text + "_"
+diff --git a/bridge/discord/topics.go b/bridge/discord/topics.go
+new file mode 100644
+index 0000000..d20bcaf
+--- /dev/null
++++ b/bridge/discord/topics.go
+@@ -0,0 +1,88 @@
++package bdiscord
++
++import (
++	"regexp"
++
++	"github.com/bwmarrin/discordgo"
++	"github.com/matterbridge-org/matterbridge/bridge/config"
++)
++
++const maxTopicLength = 1024
++
++var topicRE = regexp.MustCompile(`(?s)^(?:@.* )?(?:cleared|set)(?: the)? channel topic(?:: (.*))?$`)
++
++func (b *Bdiscord) setTopic(channelID, text string) {
++	match := topicRE.FindStringSubmatch(text)
++	if match == nil {
++		return
++	}
++
++	topic := []rune(match[1])
++	newTopic := string(topic[:min(len(topic), maxTopicLength)])
++
++	b.topicsMutex.Lock()
++	defer b.topicsMutex.Unlock()
++
++	b.topics[channelID] = newTopic
++
++	if !b.topicsPending[channelID] {
++		b.topicsPending[channelID] = true
++
++		// Discord can rate limit topic changes for minutes.
++		go b.applyTopic(channelID)
++	}
++}
++
++func (b *Bdiscord) applyTopic(channelID string) {
++	endpoint := discordgo.EndpointChannel(channelID)
++
++	for {
++		b.topicsMutex.Lock()
++		topic := b.topics[channelID]
++		b.topicsMutex.Unlock()
++
++		_, err := b.c.RequestWithBucketID("PATCH", endpoint, map[string]string{"topic": topic}, endpoint+"/topic")
++		if err != nil {
++			b.Log.Errorf("Could not change the topic of channel %s: %s", channelID, err)
++		}
++
++		b.topicsMutex.Lock()
++
++		if err != nil || b.topics[channelID] == topic {
++			delete(b.topicsPending, channelID)
++			b.topicsMutex.Unlock()
++
++			return
++		}
++
++		b.topicsMutex.Unlock()
++	}
++}
++
++func (b *Bdiscord) channelUpdate(_ *discordgo.Session, m *discordgo.ChannelUpdate) {
++	if m.GuildID != b.guildID || m.BeforeUpdate == nil || m.BeforeUpdate.Topic == m.Topic {
++		return
++	}
++
++	b.topicsMutex.Lock()
++	known, ok := b.topics[m.ID]
++	ours := b.topicsPending[m.ID] || (ok && known == m.Topic)
++
++	if !ours {
++		b.topics[m.ID] = m.Topic
++	}
++	b.topicsMutex.Unlock()
++
++	if ours {
++		return
++	}
++
++	text := "@discord cleared the channel topic"
++	if m.Topic != "" {
++		text = "@discord set the channel topic: " + m.Topic
++	}
++
++	b.Remote <- config.Message{
++		Account: b.Account, Channel: b.getChannelName(m.ID), Event: config.EventTopicChange, Text: text, Username: "discord",
++	}
++}
+diff --git a/bridge/slack/slack.go b/bridge/slack/slack.go
+index 6f88c7c..89ae1c3 100644
+--- a/bridge/slack/slack.go
++++ b/bridge/slack/slack.go
+@@ -84,6 +84,7 @@ const (
+ 	editSuffixConfig      = "EditSuffix"
+ 	iconURLConfig         = "iconurl"
+ 	noSendJoinConfig      = "nosendjoinpart"
++	maxTopicLength        = 250
+ 	// messageLength is the maximum length in characters of a message sent to
+ 	// Slack: the cumulative limit of markdown blocks in a message.
+ 	messageLength = 12000
+@@ -555,6 +556,10 @@ func (b *Bslack) updateTopicOrPurpose(msg *config.Message, channelInfo *slack.Ch
+ 	var updateFunc func(channelID string, value string) (*slack.Channel, error)
+ 
+ 	incomingChangeType, text := b.extractTopicOrPurpose(msg.Text)
++	if runes := []rune(text); len(runes) > maxTopicLength {
++		text = string(runes[:maxTopicLength-len("...")]) + "..."
++	}
++
+ 	switch incomingChangeType {
+ 	case "topic":
+ 		updateFunc = b.sc.SetTopicOfConversation

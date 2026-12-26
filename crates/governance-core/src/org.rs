@@ -38,11 +38,6 @@ pub mod services {
         account: "T03EVH29W",
     };
 
-    pub const MATRIX: Service = Service {
-        base_url: "https://matrix.doggylabs.org",
-        account: "doggylabs.org",
-    };
-
     pub const SENTRY: Service = Service {
         base_url: "https://sentry.io/api/",
         account: "scottylabs",

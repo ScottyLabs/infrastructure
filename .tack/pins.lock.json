@@ -113,9 +113,9 @@
     "type": "git",
     "url": "https://git.cmu.dev/ScottyLabs/governance",
     "ref": "HEAD",
-    "rev": "cb3de2af0326448f26ae055032764dd6c87a59ae",
-    "narHash": "sha256-qGSxcHV5mMttWeELmdubzPXvL8C1fXci5yDCjxHSGKw=",
-    "lastModified": 1798278420
+    "rev": "27c5e6453d09f712575bd0149adbe5effacdfb4f",
+    "narHash": "sha256-JvLfhkan0fmokjklkfpgktNetHYKMRu524MaZjp1FCM=",
+    "lastModified": 1798325214
   },
   "home-manager": {
     "type": "github",

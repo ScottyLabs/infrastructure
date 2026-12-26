@@ -1,0 +1,13 @@
+diff --git a/bridge/slack/users_channels.go b/bridge/slack/users_channels.go
+index de537f7..02df1da 100644
+--- a/bridge/slack/users_channels.go
++++ b/bridge/slack/users_channels.go
+@@ -64,7 +64,7 @@ func (b *users) getUsername(id string) string {
+ 
+ func (b *users) getAvatar(id string) string {
+ 	if user := b.getUser(id); user != nil {
+-		return user.Profile.Image48
++		return user.Profile.Image192
+ 	}
+ 	return ""
+ }

@@ -1,0 +1,16 @@
+diff --git a/bridge/discord/discord.go b/bridge/discord/discord.go
+index cea34c6..d8925f6 100644
+--- a/bridge/discord/discord.go
++++ b/bridge/discord/discord.go
+@@ -301,6 +301,11 @@ func (b *Bdiscord) JoinChannel(channel config.ChannelInfo) error {
+ 	b.channelInfoMap[channel.ID] = &channel
+ 	b.channelsMutex.Unlock()
+ 
++	_, err := b.c.Channel(b.getChannelID(channel.Name))
++	if err != nil {
++		return fmt.Errorf("could not access channel %s: %w", channel.Name, err)
++	}
++
+ 	if b.GetBool("Pins") {
+ 		b.updatePins(b.getChannelID(channel.Name))
+ 	}

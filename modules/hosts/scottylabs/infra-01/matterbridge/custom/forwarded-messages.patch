@@ -1,0 +1,235 @@
+diff --git a/bridge/config/config.go b/bridge/config/config.go
+index 1bcce38..98d36b0 100644
+--- a/bridge/config/config.go
++++ b/bridge/config/config.go
+@@ -40,6 +40,19 @@ const (
+ 
+ const ParentIDNotFound = "msg-parent-not-found"
+ 
++func QuoteForward(author, text, link string) string {
++	title := "*[Forwarded message](" + link + "):*"
++	if author != "" {
++		title = "*[Forwarded](" + link + ") from " + author + ":*"
++	}
++
++	if text == "" {
++		return title
++	}
++
++	return title + "\n> " + strings.ReplaceAll(strings.TrimSpace(text), "\n", "\n> ")
++}
++
+ type Message struct {
+ 	Text      string    `json:"text"`
+ 	Channel   string    `json:"channel"`
+diff --git a/bridge/discord/handlers.go b/bridge/discord/handlers.go
+index 68698dc..1be189a 100644
+--- a/bridge/discord/handlers.go
++++ b/bridge/discord/handlers.go
+@@ -221,11 +221,14 @@ func (b *Bdiscord) messageCreate(s *discordgo.Session, m *discordgo.MessageCreat
+ 		rmsg.Event = config.EventUserAction
+ 	}
+ 
+-	// Handle Reply thread
+-	rmsg.Text = b.handleQuote(s, m.Message, rmsg.Text)
++	if isForward(m.Message) {
++		rmsg.Text = b.forwardedText(m.Message, rmsg.Text)
++	} else {
++		rmsg.Text = b.handleQuote(s, m.Message, rmsg.Text)
++	}
+ 
+ 	// Add our parent id if it exists, and if it's not referring to a message in another channel
+-	if ref := m.MessageReference; ref != nil && ref.ChannelID == m.ChannelID {
++	if ref := m.MessageReference; ref != nil && ref.ChannelID == m.ChannelID && !isForward(m.Message) {
+ 		rmsg.ParentID = ref.MessageID
+ 	}
+ 
+diff --git a/bridge/discord/text.go b/bridge/discord/text.go
+index c7b12e5..8369614 100644
+--- a/bridge/discord/text.go
++++ b/bridge/discord/text.go
+@@ -1,6 +1,7 @@
+ package bdiscord
+ 
+ import (
++	"cmp"
+ 	"regexp"
+ 	"slices"
+ 	"strconv"
+@@ -8,6 +9,7 @@ import (
+ 	"time"
+ 
+ 	"github.com/bwmarrin/discordgo"
++	"github.com/matterbridge-org/matterbridge/bridge/config"
+ )
+ 
+ var (
+@@ -54,6 +56,38 @@ func (b *Bdiscord) plainText(m *discordgo.Message, guildID string) string {
+ 	return replaceEmotes(commandRE.ReplaceAllString(text, "/$1"))
+ }
+ 
++func isForward(m *discordgo.Message) bool {
++	return m.MessageReference != nil && m.MessageReference.Type == discordgo.MessageReferenceTypeForward
++}
++
++func (b *Bdiscord) forwardedText(m *discordgo.Message, text string) string {
++	var author string
++
++	ref := m.MessageReference
++	link := "https://discord.com/channels/" + cmp.Or(ref.GuildID, m.GuildID) + "/" + ref.ChannelID + "/" + ref.MessageID
++
++	original, err := b.c.ChannelMessage(ref.ChannelID, ref.MessageID)
++	if err == nil && original.Author != nil {
++		author = b.getNick(original.Author, m.GuildID)
++	}
++
++	for _, snapshot := range m.MessageSnapshots {
++		if snapshot.Message == nil {
++			continue
++		}
++
++		forwarded := b.plainText(snapshot.Message, m.GuildID)
++		if forwarded == "" {
++			forwarded = b.embedsText(snapshot.Message.Embeds)
++		}
++
++		text += "\n" + config.QuoteForward(author, forwarded, link)
++		m.Attachments = append(m.Attachments, snapshot.Message.Attachments...)
++	}
++
++	return strings.TrimSpace(text)
++}
++
+ func (b *Bdiscord) embedsText(embeds []*discordgo.MessageEmbed) string {
+ 	var lines []string
+ 
+diff --git a/bridge/slack/handlers.go b/bridge/slack/handlers.go
+index 60da9c4..d15d75f 100644
+--- a/bridge/slack/handlers.go
++++ b/bridge/slack/handlers.go
+@@ -111,6 +111,8 @@ func (b *Bslack) handleSlackClientEAPI(messages chan *config.Message) {
+ func (b *Bslack) handleInnerEventEAPI(ievt slackevents.EventsAPIInnerEvent, messages chan *config.Message) {
+ 	switch ev := ievt.Data.(type) {
+ 	case *slackevents.MessageEvent:
++		b.removeDiscordPreviews(ev.Channel, ev.Message)
++
+ 		if b.skipMessageEventEAPI(ev) {
+ 			b.Log.Debugf("Skipped message: %#v (message: %#v)", ev, ev.Message)
+ 			return
+diff --git a/bridge/slack/previews.go b/bridge/slack/previews.go
+new file mode 100644
+index 0000000..c42def3
+--- /dev/null
++++ b/bridge/slack/previews.go
+@@ -0,0 +1,37 @@
++package bslack
++
++import (
++	"regexp"
++	"slices"
++	"strings"
++
++	"github.com/slack-go/slack"
++)
++
++const discordChannelURL = "https://discord.com/channels/"
++
++var linkRE = regexp.MustCompile(`https?://`)
++
++// Slack can only turn off previews for a whole message.
++func hasOnlyDiscordLinks(text string) bool {
++	count := strings.Count(text, discordChannelURL)
++	return count > 0 && count == len(linkRE.FindAllString(text, -1))
++}
++
++func (b *Bslack) removeDiscordPreviews(channelID string, msg *slack.Msg) {
++	if msg == nil || !b.isOwnMessage(msg) {
++		return
++	}
++
++	kept := slices.DeleteFunc(slices.Clone(msg.Attachments), func(attachment slack.Attachment) bool {
++		return strings.HasPrefix(attachment.FromURL, discordChannelURL)
++	})
++	if len(kept) == len(msg.Attachments) {
++		return
++	}
++
++	_, _, _, err := b.sc.UpdateMessage(channelID, msg.Timestamp, slack.MsgOptionAttachments(kept...))
++	if err != nil {
++		b.Log.Errorf("Could not remove link previews from message %s: %s", msg.Timestamp, err)
++	}
++}
+diff --git a/bridge/slack/slack.go b/bridge/slack/slack.go
+index 9e04a92..4000725 100644
+--- a/bridge/slack/slack.go
++++ b/bridge/slack/slack.go
+@@ -813,6 +813,10 @@ func (b *Bslack) prepareMessageOptions(msg *config.Message) []slack.MsgOption {
+ 
+ 		slack.MsgOptionEnableLinkUnfurl(),
+ 	)
++	if hasOnlyDiscordLinks(text) {
++		opts = append(opts, slack.MsgOptionDisableLinkUnfurl())
++	}
++
+ 	opts = append(opts, slack.MsgOptionAttachments(attachments...))
+ 	opts = append(opts, slack.MsgOptionPostMessageParameters(params))
+ 	return opts
+diff --git a/bridge/slack/text.go b/bridge/slack/text.go
+index 811c619..242f1a9 100644
+--- a/bridge/slack/text.go
++++ b/bridge/slack/text.go
+@@ -5,6 +5,7 @@ import (
+ 	"regexp"
+ 	"strings"
+ 
++	"github.com/matterbridge-org/matterbridge/bridge/config"
+ 	"github.com/slack-go/slack"
+ )
+ 
+@@ -14,6 +15,7 @@ var (
+ 	boldRE         = regexp.MustCompile(`(^|[^\w*])\*([^\s*](?:[^*\n]*[^\s*])?)\*`)
+ 	strikeRE       = regexp.MustCompile(`(^|[^\w~])~([^\s~](?:[^~\n]*[^\s~])?)~`)
+ 	mentionTokenRE = regexp.MustCompile(`<([!@#])`)
++	slackMessageRE = regexp.MustCompile(`^https://[\w.-]+\.slack\.com/archives/`)
+ )
+ 
+ func (b *Bslack) toMarkdown(text string) string {
+@@ -116,6 +118,10 @@ func (b *Bslack) attachmentsText(msg *slack.Msg) string {
+ 
+ 	for i := range msg.Attachments {
+ 		attachment := &msg.Attachments[i]
++		if slackMessageRE.MatchString(attachment.FromURL) {
++			lines = append(lines, config.QuoteForward(attachment.AuthorName, b.toMarkdown(attachment.Text), attachment.FromURL))
++			continue
++		}
+ 
+ 		if msg.Text != "" && msg.BotID == "" {
+ 			continue
+diff --git a/go.mod b/go.mod
+index ec59ba8..0182721 100644
+--- a/go.mod
++++ b/go.mod
+@@ -4,7 +4,7 @@ require (
+ 	codeberg.org/jersey/lightning v0.9.8
+ 	github.com/Benau/tgsconverter v0.0.0-20210809170556-99f4a4f6337f
+ 	github.com/SevereCloud/vksdk/v2 v2.17.0
+-	github.com/bwmarrin/discordgo v0.28.1
++	github.com/bwmarrin/discordgo v0.29.0
+ 	github.com/d5/tengo/v2 v2.17.0
+ 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc
+ 	github.com/fluxer-flo/flo v0.0.0-20260702091205-cae77a3bf738
+diff --git a/go.sum b/go.sum
+index 002c2ad..0945a38 100644
+--- a/go.sum
++++ b/go.sum
+@@ -46,8 +46,8 @@ github.com/bradfitz/go-smtpd v0.0.0-20170404230938-deb6d6237625/go.mod h1:HYsPBT
+ github.com/bufbuild/protocompile v0.4.0 h1:LbFKd2XowZvQ/kajzguUp2DC9UEIQhIq77fZZlaQsNA=
+ github.com/bufbuild/protocompile v0.4.0/go.mod h1:3v93+mbWn/v3xzN+31nwkJfrEpAUwp+BagBSZWx+TP8=
+ github.com/buger/jsonparser v0.0.0-20181115193947-bf1c66bbce23/go.mod h1:bbYlZJ7hK1yFx9hf58LP0zeX7UjIGs20ufpu3evjr+s=
+-github.com/bwmarrin/discordgo v0.28.1 h1:gXsuo2GBO7NbR6uqmrrBDplPUx2T3nzu775q/Rd1aG4=
+-github.com/bwmarrin/discordgo v0.28.1/go.mod h1:NJZpH+1AfhIcyQsPeuBKsUtYrRnjkyu0kIVMCHkZtRY=
++github.com/bwmarrin/discordgo v0.29.0 h1:FmWeXFaKUwrcL3Cx65c20bTRW+vOb6k8AnaP+EgjDno=
++github.com/bwmarrin/discordgo v0.29.0/go.mod h1:NJZpH+1AfhIcyQsPeuBKsUtYrRnjkyu0kIVMCHkZtRY=
+ github.com/client9/misspell v0.3.4/go.mod h1:qj6jICC3Q7zFZvVWo7KLAzC3yx5G7kyvSDkc90ppPyw=
+ github.com/coder/websocket v1.8.15 h1:6B2JPeOGlpff2Uz6vOEH1Vzpi0iUz20A+lPVhPHtNUA=
+ github.com/coder/websocket v1.8.15/go.mod h1:NX3SzP+inril6yawo5CQXx8+fk145lPDC6pumgx0mVg=

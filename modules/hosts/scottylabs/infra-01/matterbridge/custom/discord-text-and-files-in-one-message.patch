@@ -1,0 +1,230 @@
+diff --git a/bridge/discord/discord.go b/bridge/discord/discord.go
+index b4d42ca..3409060 100644
+--- a/bridge/discord/discord.go
++++ b/bridge/discord/discord.go
+@@ -2,6 +2,7 @@ package bdiscord
+ 
+ import (
+ 	"bytes"
++	"errors"
+ 	"fmt"
+ 	"strings"
+ 	"sync"
+@@ -315,11 +316,13 @@ func (b *Bdiscord) sendReaction(msg *config.Message, channelID string) error {
+ 	// Discord only knows emoji in their fully qualified form.
+ 	emojiID := helper.QualifyEmoji(msg.Text)
+ 
++	messageID, _, _ := strings.Cut(msg.ID, ";")
++
+ 	if msg.Event == config.EventReactionAdd {
+-		return b.c.MessageReactionAdd(channelID, msg.ID, emojiID)
++		return b.c.MessageReactionAdd(channelID, messageID, emojiID)
+ 	}
+ 
+-	return b.c.MessageReactionRemove(channelID, msg.ID, emojiID, "@me")
++	return b.c.MessageReactionRemove(channelID, messageID, emojiID, "@me")
+ }
+ 
+ // handleEventDirect handles events via the bot user
+@@ -331,8 +334,13 @@ func (b *Bdiscord) handleEventBotUser(msg *config.Message, channelID string) (st
+ 		if msg.ID == "" {
+ 			return "", nil
+ 		}
+-		err := b.c.ChannelMessageDelete(channelID, msg.ID)
+-		return "", err
++
++		var errs []error
++		for id := range strings.SplitSeq(msg.ID, ";") {
++			errs = append(errs, b.c.ChannelMessageDelete(channelID, id))
++		}
++
++		return "", errors.Join(errs...)
+ 	}
+ 
+ 	// Delete a file
+diff --git a/bridge/discord/webhook.go b/bridge/discord/webhook.go
+index dd372b4..cba0297 100644
+--- a/bridge/discord/webhook.go
++++ b/bridge/discord/webhook.go
+@@ -9,6 +9,10 @@ import (
+ 	"github.com/matterbridge-org/matterbridge/bridge/helper"
+ )
+ 
++const (
++	maxFiles = 10
++)
++
+ // shouldMessageUseWebhooks checks if have a channel specific webhook, if we're not using auto webhooks
+ func (b *Bdiscord) shouldMessageUseWebhooks(msg *config.Message) bool {
+ 	if b.useAutoWebhooks {
+@@ -43,85 +47,64 @@ func (b *Bdiscord) maybeGetLocalAvatar(msg *config.Message) string {
+ 	return ""
+ }
+ 
+-func (b *Bdiscord) webhookSendTextOnly(msg *config.Message, channelID string) (string, error) {
+-	msgParts := helper.ClipOrSplitMessage(msg.Text, MessageLength, b.GetString("MessageClipped"), b.GetInt("MessageSplitMaxCount"))
+-	msgIds := []string{}
+-	for _, msgPart := range msgParts {
+-		res, err := b.transmitter.Send(
+-			channelID,
+-			&discordgo.WebhookParams{
+-				Content:         msgPart,
+-				Username:        msg.Username,
+-				AvatarURL:       msg.Avatar,
+-				AllowedMentions: b.getAllowedMentions(),
+-			},
+-		)
+-		if err != nil {
+-			return "", err
+-		} else {
+-			msgIds = append(msgIds, res.ID)
+-		}
++func (b *Bdiscord) messageText(msg *config.Message) string {
++	if msg.Text != "" {
++		return msg.Text
+ 	}
+-	// Exploit that a discord message ID is actually just a large number, so we encode a list of IDs by separating them with ";".
+-	return strings.Join(msgIds, ";"), nil
+-}
+ 
+-func (b *Bdiscord) webhookSendFilesOnly(msg *config.Message, channelID string) error {
+-	for _, f := range msg.Extra["file"] {
+-		fi := f.(config.FileInfo) //nolint:forcetypeassert
+-		file := discordgo.File{
+-			Name:        fi.Name,
+-			ContentType: "",
+-			Reader:      bytes.NewReader(*fi.Data),
+-		}
+-		content := msg.FileComment(&fi)
+-
+-		// Cannot use the resulting ID for any edits anyway, so throw it away.
+-		// This has to be re-enabled when we implement message deletion.
+-		_, err := b.transmitter.Send(
+-			channelID,
+-			&discordgo.WebhookParams{
+-				Username:        msg.Username,
+-				AvatarURL:       msg.Avatar,
+-				Files:           []*discordgo.File{&file},
+-				Content:         content,
+-				AllowedMentions: b.getAllowedMentions(),
+-			},
+-		)
+-		if err != nil {
+-			b.Log.Errorf("Could not send file %#v for message %#v: %s", file, msg, err)
+-			return err
++	for _, fi := range *msg.GetFileInfos(b.Log) {
++		if fi.Comment != "" {
++			return fi.Comment
+ 		}
+ 	}
+-	return nil
++
++	return ""
+ }
+ 
+-// webhookSend send one or more message via webhook, taking care of file
+-// uploads (from slack, telegram or mattermost).
+-// Returns messageID and error.
+ func (b *Bdiscord) webhookSend(msg *config.Message, channelID string) (string, error) {
+-	var (
+-		res string
+-		err error
+-	)
+-
+ 	// If avatar is unset, mutate the message to include the local avatar (but only if settings say we should do this)
+ 	if msg.Avatar == "" {
+ 		msg.Avatar = b.maybeGetLocalAvatar(msg)
+ 	}
+ 
+-	// WebhookParams can have either `Content` or `File`.
++	var files []*discordgo.File
+ 
+-	// We can't send empty messages.
++	for _, fi := range *msg.GetFileInfos(b.Log) {
++		if fi.Data != nil {
++			files = append(files, &discordgo.File{Name: fi.Name, Reader: bytes.NewReader(*fi.Data)})
++		}
++	}
++
++	var parts, ids []string
+ 	if msg.Text != "" {
+-		res, err = b.webhookSendTextOnly(msg, channelID)
++		parts = helper.ClipOrSplitMessage(msg.Text, MessageLength, b.GetString("MessageClipped"), b.GetInt("MessageSplitMaxCount"))
+ 	}
+ 
+-	if err == nil && msg.Extra != nil {
+-		err = b.webhookSendFilesOnly(msg, channelID)
++	for len(parts) > 0 || len(files) > 0 {
++		params := &discordgo.WebhookParams{
++			Username:        msg.Username,
++			AvatarURL:       msg.Avatar,
++			AllowedMentions: b.getAllowedMentions(),
++		}
++
++		if len(parts) > 0 {
++			params.Content, parts = parts[0], parts[1:]
++		}
++
++		if len(parts) == 0 {
++			count := min(len(files), maxFiles)
++			params.Files, files = files[:count], files[count:]
++		}
++
++		res, err := b.transmitter.Send(channelID, params)
++		if err != nil {
++			return strings.Join(ids, ";"), err
++		}
++
++		ids = append(ids, res.ID)
+ 	}
+ 
+-	return res, err
++	return strings.Join(ids, ";"), nil
+ }
+ 
+ func (b *Bdiscord) handleEventWebhook(msg *config.Message, channelID string) (string, error) {
+@@ -145,11 +128,12 @@ func (b *Bdiscord) handleEventWebhook(msg *config.Message, channelID string) (st
+ 	if len(msg.Username) > 32 {
+ 		msg.Username = msg.Username[0:32]
+ 	}
++	msg.Text = b.replaceUserMentions(b.messageText(msg))
+ 
+ 	if msg.ID != "" {
+ 		// Exploit that a discord message ID is actually just a large number, and we encode a list of IDs by separating them with ";".
+ 		msgIds := strings.Split(msg.ID, ";")
+-		msgParts := helper.ClipOrSplitMessage(b.replaceUserMentions(msg.Text), MessageLength, b.GetString("MessageClipped"), len(msgIds))
++		msgParts := helper.ClipOrSplitMessage(msg.Text, MessageLength, b.GetString("MessageClipped"), len(msgIds))
+ 		for len(msgParts) < len(msgIds) {
+ 			msgParts = append(msgParts, "((obsoleted by edit))")
+ 		}
+@@ -174,7 +158,6 @@ func (b *Bdiscord) handleEventWebhook(msg *config.Message, channelID string) (st
+ 	}
+ 
+ 	b.Log.Debugf("Processing webhook sending for message %#v", msg)
+-	msg.Text = b.replaceUserMentions(msg.Text)
+ 	msgID, err := b.webhookSend(msg, channelID)
+ 	if err != nil {
+ 		b.Log.Errorf("Could not broadcast via webhook for message %#v: %s", msgID, err)
+diff --git a/gateway/gateway.go b/gateway/gateway.go
+index 2b1ddcd..94815f9 100644
+--- a/gateway/gateway.go
++++ b/gateway/gateway.go
+@@ -4,6 +4,7 @@ import (
+ 	"fmt"
+ 	"os"
+ 	"regexp"
++	"slices"
+ 	"strings"
+ 	"time"
+ 	"unicode/utf8"
+@@ -109,7 +110,9 @@ func (gw *Gateway) FindCanonicalMsgID(protocol string, mID string) string {
+ 	for _, mid := range gw.Messages.Keys() {
+ 		ids, _ := gw.Messages.Peek(mid)
+ 		for _, downstreamMsgObj := range ids {
+-			if ID == downstreamMsgObj.ID {
++			// Split messages have several IDs.
++			downstreamIDs, ok := strings.CutPrefix(downstreamMsgObj.ID, protocol+" ")
++			if ok && slices.Contains(strings.Split(downstreamIDs, ";"), mID) {
+ 				return mid
+ 			}
+ 		}

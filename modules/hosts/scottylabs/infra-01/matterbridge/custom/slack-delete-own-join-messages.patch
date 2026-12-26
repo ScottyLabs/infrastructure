@@ -1,0 +1,88 @@
+diff --git a/bridge/slack/joins.go b/bridge/slack/joins.go
+new file mode 100644
+index 0000000..7775b44
+--- /dev/null
++++ b/bridge/slack/joins.go
+@@ -0,0 +1,58 @@
++package bslack
++
++import (
++	"time"
++
++	"github.com/slack-go/slack"
++)
++
++const (
++	joinMessageChecks = 3
++	recentMessages    = 20
++)
++
++func (b *Bslack) deleteJoinMessages(channelID string) {
++	if b.admin == nil {
++		return
++	}
++
++	bot, err := b.sc.AuthTest()
++	if err != nil {
++		b.Log.Errorf("Could not delete join messages: %s", err)
++		return
++	}
++
++	for range joinMessageChecks {
++		history, err := b.sc.GetConversationHistory(&slack.GetConversationHistoryParameters{ChannelID: channelID, Limit: recentMessages})
++		if err != nil {
++			if err = handleRateLimit(b.Log, err); err != nil {
++				b.Log.Errorf("Could not get the join messages of channel %s: %s", channelID, err)
++				return
++			}
++
++			continue
++		}
++
++		found := false
++
++		for i := range history.Messages {
++			message := &history.Messages[i]
++			if message.SubType != sChannelJoin || (message.User != bot.UserID && message.User != b.adminUserID) {
++				continue
++			}
++
++			found = true
++
++			_, _, err = b.admin.DeleteMessage(channelID, message.Timestamp)
++			if err != nil {
++				b.Log.Errorf("Could not delete a join message from channel %s: %s", channelID, err)
++			}
++		}
++
++		if found {
++			return
++		}
++
++		time.Sleep(time.Second)
++	}
++}
+diff --git a/bridge/slack/slack.go b/bridge/slack/slack.go
+index a396929..dced275 100644
+--- a/bridge/slack/slack.go
++++ b/bridge/slack/slack.go
+@@ -224,6 +224,10 @@ func (b *Bslack) inviteAdmin(channelID string) error {
+ 		return nil
+ 	}
+ 
++	if err == nil {
++		b.deleteJoinMessages(channelID)
++	}
++
+ 	return err
+ }
+ 
+@@ -232,6 +236,8 @@ func (b *Bslack) joinPublicChannel(channel *slack.Channel) error {
+ 		_, _, _, err := b.sc.JoinConversation(channel.ID)
+ 		if err == nil {
+ 			channel.IsMember = true
++			b.deleteJoinMessages(channel.ID)
++
+ 			return nil
+ 		}
+ 

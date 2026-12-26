@@ -10,7 +10,6 @@ pub mod grouper;
 pub mod identities;
 pub mod keycloak;
 pub mod litellm;
-pub mod matrix_bridges;
 pub mod openbao;
 pub mod posthog;
 pub mod sentry;
@@ -95,7 +94,6 @@ pub fn generate(
         "sentry" => vec![("sentry.tf.json", sentry::generate(data))],
         "litellm" => vec![("litellm.tf.json", litellm::generate(data))],
         "cdn" => vec![("cdn.tf.json", cdn::generate(data))],
-        "matrix_bridges" => vec![("matrix_bridges.tf.json", matrix_bridges::generate(data))],
         "email" => vec![("email.tf.json", email::generate(data))],
         "grouper" => vec![("grouper.tf.json", grouper::generate(data)?)],
         other => panic!("unknown axis: {other}"),

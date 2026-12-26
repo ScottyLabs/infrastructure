@@ -1,0 +1,40 @@
+diff --git a/bridge/slack/slack.go b/bridge/slack/slack.go
+index 7039a9c..a396929 100644
+--- a/bridge/slack/slack.go
++++ b/bridge/slack/slack.go
+@@ -227,6 +227,20 @@ func (b *Bslack) inviteAdmin(channelID string) error {
+ 	return err
+ }
+ 
++func (b *Bslack) joinPublicChannel(channel *slack.Channel) error {
++	for {
++		_, _, _, err := b.sc.JoinConversation(channel.ID)
++		if err == nil {
++			channel.IsMember = true
++			return nil
++		}
++
++		if err = handleRateLimit(b.Log, err); err != nil {
++			return err
++		}
++	}
++}
++
+ func (b *Bslack) JoinChannel(channel config.ChannelInfo) error {
+ 	// We can only join a channel through the Slack API.
+ 	if b.sc == nil {
+@@ -257,7 +271,13 @@ func (b *Bslack) JoinChannel(channel config.ChannelInfo) error {
+ 		channel.Name = channelInfo.Name
+ 	}
+ 
+-	// we can't join a channel unless we are using legacy tokens #651
++	if !channelInfo.IsMember && !channelInfo.IsPrivate {
++		err = b.joinPublicChannel(channelInfo)
++		if err != nil {
++			return fmt.Errorf("could not join channel %s: %w", channelInfo.Name, err)
++		}
++	}
++
+ 	if !channelInfo.IsMember && !b.legacy {
+ 		return fmt.Errorf("slack integration that matterbridge is using is not member of channel '%s', please add it manually", channelInfo.Name)
+ 	}

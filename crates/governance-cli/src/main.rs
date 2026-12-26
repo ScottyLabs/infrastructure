@@ -70,14 +70,6 @@ enum Command {
         #[arg(long)]
         user: String,
     },
-    SlackJoin {
-        #[arg(long)]
-        channel: String,
-    },
-    SlackLeave {
-        #[arg(long)]
-        channel: String,
-    },
     NixbotEnable {
         #[arg(long)]
         url: String,
@@ -105,8 +97,6 @@ fn main() -> anyhow::Result<()> {
         Command::PosthogInvite { dry_run } => cmd_posthog_invite(&cli.data_dir, dry_run),
         Command::SlackInvite { channel, user } => cmd_slack_invite(&channel, &user),
         Command::SlackKick { channel, user } => cmd_slack_kick(&channel, &user),
-        Command::SlackJoin { channel } => cmd_slack_join(&channel),
-        Command::SlackLeave { channel } => cmd_slack_leave(&channel),
         Command::NixbotEnable { url, repo } => cmd_nixbot_enable(&url, &repo),
     }
 }
@@ -360,14 +350,6 @@ fn cmd_slack_invite(channel: &str, user: &str) -> anyhow::Result<()> {
 
 fn cmd_slack_kick(channel: &str, user: &str) -> anyhow::Result<()> {
     governance_core::slack::kick(channel, user).map_err(|e| anyhow::anyhow!(e))
-}
-
-fn cmd_slack_join(channel: &str) -> anyhow::Result<()> {
-    governance_core::slack::join(channel).map_err(|e| anyhow::anyhow!(e))
-}
-
-fn cmd_slack_leave(channel: &str) -> anyhow::Result<()> {
-    governance_core::slack::leave(channel).map_err(|e| anyhow::anyhow!(e))
 }
 
 fn cmd_nixbot_enable(url: &str, repo: &str) -> anyhow::Result<()> {

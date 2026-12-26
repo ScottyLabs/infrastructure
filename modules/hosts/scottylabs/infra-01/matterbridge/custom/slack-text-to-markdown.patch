@@ -1,0 +1,471 @@
+diff --git a/bridge/slack/handlers.go b/bridge/slack/handlers.go
+index d03f21f..998b66f 100644
+--- a/bridge/slack/handlers.go
++++ b/bridge/slack/handlers.go
+@@ -3,7 +3,7 @@ package bslack
+ import (
+ 	"errors"
+ 	"fmt"
+-	"html"
++	"strings"
+ 	"time"
+ 
+ 	"github.com/matterbridge-org/matterbridge/bridge/config"
+@@ -35,14 +35,6 @@ func (b *Bslack) handleSlack() {
+ 		if message.Event != config.EventUserTyping && message.Event != config.EventMsgDelete &&
+ 			message.Event != config.EventFileDelete && !message.IsReaction() && !message.IsPin() {
+ 			b.Log.Debugf("<= Sending message from %s on %s to gateway", message.Username, b.Account)
+-			// cleanup the message
+-			message.Text = b.replaceMention(message.Text)
+-			message.Text = b.replaceVariable(message.Text)
+-			message.Text = b.replaceChannel(message.Text)
+-			message.Text = b.replaceURL(message.Text)
+-			message.Text = b.replaceb0rkedMarkDown(message.Text)
+-			message.Text = html.UnescapeString(message.Text)
+-
+ 			// Add the avatar
+ 			message.Avatar = b.users.getAvatar(message.UserID)
+ 		}
+@@ -426,9 +418,16 @@ func (b *Bslack) handleMessage(msg *slack.Msg, channel string, edited bool) (*co
+ 
+ 	// Handle some message types early.
+ 	if b.handleStatusEvent(msg, rmsg) {
++		rmsg.Text = b.toMarkdown(rmsg.Text)
+ 		return rmsg, nil
+ 	}
+ 
++	if text, ok := b.richText(msg.Blocks); ok {
++		rmsg.Text = text + strings.TrimPrefix(rmsg.Text, msg.Text)
++	} else {
++		rmsg.Text = b.toMarkdown(rmsg.Text)
++	}
++
+ 	b.handleAttachments(msg, rmsg)
+ 
+ 	// Verify that we have the right information and the message
+diff --git a/bridge/slack/helpers.go b/bridge/slack/helpers.go
+index 9c034af..0238bee 100644
+--- a/bridge/slack/helpers.go
++++ b/bridge/slack/helpers.go
+@@ -4,7 +4,6 @@ import (
+ 	"errors"
+ 	"fmt"
+ 	"regexp"
+-	"strings"
+ 	"time"
+ 
+ 	"github.com/matterbridge-org/matterbridge/bridge/config"
+@@ -127,10 +126,6 @@ func (b *Bslack) populateMessageWithBotInfo(botID string, username string, rmsg
+ }
+ 
+ var (
+-	mentionRE        = regexp.MustCompile(`<@([a-zA-Z0-9]+)>`)
+-	channelRE        = regexp.MustCompile(`<#[a-zA-Z0-9]+\|(.+?)>`)
+-	variableRE       = regexp.MustCompile(`<!((?:subteam\^)?[a-zA-Z0-9]+)(?:\|@?(.+?))?>`)
+-	urlRE            = regexp.MustCompile(`<([^<\|]+)\|([^>]+)>`)
+ 	codeFenceRE      = regexp.MustCompile(`(?m)^` + "```" + `\w+$`)
+ 	topicOrPurposeRE = regexp.MustCompile(`(?s)(@.+) (cleared|set)(?: the)? channel (topic|purpose)(?:: (.*))?`)
+ )
+@@ -150,71 +145,8 @@ func (b *Bslack) extractTopicOrPurpose(text string) (string, string) {
+ 	return "unknown", ""
+ }
+ 
+-// @see https://api.slack.com/docs/message-formatting#linking_to_channels_and_users
+-func (b *Bslack) replaceMention(text string) string {
+-	replaceFunc := func(match string) string {
+-		userID := strings.Trim(match, "@<>")
+-		if username := b.users.getUsername(userID); userID != "" {
+-			return "@" + username
+-		}
+-		return match
+-	}
+-	return mentionRE.ReplaceAllStringFunc(text, replaceFunc)
+-}
+-
+-// @see https://api.slack.com/docs/message-formatting#linking_to_channels_and_users
+-func (b *Bslack) replaceChannel(text string) string {
+-	for _, r := range channelRE.FindAllStringSubmatch(text, -1) {
+-		text = strings.Replace(text, r[0], "#"+r[1], 1)
+-	}
+-	return text
+-}
+-
+-// @see https://api.slack.com/docs/message-formatting#variables
+-func (b *Bslack) replaceVariable(text string) string {
+-	for _, r := range variableRE.FindAllStringSubmatch(text, -1) {
+-		if r[2] != "" {
+-			text = strings.Replace(text, r[0], "@"+r[2], 1)
+-		} else {
+-			text = strings.Replace(text, r[0], "@"+r[1], 1)
+-		}
+-	}
+-	return text
+-}
+-
+-// @see https://api.slack.com/docs/message-formatting#linking_to_urls
+-func (b *Bslack) replaceURL(text string) string {
+-	return urlRE.ReplaceAllString(text, "[${2}](${1})")
+-}
+-
+-func (b *Bslack) replaceb0rkedMarkDown(text string) string {
+-	// taken from https://github.com/mattermost/mattermost-server/blob/master/app/slackimport.go
+-	//
+-	regexReplaceAllString := []struct {
+-		regex *regexp.Regexp
+-		rpl   string
+-	}{
+-		// bold
+-		{
+-			regexp.MustCompile(`(^|[\s.;,])\*(\S[^*\n]+)\*`),
+-			"$1**$2**",
+-		},
+-		// strikethrough
+-		{
+-			regexp.MustCompile(`(^|[\s.;,])\~(\S[^~\n]+)\~`),
+-			"$1~~$2~~",
+-		},
+-		// single paragraph blockquote
+-		// Slack converts > character to &gt;
+-		{
+-			regexp.MustCompile(`(?sm)^&gt;`),
+-			">",
+-		},
+-	}
+-	for _, rule := range regexReplaceAllString {
+-		text = rule.regex.ReplaceAllString(text, rule.rpl)
+-	}
+-	return text
++func escapeTokens(text string) string {
++	return mentionTokenRE.ReplaceAllString(text, "<\u2060$1")
+ }
+ 
+ func (b *Bslack) replaceCodeFence(text string) string {
+diff --git a/bridge/slack/richtext.go b/bridge/slack/richtext.go
+new file mode 100644
+index 0000000..99fb9e2
+--- /dev/null
++++ b/bridge/slack/richtext.go
+@@ -0,0 +1,151 @@
++package bslack
++
++import (
++	"fmt"
++	"regexp"
++	"strconv"
++	"strings"
++
++	"github.com/slack-go/slack"
++)
++
++var (
++	specialRE   = regexp.MustCompile("[\\\\*_~`|]")
++	lineStartRE = regexp.MustCompile(`(?m)^(#|>|-#)`)
++)
++
++func escapeMarkdown(text string) string {
++	return lineStartRE.ReplaceAllString(specialRE.ReplaceAllString(text, `\$0`), `\$1`)
++}
++
++// In msg.Text, typed tildes look the same as strikethrough.
++func (b *Bslack) richText(blocks slack.Blocks) (string, bool) {
++	var parts []string
++
++	for _, block := range blocks.BlockSet {
++		rich, ok := block.(*slack.RichTextBlock)
++		if !ok {
++			return "", false
++		}
++
++		for _, element := range rich.Elements {
++			parts = append(parts, b.richTextElement(element))
++		}
++	}
++
++	return strings.Join(parts, "\n"), len(parts) > 0
++}
++
++func (b *Bslack) richTextElement(element slack.RichTextElement) string {
++	switch element := element.(type) {
++	case *slack.RichTextSection:
++		return b.richTextSection(element.Elements)
++	case *slack.RichTextQuote:
++		return "> " + strings.ReplaceAll(b.richTextSection(element.Elements), "\n", "\n> ")
++	case *slack.RichTextPreformatted:
++		var code strings.Builder
++
++		for _, part := range element.Elements {
++			switch part := part.(type) {
++			case *slack.RichTextSectionTextElement:
++				code.WriteString(part.Text)
++			case *slack.RichTextSectionLinkElement:
++				code.WriteString(part.URL)
++			}
++		}
++
++		return "```\n" + code.String() + "\n```"
++	case *slack.RichTextList:
++		var items []string
++
++		for i, item := range element.Elements {
++			marker := "- "
++			if element.Style == slack.RTEListOrdered {
++				marker = strconv.Itoa(element.Offset+i+1) + ". "
++			}
++
++			items = append(items, strings.Repeat("  ", element.Indent)+marker+b.richTextElement(item))
++		}
++
++		return strings.Join(items, "\n")
++	}
++
++	return ""
++}
++
++func (b *Bslack) richTextSection(elements []slack.RichTextSectionElement) string {
++	var text strings.Builder
++
++	for _, element := range elements {
++		switch element := element.(type) {
++		case *slack.RichTextSectionTextElement:
++			if element.Style != nil && element.Style.Code {
++				text.WriteString(styleText("`"+element.Text+"`", element.Style))
++			} else {
++				text.WriteString(styleText(escapeMarkdown(element.Text), element.Style))
++			}
++		case *slack.RichTextSectionLinkElement:
++			link := element.URL
++			if element.Text != "" && element.Text != element.URL {
++				link = "[" + escapeMarkdown(element.Text) + "](" + element.URL + ")"
++			}
++
++			text.WriteString(styleText(strings.TrimPrefix(link, "mailto:"), element.Style))
++		case *slack.RichTextSectionUserElement:
++			text.WriteString(styleText(escapeMarkdown(b.replaceToken("@"+element.UserID)), element.Style))
++		case *slack.RichTextSectionChannelElement:
++			text.WriteString(styleText(b.replaceToken("#"+element.ChannelID), element.Style))
++		case *slack.RichTextSectionUserGroupElement:
++			text.WriteString(b.replaceToken("!subteam^" + element.UsergroupID))
++		case *slack.RichTextSectionBroadcastElement:
++			text.WriteString("@" + element.Range)
++		case *slack.RichTextSectionEmojiElement:
++			text.WriteString(richTextEmoji(element))
++		case *slack.RichTextSectionDateElement:
++			if element.Fallback != nil {
++				text.WriteString(*element.Fallback)
++			}
++		case *slack.RichTextSectionColorElement:
++			text.WriteString(element.Value)
++		}
++	}
++
++	return strings.TrimSuffix(text.String(), "\n")
++}
++
++func richTextEmoji(emoji *slack.RichTextSectionEmojiElement) string {
++	var characters strings.Builder
++
++	for code := range strings.SplitSeq(emoji.Unicode, "-") {
++		character, err := strconv.ParseInt(code, 16, 32)
++		if err != nil {
++			return fmt.Sprintf(":%s:", emoji.Name)
++		}
++
++		characters.WriteRune(rune(character))
++	}
++
++	return characters.String()
++}
++
++func styleText(text string, style *slack.RichTextSectionTextStyle) string {
++	trimmed := strings.TrimSpace(text)
++	if style == nil || trimmed == "" {
++		return text
++	}
++
++	styled := trimmed
++	if style.Italic {
++		styled = "*" + styled + "*"
++	}
++
++	if style.Bold {
++		styled = "**" + styled + "**"
++	}
++
++	if style.Strike {
++		styled = "~~" + styled + "~~"
++	}
++
++	return strings.Replace(text, trimmed, styled, 1)
++}
+diff --git a/bridge/slack/slack.go b/bridge/slack/slack.go
+index 816c699..585a929 100644
+--- a/bridge/slack/slack.go
++++ b/bridge/slack/slack.go
+@@ -72,6 +72,7 @@ const (
+ 	cfileDownloadChannel = "file_download_channel"
+ 	cReactionName        = "reaction_name"
+ 	cThreadParent        = "thread_parent"
++	cUserGroup           = "user_group"
+ 
+ 	tokenConfig           = "Token"
+ 	appTokenConfig        = "AppToken"
+@@ -799,15 +800,17 @@ func (b *Bslack) prepareMessageOptions(msg *config.Message) []slack.MsgOption {
+ 		}
+ 	}
+ 
++	text := escapeTokens(msg.Text)
++
+ 	var opts []slack.MsgOption
+ 	opts = append(opts,
+ 		// provide regular text field (fallback used in Slack notifications, etc.)
+-		slack.MsgOptionText(b.replaceCodeFence(msg.Text), false),
++		slack.MsgOptionText(b.replaceCodeFence(text), false),
+ 
+ 		// The text is standard markdown (as used by Mattermost, Discord, ...):
+ 		// a markdown block lets Slack render it. The block ID lets us recognise
+ 		// our own messages.
+-		slack.MsgOptionBlocks(slack.NewMarkdownBlock(b.blockID(), msg.Text)),
++		slack.MsgOptionBlocks(slack.NewMarkdownBlock(b.blockID(), text)),
+ 
+ 		slack.MsgOptionEnableLinkUnfurl(),
+ 	)
+diff --git a/bridge/slack/text.go b/bridge/slack/text.go
+new file mode 100644
+index 0000000..62a5a6a
+--- /dev/null
++++ b/bridge/slack/text.go
+@@ -0,0 +1,134 @@
++package bslack
++
++import (
++	"html"
++	"regexp"
++	"strings"
++
++	"github.com/slack-go/slack"
++)
++
++var (
++	codeRE         = regexp.MustCompile("(?s)```.*?```|`[^`\n]+`")
++	tokenRE        = regexp.MustCompile(`<([^<>]+)>`)
++	boldRE         = regexp.MustCompile(`(^|[^\w*])\*([^\s*](?:[^*\n]*[^\s*])?)\*`)
++	strikeRE       = regexp.MustCompile(`(^|[^\w~])~([^\s~](?:[^~\n]*[^\s~])?)~`)
++	mentionTokenRE = regexp.MustCompile(`<([!@#])`)
++)
++
++func (b *Bslack) toMarkdown(text string) string {
++	text = tokenRE.ReplaceAllStringFunc(text, func(token string) string {
++		return b.replaceToken(token[1 : len(token)-1])
++	})
++
++	var result strings.Builder
++
++	end := 0
++	for _, code := range codeRE.FindAllStringIndex(text, -1) {
++		result.WriteString(replaceStyles(text[end:code[0]]))
++		result.WriteString(text[code[0]:code[1]])
++		end = code[1]
++	}
++
++	result.WriteString(replaceStyles(text[end:]))
++
++	return html.UnescapeString(result.String())
++}
++
++func replaceStyles(text string) string {
++	text = boldRE.ReplaceAllString(text, "$1**$2**")
++
++	return strikeRE.ReplaceAllString(text, "$1~~$2~~")
++}
++
++func (b *Bslack) replaceToken(token string) string {
++	target, label, _ := strings.Cut(token, "|")
++
++	switch {
++	case strings.HasPrefix(target, "@"):
++		return "@" + b.users.getUsername(target[1:])
++	case strings.HasPrefix(target, "#"):
++		if channel, err := b.channels.getChannelByID(target[1:]); label == "" && err == nil {
++			label = channel.Name
++		}
++
++		if label == "" {
++			label = "private-channel"
++		}
++
++		return "#" + label
++	case strings.HasPrefix(target, "!subteam^"):
++		if label == "" {
++			label = b.userGroupName(strings.TrimPrefix(target, "!subteam^"))
++		}
++
++		return "@" + strings.TrimPrefix(label, "@")
++	case strings.HasPrefix(target, "!date^"):
++		return label
++	case strings.HasPrefix(target, "!"):
++		return "@" + target[1:]
++	case label == "" || strings.HasPrefix(target, "mailto:"):
++		return strings.TrimPrefix(target, "mailto:")
++	case strings.HasSuffix(strings.TrimSuffix(target, "/"), strings.TrimSuffix(label, "/")):
++		return target
++	default:
++		return "[" + label + "](" + target + ")"
++	}
++}
++
++func (b *Bslack) userGroupName(id string) string {
++	if name, ok := b.cache.Get(cUserGroup + id); ok {
++		if s, ok := name.(string); ok {
++			return s
++		}
++	}
++
++	groups, err := b.sc.GetUserGroups()
++	if err != nil {
++		b.Log.Errorf("Could not get user groups: %s", err)
++		return "group"
++	}
++
++	for _, group := range groups {
++		b.cache.Add(cUserGroup+group.ID, group.Handle)
++
++		if group.ID == id {
++			return group.Handle
++		}
++	}
++
++	return "group"
++}
++
++func (b *Bslack) blockText(block slack.Block) []string {
++	var lines []string
++
++	add := func(text *slack.TextBlockObject) {
++		if text != nil {
++			lines = append(lines, b.toMarkdown(text.Text))
++		}
++	}
++
++	switch block := block.(type) {
++	case *slack.HeaderBlock:
++		add(block.Text)
++	case *slack.SectionBlock:
++		add(block.Text)
++
++		for _, field := range block.Fields {
++			add(field)
++		}
++	case *slack.ContextBlock:
++		for _, element := range block.ContextElements.Elements {
++			if text, ok := element.(*slack.TextBlockObject); ok {
++				add(text)
++			}
++		}
++	case *slack.MarkdownBlock:
++		lines = append(lines, block.Text)
++	case *slack.ImageBlock:
++		lines = append(lines, block.ImageURL)
++	}
++
++	return lines
++}

@@ -1,0 +1,90 @@
+diff --git a/bridge/config/config.go b/bridge/config/config.go
+index 535387b..65fcfb4 100644
+--- a/bridge/config/config.go
++++ b/bridge/config/config.go
+@@ -41,7 +41,8 @@ const (
+ const ParentIDNotFound = "msg-parent-not-found"
+ 
+ const (
+-	ExtraBroadcast = "thread_broadcast"
++	ExtraMentionEveryone = "mention_everyone"
++	ExtraBroadcast       = "thread_broadcast"
+ )
+ 
+ func QuoteForward(author, text, link string) string {
+diff --git a/bridge/discord/handlers.go b/bridge/discord/handlers.go
+index 1be189a..bc50f84 100644
+--- a/bridge/discord/handlers.go
++++ b/bridge/discord/handlers.go
+@@ -195,6 +195,10 @@ func (b *Bdiscord) messageCreate(s *discordgo.Session, m *discordgo.MessageCreat
+ 
+ 	rmsg.Text = b.plainText(m.Message, m.GuildID)
+ 
++	if m.MentionEveryone {
++		rmsg.Extra[config.ExtraMentionEveryone] = []any{true}
++	}
++
+ 	// set channel name
+ 	var thread *discordgo.Channel
+ 
+diff --git a/bridge/slack/slack.go b/bridge/slack/slack.go
+index 4000725..6f88c7c 100644
+--- a/bridge/slack/slack.go
++++ b/bridge/slack/slack.go
+@@ -777,6 +777,23 @@ func (b *Bslack) uploadedFileMessageID(fileID, channelID string) string {
+ 	return ""
+ }
+ 
++func (b *Bslack) messageBlocks(msg *config.Message) (string, []slack.Block) {
++	var blocks []slack.Block
++
++	text := escapeTokens(msg.Text)
++	if msg.Extra[config.ExtraMentionEveryone] != nil {
++		text = strings.TrimSpace(broadcastRE.ReplaceAllString(text, ""))
++		mention := slack.NewTextBlockObject(slack.MarkdownType, "<!channel>", false, false)
++		blocks = append(blocks, slack.NewSectionBlock(mention, nil, nil))
++	}
++
++	if text != "" {
++		blocks = append(blocks, slack.NewMarkdownBlock(b.blockID(), text))
++	}
++
++	return text, blocks
++}
++
+ func (b *Bslack) prepareMessageOptions(msg *config.Message) []slack.MsgOption {
+ 	params := slack.NewPostMessageParameters()
+ 	if b.GetBool(useNickPrefixConfig) {
+@@ -799,18 +816,13 @@ func (b *Bslack) prepareMessageOptions(msg *config.Message) []slack.MsgOption {
+ 		}
+ 	}
+ 
+-	text := escapeTokens(msg.Text)
++	text, blocks := b.messageBlocks(msg)
+ 
+ 	var opts []slack.MsgOption
+ 	opts = append(opts,
+ 		// provide regular text field (fallback used in Slack notifications, etc.)
+ 		slack.MsgOptionText(b.replaceCodeFence(text), false),
+-
+-		// The text is standard markdown (as used by Mattermost, Discord, ...):
+-		// a markdown block lets Slack render it. The block ID lets us recognise
+-		// our own messages.
+-		slack.MsgOptionBlocks(slack.NewMarkdownBlock(b.blockID(), text)),
+-
++		slack.MsgOptionBlocks(blocks...),
+ 		slack.MsgOptionEnableLinkUnfurl(),
+ 	)
+ 	if hasOnlyDiscordLinks(text) {
+diff --git a/bridge/slack/text.go b/bridge/slack/text.go
+index 242f1a9..99147fa 100644
+--- a/bridge/slack/text.go
++++ b/bridge/slack/text.go
+@@ -15,6 +15,7 @@ var (
+ 	boldRE         = regexp.MustCompile(`(^|[^\w*])\*([^\s*](?:[^*\n]*[^\s*])?)\*`)
+ 	strikeRE       = regexp.MustCompile(`(^|[^\w~])~([^\s~](?:[^~\n]*[^\s~])?)~`)
+ 	mentionTokenRE = regexp.MustCompile(`<([!@#])`)
++	broadcastRE    = regexp.MustCompile(`@(?:everyone|here)\s*`)
+ 	slackMessageRE = regexp.MustCompile(`^https://[\w.-]+\.slack\.com/archives/`)
+ )
+ 

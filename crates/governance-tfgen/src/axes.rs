@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 use crate::generators::{self, identities};
 use crate::providers::{
     APPLE, CLOUDFLARE, DISCORD, FORGEJO, GARAGE, GITHUB, GOOGLEGROUPS, GOOGLEPLAY, GROUPER,
-    KEYCLOAK, LITELLM, NULL, POSTHOG, Provider, RANDOM, RESTAPI, SENTRY, SYNAPSE, VAULT, Var,
+    KEYCLOAK, LITELLM, NULL, POSTHOG, Provider, RANDOM, RESTAPI, SENTRY, VAULT, Var,
 };
 use crate::tf_json::TfJsonFile;
 
@@ -114,7 +114,6 @@ pub const AXES: &[Axis] = &[
         &[],
         false,
     ),
-    axis("matrix_bridges", &[&SYNAPSE, &NULL], &[], &[], false),
     axis(
         "email",
         &[&CLOUDFLARE, &VAULT],

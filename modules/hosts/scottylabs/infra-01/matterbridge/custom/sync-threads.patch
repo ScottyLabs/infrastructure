@@ -1,0 +1,476 @@
+diff --git a/bridge/discord/discord.go b/bridge/discord/discord.go
+index 3409060..5aaf222 100644
+--- a/bridge/discord/discord.go
++++ b/bridge/discord/discord.go
+@@ -41,6 +41,8 @@ type Bdiscord struct {
+ 	useAutoWebhooks bool
+ 	transmitter     *transmitter.Transmitter
+ 	cache           *lru.Cache[string, string]
++
++	threadsMutex sync.Mutex
+ }
+ 
+ func New(cfg *bridge.Config) bridge.Bridger {
+@@ -247,6 +249,7 @@ func (b *Bdiscord) Connect() error {
+ 	b.c.AddHandler(b.memberAdd)
+ 	b.c.AddHandler(b.memberRemove)
+ 	b.c.AddHandler(b.memberUpdate)
++	b.c.AddHandler(b.threadDelete)
+ 
+ 	if b.GetBool("Reactions") {
+ 		b.c.AddHandler(b.messageReactionAdd)
+@@ -287,9 +290,21 @@ func (b *Bdiscord) Send(msg config.Message) (string, error) {
+ 		return "", nil
+ 	}
+ 
++	var threadID string
++
++	threadID, msg.ID = splitMessageID(msg.ID)
++	if msg.ID == "" {
++		threadID = b.parentThread(&msg, channelID)
++	}
++
++	botChannelID := channelID
++	if threadID != "" {
++		botChannelID = threadID
++	}
++
+ 	// Reactions are always sent by the bot, also in webhook mode.
+ 	if msg.IsReaction() {
+-		return "", b.sendReaction(&msg, channelID)
++		return "", b.sendReaction(&msg, botChannelID)
+ 	}
+ 
+ 	// Make a action /me of the message
+@@ -302,13 +317,25 @@ func (b *Bdiscord) Send(msg config.Message) (string, error) {
+ 		msg.ParentID = ""
+ 	}
+ 
++	// In Slack, a thread's first message is its own parent.
++	if threadID != "" || msg.ParentID == msg.ID {
++		msg.ParentID = ""
++	}
++
++	var (
++		msgID string
++		err   error
++	)
++
+ 	// Use webhook to send the message
+ 	useWebhooks := b.shouldMessageUseWebhooks(&msg)
+ 	if useWebhooks && msg.Event != config.EventMsgDelete && msg.ParentID == "" {
+-		return b.handleEventWebhook(&msg, channelID)
++		msgID, err = b.handleEventWebhook(&msg, channelID, threadID)
++	} else {
++		msgID, err = b.handleEventBotUser(&msg, botChannelID)
+ 	}
+ 
+-	return b.handleEventBotUser(&msg, channelID)
++	return joinMessageID(threadID, msgID), err
+ }
+ 
+ // sendReaction adds or removes the bot's reaction on a message.
+diff --git a/bridge/discord/handlers.go b/bridge/discord/handlers.go
+index e4f3ec1..1099167 100644
+--- a/bridge/discord/handlers.go
++++ b/bridge/discord/handlers.go
+@@ -14,8 +14,8 @@ func (b *Bdiscord) messageDelete(s *discordgo.Session, m *discordgo.MessageDelet
+ 		b.Log.Debugf("Ignoring messageDelete because it originates from a different guild")
+ 		return
+ 	}
+-	rmsg := config.Message{Account: b.Account, ID: m.ID, Event: config.EventMsgDelete, Text: config.EventMsgDelete}
+-	rmsg.Channel = b.getChannelName(m.ChannelID)
++	rmsg := config.Message{Account: b.Account, Event: config.EventMsgDelete, Text: config.EventMsgDelete}
++	rmsg.Channel, rmsg.ID = b.resolveMessage(m.ChannelID, m.ID)
+ 
+ 	b.Log.Debugf("<= Sending message from %s to gateway", b.Account)
+ 	b.Log.Debugf("<= Message is %#v", rmsg)
+@@ -29,12 +29,13 @@ func (b *Bdiscord) messageDeleteBulk(s *discordgo.Session, m *discordgo.MessageD
+ 		return
+ 	}
+ 	for _, msgID := range m.Messages {
++		channel, id := b.resolveMessage(m.ChannelID, msgID)
+ 		rmsg := config.Message{
+ 			Account: b.Account,
+-			ID:      msgID,
++			ID:      id,
+ 			Event:   config.EventMsgDelete,
+ 			Text:    config.EventMsgDelete,
+-			Channel: b.getChannelName(m.ChannelID),
++			Channel: channel,
+ 		}
+ 
+ 		b.Log.Debugf("<= Sending message from %s to gateway", b.Account)
+@@ -69,8 +70,8 @@ func (b *Bdiscord) handleReaction(r *discordgo.MessageReaction, event string) {
+ 
+ 	var rmsg config.Message
+ 
+-	rmsg.Account, rmsg.Event, rmsg.ID, rmsg.UserID = b.Account, event, r.MessageID, r.UserID
+-	rmsg.Text, rmsg.Channel = r.Emoji.Name, b.getChannelName(r.ChannelID)
++	rmsg.Account, rmsg.Event, rmsg.Text, rmsg.UserID = b.Account, event, r.Emoji.Name, r.UserID
++	rmsg.Channel, rmsg.ID = b.resolveMessage(r.ChannelID, r.MessageID)
+ 
+ 	b.Log.Debugf("<= Sending reaction from %s to gateway", b.Account)
+ 	b.Log.Debugf("<= Message is %#v", rmsg)
+@@ -181,6 +182,11 @@ func (b *Bdiscord) messageCreate(s *discordgo.Session, m *discordgo.MessageCreat
+ 		return
+ 	}
+ 
++	switch m.Type {
++	case discordgo.MessageTypeThreadCreated, discordgo.MessageTypeThreadStarterMessage:
++		return
++	}
++
+ 	rmsg := config.Message{Account: b.Account, Avatar: "https://cdn.discordapp.com/avatars/" + m.Author.ID + "/" + m.Author.Avatar + ".jpg", UserID: "@" + m.Author.Username, ID: m.ID, Extra: make(map[string][]any)} // here we use .jpg over .webp for wider support across bridges and clients in general. discord automatically converts as needed anyhow.
+ 
+ 	b.Log.Debugf("== Receiving event %#v", m.Message)
+@@ -195,7 +201,9 @@ func (b *Bdiscord) messageCreate(s *discordgo.Session, m *discordgo.MessageCreat
+ 	}
+ 
+ 	// set channel name
+-	rmsg.Channel = b.getChannelName(m.ChannelID)
++	var thread *discordgo.Channel
++
++	rmsg.Channel, thread = b.resolveChannel(m.ChannelID)
+ 
+ 	fromWebhook := m.WebhookID != ""
+ 	if !fromWebhook && !b.GetBool("UseUserName") {
+@@ -237,6 +245,11 @@ func (b *Bdiscord) messageCreate(s *discordgo.Session, m *discordgo.MessageCreat
+ 		return
+ 	}
+ 
++	if thread != nil && rmsg.Channel != "" {
++		rmsg.ParentID = b.threadParent(thread, rmsg)
++		rmsg.ID = joinMessageID(thread.ID, m.ID)
++	}
++
+ 	// if no attachments, send the message as-is
+ 	if len(m.Attachments) == 0 {
+ 		b.Log.Debugf("<= Sending message from %s on %s to gateway", m.Author.Username, b.Account)
+diff --git a/bridge/discord/threads.go b/bridge/discord/threads.go
+new file mode 100644
+index 0000000..4fbc45e
+--- /dev/null
++++ b/bridge/discord/threads.go
+@@ -0,0 +1,157 @@
++package bdiscord
++
++import (
++	"errors"
++	"strings"
++
++	"github.com/bwmarrin/discordgo"
++	"github.com/matterbridge-org/matterbridge/bridge/config"
++)
++
++const (
++	cThreadParent = "thread_parent"
++
++	defaultThreadName   = "Thread"
++	threadNameMaxLength = 100
++)
++
++func hasErrorCode(err error, code int) bool {
++	var restErr *discordgo.RESTError
++
++	return errors.As(err, &restErr) && restErr.Message != nil && restErr.Message.Code == code
++}
++
++// Message IDs in threads are thread/message.
++func joinMessageID(threadID, messageID string) string {
++	if threadID == "" || messageID == "" {
++		return messageID
++	}
++
++	return threadID + "/" + strings.ReplaceAll(messageID, ";", ";"+threadID+"/")
++}
++
++func splitMessageID(id string) (threadID, messageID string) {
++	threadID, _, inThread := strings.Cut(id, "/")
++	if !inThread {
++		return "", id
++	}
++
++	return threadID, strings.ReplaceAll(id, threadID+"/", "")
++}
++
++func isPublicThread(channel *discordgo.Channel) bool {
++	return channel.Type == discordgo.ChannelTypeGuildPublicThread || channel.Type == discordgo.ChannelTypeGuildNewsThread
++}
++
++func (b *Bdiscord) resolveChannel(id string) (string, *discordgo.Channel) {
++	if name := b.getChannelName(id); name != "" {
++		return name, nil
++	}
++
++	channel, err := b.c.State.Channel(id)
++	if err != nil {
++		channel, err = b.c.Channel(id)
++	}
++
++	if err != nil {
++		b.Log.Errorf("Could not find channel %s: %s", id, err)
++		return "", nil
++	}
++
++	if !isPublicThread(channel) {
++		return "", nil
++	}
++
++	return b.getChannelName(channel.ParentID), channel
++}
++
++func (b *Bdiscord) resolveMessage(channelID, messageID string) (string, string) {
++	channel, thread := b.resolveChannel(channelID)
++	if thread != nil {
++		messageID = joinMessageID(thread.ID, messageID)
++	}
++
++	return channel, messageID
++}
++
++// Slack needs a message to start a thread from.
++func (b *Bdiscord) threadParent(thread *discordgo.Channel, rmsg config.Message) string {
++	b.threadsMutex.Lock()
++	defer b.threadsMutex.Unlock()
++
++	if parentID, ok := b.cache.Get(cThreadParent + thread.ID); ok {
++		return parentID
++	}
++
++	parentID := thread.ID
++	_, err := b.c.ChannelMessage(thread.ParentID, thread.ID)
++
++	switch {
++	case hasErrorCode(err, discordgo.ErrCodeUnknownMessage):
++		parentID = joinMessageID(thread.ID, thread.ID)
++		rmsg.ID, rmsg.ParentID, rmsg.Event = parentID, "", ""
++		rmsg.Text, rmsg.Extra = "Thread: "+thread.Name, make(map[string][]any)
++		b.Remote <- rmsg
++	case err != nil:
++		b.Log.Errorf("Could not get the first message of thread %s: %s", thread.ID, err)
++		return parentID
++	}
++
++	b.cache.Add(cThreadParent+thread.ID, parentID)
++
++	return parentID
++}
++
++func (b *Bdiscord) parentThread(msg *config.Message, channelID string) string {
++	if !msg.ParentValid() || msg.Event == config.EventMsgDelete || msg.Event == config.EventFileDelete {
++		return ""
++	}
++
++	threadID, parentID := splitMessageID(msg.ParentID)
++	if threadID != "" {
++		return threadID
++	}
++
++	return b.startThread(channelID, parentID)
++}
++
++func (b *Bdiscord) startThread(channelID, parentID string) string {
++	messageID, _, _ := strings.Cut(parentID, ";")
++
++	if b.cache.Contains(cThreadParent + messageID) {
++		return messageID
++	}
++
++	_, err := b.c.MessageThreadStartComplex(channelID, messageID, &discordgo.ThreadStart{
++		Name: b.threadName(channelID, messageID),
++	})
++	if err != nil && !hasErrorCode(err, discordgo.ErrCodeThreadAlreadyCreatedForThisMessage) {
++		b.Log.Errorf("Could not start a thread on message %s: %s", messageID, err)
++		return ""
++	}
++
++	b.cache.Add(cThreadParent+messageID, messageID)
++
++	return messageID
++}
++
++func (b *Bdiscord) threadName(channelID, messageID string) string {
++	msg, err := b.c.ChannelMessage(channelID, messageID)
++	if err != nil {
++		b.Log.Errorf("Could not get message %s to name its thread: %s", messageID, err)
++		return defaultThreadName
++	}
++
++	line, _, _ := strings.Cut(strings.TrimSpace(msg.Content), "\n")
++
++	name := []rune(strings.TrimSpace(line))
++	if len(name) == 0 {
++		return defaultThreadName
++	}
++
++	return string(name[:min(len(name), threadNameMaxLength)])
++}
++
++func (b *Bdiscord) threadDelete(_ *discordgo.Session, t *discordgo.ThreadDelete) {
++	b.cache.Remove(cThreadParent + t.ID)
++}
+diff --git a/bridge/discord/transmitter/transmitter.go b/bridge/discord/transmitter/transmitter.go
+index 71407a1..ad163f6 100644
+--- a/bridge/discord/transmitter/transmitter.go
++++ b/bridge/discord/transmitter/transmitter.go
+@@ -63,13 +63,13 @@ func New(session *discordgo.Session, guild string, title string, autoCreate bool
+ }
+ 
+ // Send transmits a message to the given channel with the provided webhook data, and waits until Discord responds with message data.
+-func (t *Transmitter) Send(channelID string, params *discordgo.WebhookParams) (*discordgo.Message, error) {
++func (t *Transmitter) Send(channelID string, threadID string, params *discordgo.WebhookParams) (*discordgo.Message, error) {
+ 	wh, err := t.getOrCreateWebhook(channelID)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+ 
+-	msg, err := t.session.WebhookExecute(wh.ID, wh.Token, true, params)
++	msg, err := t.session.WebhookThreadExecute(wh.ID, wh.Token, true, threadID, params)
+ 	if err != nil {
+ 		return nil, fmt.Errorf("execute failed: %w", err)
+ 	}
+@@ -78,7 +78,7 @@ func (t *Transmitter) Send(channelID string, params *discordgo.WebhookParams) (*
+ }
+ 
+ // Edit will edit a message in a channel, if possible.
+-func (t *Transmitter) Edit(channelID string, messageID string, params *discordgo.WebhookParams) error {
++func (t *Transmitter) Edit(channelID string, threadID string, messageID string, params *discordgo.WebhookParams) error {
+ 	wh := t.getWebhook(channelID)
+ 
+ 	if wh == nil {
+@@ -86,6 +86,10 @@ func (t *Transmitter) Edit(channelID string, messageID string, params *discordgo
+ 	}
+ 
+ 	uri := discordgo.EndpointWebhookToken(wh.ID, wh.Token) + "/messages/" + messageID
++	if threadID != "" {
++		uri += "?thread_id=" + threadID
++	}
++
+ 	_, err := t.session.RequestWithBucketID("PATCH", uri, params, discordgo.EndpointWebhookToken("", ""))
+ 	if err != nil {
+ 		return err
+diff --git a/bridge/discord/webhook.go b/bridge/discord/webhook.go
+index a839cce..dce0478 100644
+--- a/bridge/discord/webhook.go
++++ b/bridge/discord/webhook.go
+@@ -86,7 +86,7 @@ func (b *Bdiscord) splitText(text string, maxParts int) []string {
+ 	return append(parts, rest...)
+ }
+ 
+-func (b *Bdiscord) webhookSend(msg *config.Message, channelID string) (string, error) {
++func (b *Bdiscord) webhookSend(msg *config.Message, channelID string, threadID string) (string, error) {
+ 	// If avatar is unset, mutate the message to include the local avatar (but only if settings say we should do this)
+ 	if msg.Avatar == "" {
+ 		msg.Avatar = b.maybeGetLocalAvatar(msg)
+@@ -121,7 +121,7 @@ func (b *Bdiscord) webhookSend(msg *config.Message, channelID string) (string, e
+ 			params.Files, files = files[:count], files[count:]
+ 		}
+ 
+-		res, err := b.transmitter.Send(channelID, params)
++		res, err := b.transmitter.Send(channelID, threadID, params)
+ 		if err != nil {
+ 			return strings.Join(ids, ";"), err
+ 		}
+@@ -140,7 +140,7 @@ func webhookUsername(name string) string {
+ 	return string(runes[:min(len(runes), maxUsernameLength)])
+ }
+ 
+-func (b *Bdiscord) handleEventWebhook(msg *config.Message, channelID string) (string, error) {
++func (b *Bdiscord) handleEventWebhook(msg *config.Message, channelID string, threadID string) (string, error) {
+ 	// skip events
+ 	if msg.Event != "" &&
+ 		msg.Event != config.EventUserAction &&
+@@ -172,7 +172,7 @@ func (b *Bdiscord) handleEventWebhook(msg *config.Message, channelID string) (st
+ 		for i := range msgParts {
+ 			// In case of split-messages where some parts remain the same (i.e. only a typo-fix in a huge message), this causes some noop-updates.
+ 			// TODO: Optimize away noop-updates of un-edited messages
+-			editErr = b.transmitter.Edit(channelID, msgIds[i], &discordgo.WebhookParams{
++			editErr = b.transmitter.Edit(channelID, threadID, msgIds[i], &discordgo.WebhookParams{
+ 				Content:         msgParts[i],
+ 				Username:        msg.Username,
+ 				AllowedMentions: b.getAllowedMentions(),
+@@ -188,7 +188,7 @@ func (b *Bdiscord) handleEventWebhook(msg *config.Message, channelID string) (st
+ 	}
+ 
+ 	b.Log.Debugf("Processing webhook sending for message %#v", msg)
+-	msgID, err := b.webhookSend(msg, channelID)
++	msgID, err := b.webhookSend(msg, channelID, threadID)
+ 	if err != nil {
+ 		b.Log.Errorf("Could not broadcast via webhook for message %#v: %s", msgID, err)
+ 		return "", err
+diff --git a/bridge/slack/slack.go b/bridge/slack/slack.go
+index 9a87592..a3fa816 100644
+--- a/bridge/slack/slack.go
++++ b/bridge/slack/slack.go
+@@ -71,6 +71,7 @@ const (
+ 	sSlackBotUser        = "slackbot"
+ 	cfileDownloadChannel = "file_download_channel"
+ 	cReactionName        = "reaction_name"
++	cThreadParent        = "thread_parent"
+ 
+ 	tokenConfig           = "Token"
+ 	appTokenConfig        = "AppToken"
+@@ -331,6 +332,53 @@ func (b *Bslack) sendWebhook(msg config.Message) error {
+ 	return nil
+ }
+ 
++// Slack only accepts replies to the first message of a thread.
++func (b *Bslack) threadParent(channelID, messageID string) string {
++	if messageID == "" {
++		return ""
++	}
++
++	if parent, ok := b.cache.Get(cThreadParent + messageID); ok {
++		if s, ok := parent.(string); ok {
++			return s
++		}
++	}
++
++	message, err := b.getMessage(channelID, messageID)
++	if err != nil {
++		b.Log.Errorf("Could not get the thread of a message: %s", err)
++		return messageID
++	}
++
++	parent := messageID
++	if message.ThreadTimestamp != "" {
++		parent = message.ThreadTimestamp
++	}
++
++	b.cache.Add(cThreadParent+messageID, parent)
++
++	return parent
++}
++
++var errMessageNotFound = errors.New("message not found")
++
++func (b *Bslack) getMessage(channelID, messageID string) (*slack.Message, error) {
++	messages, _, _, err := b.sc.GetConversationReplies(&slack.GetConversationRepliesParameters{
++		ChannelID: channelID, Timestamp: messageID, Oldest: messageID, Latest: messageID, Inclusive: true, Limit: 2,
++	})
++	if err != nil {
++		return nil, fmt.Errorf("could not get message %s: %w", messageID, err)
++	}
++
++	for i := range messages {
++		if messages[i].Timestamp == messageID {
++			return &messages[i], nil
++		}
++	}
++
++	return nil, fmt.Errorf("%w: %s", errMessageNotFound, messageID)
++}
++
+ func (b *Bslack) sendAPI(msg config.Message) (string, error) {
+ 	// Handle channelmember messages.
+ 	if handled := b.handleGetChannelMembers(&msg); handled {
+@@ -378,6 +426,8 @@ func (b *Bslack) sendAPI(msg config.Message) (string, error) {
+ 		return msg.ID, err
+ 	}
+ 
++	msg.ParentID = b.threadParent(channelInfo.ID, msg.ParentID)
++
+ 	// Upload a file if it exists.
+ 	if len(msg.Extra) > 0 {
+ 		extraMsgs := helper.HandleExtra(&msg, b.General)

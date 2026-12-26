@@ -141,17 +141,6 @@ in
         hash = "sha256-uFPNgnMZIeqc6bYHiuOotjAdkQz81Hib3QiCXtSkCOc=";
         vendorHash = "sha256-WqG5T24oCUn03S+Yhrypb3Xu1BYxTGHxNJacXkbCndU=";
       })
-      (p.mkProvider {
-        owner = "thesuperRL";
-        repo = "terraform-provider-synapse";
-        rev = "c73b79f99a3306e499ec8574d760013e1e05365f";
-        version = "0.2.0";
-        spdx = "MIT";
-        hash = "sha256-NRI7nGXDapLSlMpNdRIoISQRbxe7NCE7LMxu7ODGHzI=";
-        vendorHash = "sha256-9ulA228kGBXeEnUvuLyFf+9Xd8ewmvGUfMp9YpF6tFY=";
-        mkProviderFetcher = args: pkgs.fetchFromGitea (args // { domain = "codeberg.org"; });
-        provider-source-address = "registry.terraform.io/thesuperrl/synapse";
-      })
     ]
     ++ terraform [
       garage

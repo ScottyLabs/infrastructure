@@ -1,0 +1,103 @@
+diff --git a/bridge/slack/handlers.go b/bridge/slack/handlers.go
+index 998b66f..60da9c4 100644
+--- a/bridge/slack/handlers.go
++++ b/bridge/slack/handlers.go
+@@ -496,35 +496,13 @@ func (b *Bslack) handleStatusEvent(msg *slack.Msg, rmsg *config.Message) bool {
+ 	return false
+ }
+ 
+-func getMessageTitle(attach *slack.Attachment) string {
+-	if attach.TitleLink != "" {
+-		return fmt.Sprintf("[%s](%s)\n", attach.Title, attach.TitleLink)
+-	}
+-	return attach.Title
+-}
+-
+ func (b *Bslack) handleAttachments(msg *slack.Msg, rmsg *config.Message) {
+ 	// File comments are set by the system (because there is no username given).
+ 	if msg.SubType == sFileComment {
+ 		rmsg.Username = sSystemUser
+ 	}
+ 
+-	// See if we have some text in the attachments.
+-	if rmsg.Text == "" {
+-		for i, attach := range msg.Attachments {
+-			if attach.Text != "" {
+-				if attach.Title != "" {
+-					rmsg.Text = getMessageTitle(&msg.Attachments[i])
+-				}
+-				rmsg.Text += attach.Text
+-				if attach.Footer != "" {
+-					rmsg.Text += "\n\n" + attach.Footer
+-				}
+-			} else {
+-				rmsg.Text = attach.Fallback
+-			}
+-		}
+-	}
++	rmsg.Text = strings.TrimSpace(rmsg.Text + "\n" + b.attachmentsText(msg))
+ 
+ 	// Save the attachments, so that we can send them to other slack (compatible) bridges.
+ 	if len(msg.Attachments) > 0 {
+diff --git a/bridge/slack/text.go b/bridge/slack/text.go
+index 62a5a6a..811c619 100644
+--- a/bridge/slack/text.go
++++ b/bridge/slack/text.go
+@@ -100,6 +100,57 @@ func (b *Bslack) userGroupName(id string) string {
+ 	return "group"
+ }
+ 
++func (b *Bslack) attachmentsText(msg *slack.Msg) string {
++	var lines []string
++
++	for _, block := range msg.Blocks.BlockSet {
++		if image, ok := block.(*slack.ImageBlock); ok {
++			lines = append(lines, image.ImageURL)
++			continue
++		}
++
++		if msg.Text == "" {
++			lines = append(lines, b.blockText(block)...)
++		}
++	}
++
++	for i := range msg.Attachments {
++		attachment := &msg.Attachments[i]
++
++		if msg.Text != "" && msg.BotID == "" {
++			continue
++		}
++
++		text := []string{attachment.Pretext, attachment.Title, attachment.Text}
++		for _, field := range attachment.Fields {
++			text = append(text, field.Title+": "+field.Value)
++		}
++
++		for _, block := range attachment.Blocks.BlockSet {
++			text = append(text, b.blockText(block)...)
++		}
++
++		text = append(text, attachment.ImageURL)
++		if strings.Join(text, "") == "" {
++			text = []string{attachment.Fallback}
++		}
++
++		for _, line := range text {
++			lines = append(lines, b.toMarkdown(line))
++		}
++	}
++
++	var nonEmpty []string
++
++	for _, line := range lines {
++		if strings.TrimSpace(line) != "" {
++			nonEmpty = append(nonEmpty, line)
++		}
++	}
++
++	return strings.Join(nonEmpty, "\n")
++}
++
+ func (b *Bslack) blockText(block slack.Block) []string {
+ 	var lines []string
+ 

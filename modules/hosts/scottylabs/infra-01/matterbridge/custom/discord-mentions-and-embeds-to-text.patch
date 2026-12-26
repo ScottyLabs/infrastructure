@@ -1,0 +1,235 @@
+diff --git a/bridge/discord/handlers.go b/bridge/discord/handlers.go
+index ae8c4e0..68698dc 100644
+--- a/bridge/discord/handlers.go
++++ b/bridge/discord/handlers.go
+@@ -171,7 +171,6 @@ func (b *Bdiscord) messageCreate(s *discordgo.Session, m *discordgo.MessageCreat
+ 		b.Log.Debugf("Ignoring messageCreate because it originates from a different guild")
+ 		return
+ 	}
+-	var err error
+ 
+ 	// not relay our own messages
+ 	if m.Author.Username == b.nick {
+@@ -194,14 +193,7 @@ func (b *Bdiscord) messageCreate(s *discordgo.Session, m *discordgo.MessageCreat
+ 
+ 	b.Log.Debugf("== Receiving event %#v", m.Message)
+ 
+-	if m.Content != "" {
+-		m.Message.Content = b.replaceChannelMentions(m.Message.Content)
+-		rmsg.Text, err = m.ContentWithMoreMentionsReplaced(b.c)
+-		if err != nil {
+-			b.Log.Errorf("ContentWithMoreMentionsReplaced failed: %s", err)
+-			rmsg.Text = m.ContentWithMentionsReplaced()
+-		}
+-	}
++	rmsg.Text = b.plainText(m.Message, m.GuildID)
+ 
+ 	// set channel name
+ 	var thread *discordgo.Channel
+@@ -218,11 +210,8 @@ func (b *Bdiscord) messageCreate(s *discordgo.Session, m *discordgo.MessageCreat
+ 		}
+ 	}
+ 
+-	// if we have embedded content add it to text
+-	if b.GetBool("ShowEmbeds") && m.Message.Embeds != nil {
+-		for _, embed := range m.Message.Embeds {
+-			rmsg.Text += b.handleEmbed(embed)
+-		}
++	if b.GetBool("ShowEmbeds") && rmsg.Text == "" {
++		rmsg.Text = b.embedsText(m.Embeds)
+ 	}
+ 
+ 	// do we have a /me action
+@@ -232,9 +221,6 @@ func (b *Bdiscord) messageCreate(s *discordgo.Session, m *discordgo.MessageCreat
+ 		rmsg.Event = config.EventUserAction
+ 	}
+ 
+-	// Replace emotes
+-	rmsg.Text = replaceEmotes(rmsg.Text)
+-
+ 	// Handle Reply thread
+ 	rmsg.Text = b.handleQuote(s, m.Message, rmsg.Text)
+ 
+@@ -376,62 +362,3 @@ func (b *Bdiscord) memberRemove(s *discordgo.Session, m *discordgo.GuildMemberRe
+ 	b.Log.Debugf("<= Message is %#v", rmsg)
+ 	b.Remote <- rmsg
+ }
+-
+-func (b *Bdiscord) handleEmbed(embed *discordgo.MessageEmbed) string {
+-	var result string
+-
+-	result = b.GetString("EmbedFormat")
+-
+-	if result == "" {
+-		result = " embed: {TITLE} - {DESCRIPTION} - {URL}"
+-	}
+-
+-	result = strings.ReplaceAll(result, "{URL}", embed.URL)
+-	result = strings.ReplaceAll(result, "{TITLE}", embed.Title)
+-	result = strings.ReplaceAll(result, "{DESCRIPTION}", embed.Description)
+-	result = strings.ReplaceAll(result, "{TIME}", embed.Timestamp)
+-
+-	if embed.Footer != nil {
+-		result = strings.ReplaceAll(result, "{FOOTER}", embed.Footer.Text)
+-	} else {
+-		result = strings.ReplaceAll(result, "{FOOTER}", "")
+-	}
+-
+-	if embed.Image != nil {
+-		result = strings.ReplaceAll(result, "{IMAGE}", embed.Image.URL)
+-	} else {
+-		result = strings.ReplaceAll(result, "{IMAGE}", "")
+-	}
+-
+-	if embed.Thumbnail != nil {
+-		result = strings.ReplaceAll(result, "{THUMBNAIL}", embed.Thumbnail.URL)
+-	} else {
+-		result = strings.ReplaceAll(result, "{THUMBNAIL}", "")
+-	}
+-
+-	if embed.Video != nil {
+-		result = strings.ReplaceAll(result, "{VIDEO}", embed.Video.URL)
+-	} else {
+-		result = strings.ReplaceAll(result, "{VIDEO}", "")
+-	}
+-
+-	if embed.Provider != nil {
+-		result = strings.ReplaceAll(result, "{PROVIDER}", embed.Provider.URL)
+-	} else {
+-		result = strings.ReplaceAll(result, "{PROVIDER}", "")
+-	}
+-
+-	if embed.Author != nil {
+-		result = strings.ReplaceAll(result, "{AUTHOR}", embed.Author.Name)
+-		result = strings.ReplaceAll(result, "{AUTHORURL}", embed.Author.URL)
+-	} else {
+-		result = strings.ReplaceAll(result, "{AUTHOR}", "")
+-		result = strings.ReplaceAll(result, "{AUTHORURL}", "")
+-	}
+-
+-	if result != "" {
+-		result += "\n"
+-	}
+-
+-	return result
+-}
+diff --git a/bridge/discord/helpers.go b/bridge/discord/helpers.go
+index ab3b587..45103f5 100644
+--- a/bridge/discord/helpers.go
++++ b/bridge/discord/helpers.go
+@@ -173,25 +173,6 @@ var (
+ 	emoteRE          = regexp.MustCompile(`<a?(:\w+:)\d+>`)
+ )
+ 
+-func (b *Bdiscord) replaceChannelMentions(text string) string {
+-	replaceChannelMentionFunc := func(match string) string {
+-		channelID := match[2 : len(match)-1]
+-		channelName := b.getChannelName(channelID)
+-
+-		// If we don't have the channel refresh our list.
+-		if channelName == "" {
+-			var err error
+-			b.channels, err = b.c.GuildChannels(b.guildID)
+-			if err != nil {
+-				return "#unknownchannel"
+-			}
+-			channelName = b.getChannelName(channelID)
+-		}
+-		return "#" + channelName
+-	}
+-	return channelMentionRE.ReplaceAllStringFunc(text, replaceChannelMentionFunc)
+-}
+-
+ func (b *Bdiscord) replaceUserMentions(text string) string {
+ 	replaceUserMentionFunc := func(match string) string {
+ 		var (
+diff --git a/bridge/discord/text.go b/bridge/discord/text.go
+new file mode 100644
+index 0000000..c7b12e5
+--- /dev/null
++++ b/bridge/discord/text.go
+@@ -0,0 +1,84 @@
++package bdiscord
++
++import (
++	"regexp"
++	"slices"
++	"strconv"
++	"strings"
++	"time"
++
++	"github.com/bwmarrin/discordgo"
++)
++
++var (
++	roleRE      = regexp.MustCompile(`<@&(\d+)>`)
++	timestampRE = regexp.MustCompile(`<t:(-?\d+)(?::\w+)?>`)
++	commandRE   = regexp.MustCompile(`</([^:>]+):\d+>`)
++)
++
++func (b *Bdiscord) plainText(m *discordgo.Message, guildID string) string {
++	text := m.Content
++
++	for _, user := range m.Mentions {
++		name := "@" + b.getNick(user, guildID)
++		text = strings.NewReplacer("<@"+user.ID+">", name, "<@!"+user.ID+">", name).Replace(text)
++	}
++
++	text = roleRE.ReplaceAllStringFunc(text, func(match string) string {
++		role, err := b.c.State.Role(guildID, roleRE.FindStringSubmatch(match)[1])
++		if err != nil {
++			return "@role"
++		}
++
++		return "@" + role.Name
++	})
++
++	text = channelMentionRE.ReplaceAllStringFunc(text, func(match string) string {
++		channel, err := b.c.State.Channel(match[2 : len(match)-1])
++		if err != nil {
++			return "#private-channel"
++		}
++
++		return "#" + channel.Name
++	})
++
++	text = timestampRE.ReplaceAllStringFunc(text, func(match string) string {
++		seconds, err := strconv.ParseInt(timestampRE.FindStringSubmatch(match)[1], 10, 64)
++		if err != nil {
++			return match
++		}
++
++		return time.Unix(seconds, 0).Format("Mon, Jan 2, 2006, 3:04 PM MST")
++	})
++
++	return replaceEmotes(commandRE.ReplaceAllString(text, "/$1"))
++}
++
++func (b *Bdiscord) embedsText(embeds []*discordgo.MessageEmbed) string {
++	var lines []string
++
++	for _, embed := range embeds {
++		if embed.Author != nil {
++			lines = append(lines, embed.Author.Name)
++		}
++
++		title := embed.Title
++		if title != "" && embed.URL != "" {
++			title = "[" + title + "](" + embed.URL + ")"
++		}
++
++		lines = append(lines, title, embed.Description)
++
++		for _, field := range embed.Fields {
++			lines = append(lines, "**"+field.Name+":** "+field.Value)
++		}
++
++		if embed.Image != nil {
++			lines = append(lines, embed.Image.URL)
++		}
++	}
++
++	lines = slices.DeleteFunc(lines, func(line string) bool { return line == "" })
++
++	return strings.Join(lines, "\n")
++}

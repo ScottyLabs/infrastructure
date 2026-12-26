@@ -1,0 +1,53 @@
+diff --git a/bridge/discord/webhook.go b/bridge/discord/webhook.go
+index f9e8a0a..a839cce 100644
+--- a/bridge/discord/webhook.go
++++ b/bridge/discord/webhook.go
+@@ -2,6 +2,7 @@ package bdiscord
+ 
+ import (
+ 	"bytes"
++	"regexp"
+ 	"strings"
+ 
+ 	"github.com/bwmarrin/discordgo"
+@@ -10,9 +11,12 @@ import (
+ )
+ 
+ const (
+-	maxFiles = 10
++	maxFiles          = 10
++	maxUsernameLength = 80
+ )
+ 
++var reservedNameRE = regexp.MustCompile(`(?i)(dis)(cord)|(cly)(de)`)
++
+ // shouldMessageUseWebhooks checks if have a channel specific webhook, if we're not using auto webhooks
+ func (b *Bdiscord) shouldMessageUseWebhooks(msg *config.Message) bool {
+ 	if b.useAutoWebhooks {
+@@ -128,6 +132,14 @@ func (b *Bdiscord) webhookSend(msg *config.Message, channelID string) (string, e
+ 	return strings.Join(ids, ";"), nil
+ }
+ 
++func webhookUsername(name string) string {
++	name = reservedNameRE.ReplaceAllString(name, "$1$3\u2060$2$4")
++
++	runes := []rune(name)
++
++	return string(runes[:min(len(runes), maxUsernameLength)])
++}
++
+ func (b *Bdiscord) handleEventWebhook(msg *config.Message, channelID string) (string, error) {
+ 	// skip events
+ 	if msg.Event != "" &&
+@@ -145,10 +157,7 @@ func (b *Bdiscord) handleEventWebhook(msg *config.Message, channelID string) (st
+ 		return "", nil
+ 	}
+ 
+-	// discord username must be [0..32] max
+-	if len(msg.Username) > 32 {
+-		msg.Username = msg.Username[0:32]
+-	}
++	msg.Username = webhookUsername(msg.Username)
+ 	msg.Text = b.replaceUserMentions(b.messageText(msg))
+ 
+ 	if msg.ID != "" {

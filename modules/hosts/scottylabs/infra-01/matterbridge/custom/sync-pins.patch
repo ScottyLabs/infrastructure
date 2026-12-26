@@ -1,0 +1,340 @@
+diff --git a/bridge/config/config.go b/bridge/config/config.go
+index d8e1110..1bcce38 100644
+--- a/bridge/config/config.go
++++ b/bridge/config/config.go
+@@ -34,6 +34,8 @@ const (
+ 	EventNoticeIRC         = "notice_irc"
+ 	EventReactionAdd       = "reaction_add"
+ 	EventReactionRemove    = "reaction_remove"
++	EventPinAdd            = "pin_add"
++	EventPinRemove         = "pin_remove"
+ )
+ 
+ const ParentIDNotFound = "msg-parent-not-found"
+@@ -67,6 +69,10 @@ func (m Message) IsReaction() bool {
+ 	return m.Event == EventReactionAdd || m.Event == EventReactionRemove
+ }
+ 
++func (m Message) IsPin() bool {
++	return m.Event == EventPinAdd || m.Event == EventPinRemove
++}
++
+ // GetFileInfos extracts typed FileInfo list from the message.
+ //
+ // This method is guaranteed not to fail. The inner type casting should never
+diff --git a/bridge/discord/discord.go b/bridge/discord/discord.go
+index 5aaf222..3c3400e 100644
+--- a/bridge/discord/discord.go
++++ b/bridge/discord/discord.go
+@@ -43,6 +43,9 @@ type Bdiscord struct {
+ 	cache           *lru.Cache[string, string]
+ 
+ 	threadsMutex sync.Mutex
++
++	pinsMutex sync.Mutex
++	pins      map[string]map[string]bool
+ }
+ 
+ func New(cfg *bridge.Config) bridge.Bridger {
+@@ -59,6 +62,7 @@ func New(cfg *bridge.Config) bridge.Bridger {
+ 	b.userMemberMap = make(map[string]*discordgo.Member)
+ 	b.nickMemberMap = make(map[string]*discordgo.Member)
+ 	b.channelInfoMap = make(map[string]*config.ChannelInfo)
++	b.pins = make(map[string]map[string]bool)
+ 
+ 	b.useAutoWebhooks = b.GetBool("AutoWebhooks")
+ 	if b.useAutoWebhooks {
+@@ -255,6 +259,10 @@ func (b *Bdiscord) Connect() error {
+ 		b.c.AddHandler(b.messageReactionAdd)
+ 		b.c.AddHandler(b.messageReactionRemove)
+ 	}
++
++	if b.GetBool("Pins") {
++		b.c.AddHandler(b.channelPinsUpdate)
++	}
+ 	if b.GetInt("debuglevel") == 1 {
+ 		b.c.AddHandler(b.messageEvent)
+ 	}
+@@ -268,9 +276,13 @@ func (b *Bdiscord) Disconnect() error {
+ 
+ func (b *Bdiscord) JoinChannel(channel config.ChannelInfo) error {
+ 	b.channelsMutex.Lock()
+-	defer b.channelsMutex.Unlock()
+-
+ 	b.channelInfoMap[channel.ID] = &channel
++	b.channelsMutex.Unlock()
++
++	if b.GetBool("Pins") {
++		b.updatePins(b.getChannelID(channel.Name))
++	}
++
+ 	return nil
+ }
+ 
+@@ -307,6 +319,10 @@ func (b *Bdiscord) Send(msg config.Message) (string, error) {
+ 		return "", b.sendReaction(&msg, botChannelID)
+ 	}
+ 
++	if msg.IsPin() {
++		return "", b.sendPin(&msg, botChannelID)
++	}
++
+ 	// Make a action /me of the message
+ 	if msg.Event == config.EventUserAction {
+ 		msg.Text = "_" + msg.Text + "_"
+diff --git a/bridge/discord/handlers.go b/bridge/discord/handlers.go
+index 1099167..ae8c4e0 100644
+--- a/bridge/discord/handlers.go
++++ b/bridge/discord/handlers.go
+@@ -185,6 +185,9 @@ func (b *Bdiscord) messageCreate(s *discordgo.Session, m *discordgo.MessageCreat
+ 	switch m.Type {
+ 	case discordgo.MessageTypeThreadCreated, discordgo.MessageTypeThreadStarterMessage:
+ 		return
++	case discordgo.MessageTypeChannelPinnedMessage:
++		b.handlePinNotice(m.Message)
++		return
+ 	}
+ 
+ 	rmsg := config.Message{Account: b.Account, Avatar: "https://cdn.discordapp.com/avatars/" + m.Author.ID + "/" + m.Author.Avatar + ".jpg", UserID: "@" + m.Author.Username, ID: m.ID, Extra: make(map[string][]any)} // here we use .jpg over .webp for wider support across bridges and clients in general. discord automatically converts as needed anyhow.
+diff --git a/bridge/discord/pins.go b/bridge/discord/pins.go
+new file mode 100644
+index 0000000..adc5404
+--- /dev/null
++++ b/bridge/discord/pins.go
+@@ -0,0 +1,83 @@
++package bdiscord
++
++import (
++	"strings"
++
++	"github.com/bwmarrin/discordgo"
++	"github.com/matterbridge-org/matterbridge/bridge/config"
++)
++
++func (b *Bdiscord) relayPin(channelID, messageID, event string) {
++	channel, id := b.resolveMessage(channelID, messageID)
++	b.Remote <- config.Message{Account: b.Account, Channel: channel, ID: id, Event: event, Text: event}
++}
++
++func (b *Bdiscord) handlePinNotice(m *discordgo.Message) {
++	if b.GetBool("Pins") && m.MessageReference != nil {
++		b.relayPin(m.ChannelID, m.MessageReference.MessageID, config.EventPinAdd)
++	}
++}
++
++func (b *Bdiscord) channelPinsUpdate(_ *discordgo.Session, m *discordgo.ChannelPinsUpdate) {
++	if m.GuildID != b.guildID {
++		return
++	}
++
++	for _, messageID := range b.updatePins(m.ChannelID) {
++		b.relayPin(m.ChannelID, messageID, config.EventPinRemove)
++	}
++}
++
++func (b *Bdiscord) updatePins(channelID string) []string {
++	b.pinsMutex.Lock()
++	defer b.pinsMutex.Unlock()
++
++	messages, err := b.c.ChannelMessagesPinned(channelID)
++	if err != nil {
++		b.Log.Errorf("Could not get the pins of channel %s: %s", channelID, err)
++		return nil
++	}
++
++	listed := make(map[string]bool)
++	for _, message := range messages {
++		listed[message.ID] = true
++	}
++
++	var removed []string
++
++	for messageID := range b.pins[channelID] {
++		if listed[messageID] {
++			continue
++		}
++
++		// Discord lists at most 50 pins.
++		message, err := b.c.ChannelMessage(channelID, messageID)
++
++		switch {
++		case hasErrorCode(err, discordgo.ErrCodeUnknownMessage):
++		case err != nil || message.Pinned:
++			listed[messageID] = true
++		default:
++			removed = append(removed, messageID)
++		}
++	}
++
++	b.pins[channelID] = listed
++
++	return removed
++}
++
++func (b *Bdiscord) sendPin(msg *config.Message, channelID string) error {
++	messageID, _, _ := strings.Cut(msg.ID, ";")
++
++	if msg.Event == config.EventPinAdd {
++		return b.c.ChannelMessagePin(channelID, messageID)
++	}
++
++	b.pinsMutex.Lock()
++	defer b.pinsMutex.Unlock()
++
++	delete(b.pins[channelID], messageID)
++
++	return b.c.ChannelMessageUnpin(channelID, messageID)
++}
+diff --git a/bridge/slack/handlers.go b/bridge/slack/handlers.go
+index cb407ed..d03f21f 100644
+--- a/bridge/slack/handlers.go
++++ b/bridge/slack/handlers.go
+@@ -33,7 +33,7 @@ func (b *Bslack) handleSlack() {
+ 	for message := range messages {
+ 		// don't do any action on deleted/typing messages
+ 		if message.Event != config.EventUserTyping && message.Event != config.EventMsgDelete &&
+-			message.Event != config.EventFileDelete && !message.IsReaction() {
++			message.Event != config.EventFileDelete && !message.IsReaction() && !message.IsPin() {
+ 			b.Log.Debugf("<= Sending message from %s on %s to gateway", message.Username, b.Account)
+ 			// cleanup the message
+ 			message.Text = b.replaceMention(message.Text)
+@@ -159,6 +159,12 @@ func (b *Bslack) handleInnerEventEAPI(ievt slackevents.EventsAPIInnerEvent, mess
+ 
+ 	case *slackevents.ReactionRemovedEvent:
+ 		b.sendReactionEvent(reactionEventEAPI(ev.User, ev.Reaction, ev.Item), config.EventReactionRemove, messages)
++
++	case *slackevents.PinAddedEvent:
++		b.relayPin(ev.User, ev.Channel, ev.Item, config.EventPinAdd, messages)
++
++	case *slackevents.PinRemovedEvent:
++		b.relayPin(ev.User, ev.Channel, ev.Item, config.EventPinRemove, messages)
+ 	}
+ }
+ 
+diff --git a/bridge/slack/pins.go b/bridge/slack/pins.go
+new file mode 100644
+index 0000000..b40c929
+--- /dev/null
++++ b/bridge/slack/pins.go
+@@ -0,0 +1,62 @@
++package bslack
++
++import (
++	"fmt"
++
++	"github.com/matterbridge-org/matterbridge/bridge/config"
++	"github.com/slack-go/slack"
++	"github.com/slack-go/slack/slackevents"
++)
++
++func (b *Bslack) relayPin(user, channelID string, item slackevents.Item, event string, messages chan *config.Message) {
++	if !b.GetBool("Pins") || user == b.actingUserID || item.Message == nil {
++		return
++	}
++
++	rmsg, err := b.pinMessage(channelID, item.Message.Timestamp, event)
++	if err != nil {
++		b.Log.Errorf("Could not relay pin: %s", err)
++		return
++	}
++
++	messages <- rmsg
++}
++
++func (b *Bslack) pinMessage(channelID, messageID, event string) (*config.Message, error) {
++	channel, err := b.channels.getChannelByID(channelID)
++	if err != nil {
++		return nil, err
++	}
++
++	rmsg := &config.Message{
++		Account: b.Account, Protocol: b.Protocol, Channel: channel.Name, ID: messageID, Event: event, Text: event,
++	}
++	if b.useChannelID {
++		rmsg.Channel = "ID:" + channel.ID
++	}
++
++	return rmsg, nil
++}
++
++func (b *Bslack) sendPin(msg *config.Message) error {
++	channel, err := b.channels.getChannel(msg.Channel)
++	if err != nil {
++		return fmt.Errorf("could not send pin: %w", err)
++	}
++
++	request := b.sc.AddPin
++	if msg.Event == config.EventPinRemove {
++		request = b.sc.RemovePin
++	}
++
++	for {
++		err = request(channel.ID, slack.NewRefToMessage(channel.ID, msg.ID))
++		if code := slackError(err); err == nil || code == "already_pinned" || code == "no_pin" {
++			return nil
++		}
++
++		if err = handleRateLimit(b.Log, err); err != nil {
++			return err
++		}
++	}
++}
+diff --git a/bridge/slack/slack.go b/bridge/slack/slack.go
+index a3fa816..816c699 100644
+--- a/bridge/slack/slack.go
++++ b/bridge/slack/slack.go
+@@ -255,6 +255,10 @@ func (b *Bslack) Send(msg config.Message) (string, error) {
+ 		return "", b.sendReaction(&msg)
+ 	}
+ 
++	if msg.IsPin() {
++		return "", b.sendPin(&msg)
++	}
++
+ 	msg.Text = clipMessage(msg.Text, messageLength, b.GetString("MessageClipped"))
+ 
+ 	// Make a action /me of the message
+diff --git a/gateway/gateway.go b/gateway/gateway.go
+index 94815f9..5715d19 100644
+--- a/gateway/gateway.go
++++ b/gateway/gateway.go
+@@ -181,6 +181,11 @@ func (gw *Gateway) SendMessage( //nolint:gocyclo,funlen
+ 		break
+ 	case config.EventFileDelete: // exclude file delete event as the msg ID here is the native file ID that needs to be deleted
+ 		break
++	case config.EventPinAdd, config.EventPinRemove:
++		msg.ID = gw.reactionDestMsgID(rmsg, dest, channel)
++		if msg.ID == "" {
++			return "", nil
++		}
+ 	case config.EventReactionAdd, config.EventReactionRemove:
+ 		msg.ID = gw.reactionDestMsgID(rmsg, dest, channel)
+ 		if msg.ID == "" {
+diff --git a/gateway/handlers.go b/gateway/handlers.go
+index 277cf45..e0fc967 100644
+--- a/gateway/handlers.go
++++ b/gateway/handlers.go
+@@ -167,6 +167,10 @@ func (gw *Gateway) ignoreEvent(event string, dest *bridge.Bridge) bool {
+ 		if !dest.GetBool("ShowTopicChange") && !dest.GetBool("SyncTopic") {
+ 			return true
+ 		}
++	case config.EventPinAdd, config.EventPinRemove:
++		if !dest.GetBool("Pins") {
++			return true
++		}
+ 	case config.EventReactionAdd, config.EventReactionRemove:
+ 		if !reactionsEnabled(dest) {
+ 			return true
+diff --git a/gateway/router.go b/gateway/router.go
+index 75d2903..e69229f 100644
+--- a/gateway/router.go
++++ b/gateway/router.go
+@@ -166,7 +166,7 @@ func (r *Router) handleReceive() {
+ 			}
+ 
+ 			// A reaction's ID is the message it refers to, not a new message.
+-			if msg.ID != "" && !msg.IsReaction() {
++			if msg.ID != "" && !msg.IsReaction() && !msg.IsPin() {
+ 				_, exists := gw.Messages.Get(msg.Protocol + " " + msg.ID)
+ 
+ 				// Only add the message ID if it doesn't already exist

@@ -1,0 +1,35 @@
+diff --git a/bridge/discord/helpers.go b/bridge/discord/helpers.go
+index 45103f5..7608a02 100644
+--- a/bridge/discord/helpers.go
++++ b/bridge/discord/helpers.go
+@@ -3,6 +3,7 @@ package bdiscord
+ import (
+ 	"errors"
+ 	"regexp"
++	"slices"
+ 	"strings"
+ 	"unicode"
+ 
+@@ -174,6 +175,10 @@ var (
+ )
+ 
+ func (b *Bdiscord) replaceUserMentions(text string) string {
++	if b.IsKeySet("AllowMention") && !slices.Contains(b.GetStringSlice("AllowMention"), "users") {
++		return text
++	}
++
+ 	replaceUserMentionFunc := func(match string) string {
+ 		var (
+ 			err      error
+diff --git a/bridge/slack/slack.go b/bridge/slack/slack.go
+index 585a929..9e04a92 100644
+--- a/bridge/slack/slack.go
++++ b/bridge/slack/slack.go
+@@ -783,7 +783,6 @@ func (b *Bslack) prepareMessageOptions(msg *config.Message) []slack.MsgOption {
+ 		params.AsUser = true
+ 	}
+ 	params.Username = msg.Username
+-	params.LinkNames = 1 // replace mentions
+ 	params.IconURL = config.GetIconURL(msg, b.GetString(iconURLConfig))
+ 	params.ThreadTimestamp = msg.ParentID
+ 	if msg.Avatar != "" {

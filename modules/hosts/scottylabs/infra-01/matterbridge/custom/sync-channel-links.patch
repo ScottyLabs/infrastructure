@@ -1,0 +1,309 @@
+diff --git a/bridge/config/channels.go b/bridge/config/channels.go
+new file mode 100644
+index 0000000..e9a6214
+--- /dev/null
++++ b/bridge/config/channels.go
+@@ -0,0 +1,30 @@
++package config
++
++import "regexp"
++
++var channelRE = regexp.MustCompile(`<#(\w+)>`)
++
++func ReplaceChannels(text string, replace func(id string) string) string {
++	return channelRE.ReplaceAllStringFunc(text, func(match string) string {
++		return replace(match[len("<#") : len(match)-1])
++	})
++}
++
++func (m *Message) SaveChannelLinks(link func(id string) string) {
++	links := make(map[string]string)
++
++	ReplaceChannels(m.Text, func(id string) string {
++		links[id] = link(id)
++		return ""
++	})
++
++	if len(links) == 0 {
++		return
++	}
++
++	if m.Extra == nil {
++		m.Extra = make(map[string][]any)
++	}
++
++	m.Extra[ExtraChannels] = []any{links}
++}
+diff --git a/bridge/config/config.go b/bridge/config/config.go
+index bb64bec..f790cfe 100644
+--- a/bridge/config/config.go
++++ b/bridge/config/config.go
+@@ -44,6 +44,7 @@ const (
+ 	ExtraMentionEveryone = "mention_everyone"
+ 	ExtraBroadcast       = "thread_broadcast"
+ 	ExtraCatchUp         = "catch_up"
++	ExtraChannels        = "channels"
+ 	ExtraEmoji           = "custom_emoji"
+ )
+ 
+diff --git a/bridge/discord/handlers.go b/bridge/discord/handlers.go
+index 2c56967..82a5212 100644
+--- a/bridge/discord/handlers.go
++++ b/bridge/discord/handlers.go
+@@ -262,6 +262,8 @@ func (b *Bdiscord) receiveMessage(s *discordgo.Session, m *discordgo.MessageCrea
+ 	b.Log.Debugf("<= Sending message from %s on %s to gateway", m.Author.Username, b.Account)
+ 	b.Log.Debugf("<= Message is %#v", rmsg)
+ 
++	rmsg.SaveChannelLinks(b.channelLink)
++
+ 	return &rmsg
+ }
+ 
+diff --git a/bridge/discord/helpers.go b/bridge/discord/helpers.go
+index 7608a02..c7963c3 100644
+--- a/bridge/discord/helpers.go
++++ b/bridge/discord/helpers.go
+@@ -169,9 +169,8 @@ func (b *Bdiscord) getCategoryChannelName(name, parentID string) string {
+ 
+ var (
+ 	// See https://discordapp.com/developers/docs/reference#message-formatting.
+-	channelMentionRE = regexp.MustCompile("<#[0-9]+>")
+-	userMentionRE    = regexp.MustCompile("@[^@\n]{1,32}")
+-	emoteRE          = regexp.MustCompile(`<a?(:\w+:)\d+>`)
++	userMentionRE = regexp.MustCompile("@[^@\n]{1,32}")
++	emoteRE       = regexp.MustCompile(`<a?(:\w+:)\d+>`)
+ )
+ 
+ func (b *Bdiscord) replaceUserMentions(text string) string {
+diff --git a/bridge/discord/text.go b/bridge/discord/text.go
+index 8369614..bba7201 100644
+--- a/bridge/discord/text.go
++++ b/bridge/discord/text.go
+@@ -35,15 +35,6 @@ func (b *Bdiscord) plainText(m *discordgo.Message, guildID string) string {
+ 		return "@" + role.Name
+ 	})
+ 
+-	text = channelMentionRE.ReplaceAllStringFunc(text, func(match string) string {
+-		channel, err := b.c.State.Channel(match[2 : len(match)-1])
+-		if err != nil {
+-			return "#private-channel"
+-		}
+-
+-		return "#" + channel.Name
+-	})
+-
+ 	text = timestampRE.ReplaceAllStringFunc(text, func(match string) string {
+ 		seconds, err := strconv.ParseInt(timestampRE.FindStringSubmatch(match)[1], 10, 64)
+ 		if err != nil {
+@@ -56,6 +47,15 @@ func (b *Bdiscord) plainText(m *discordgo.Message, guildID string) string {
+ 	return replaceEmotes(commandRE.ReplaceAllString(text, "/$1"))
+ }
+ 
++func (b *Bdiscord) channelLink(id string) string {
++	channel, err := b.c.State.Channel(id)
++	if err != nil {
++		return "#private-channel"
++	}
++
++	return "[#" + channel.Name + "](https://discord.com/channels/" + b.guildID + "/" + id + ")"
++}
++
+ func isForward(m *discordgo.Message) bool {
+ 	return m.MessageReference != nil && m.MessageReference.Type == discordgo.MessageReferenceTypeForward
+ }
+diff --git a/bridge/discord/topics.go b/bridge/discord/topics.go
+index d20bcaf..6ae767c 100644
+--- a/bridge/discord/topics.go
++++ b/bridge/discord/topics.go
+@@ -82,7 +82,10 @@ func (b *Bdiscord) channelUpdate(_ *discordgo.Session, m *discordgo.ChannelUpdat
+ 		text = "@discord set the channel topic: " + m.Topic
+ 	}
+ 
+-	b.Remote <- config.Message{
++	rmsg := config.Message{
+ 		Account: b.Account, Channel: b.getChannelName(m.ID), Event: config.EventTopicChange, Text: text, Username: "discord",
+ 	}
++	rmsg.SaveChannelLinks(b.channelLink)
++
++	b.Remote <- rmsg
+ }
+diff --git a/bridge/slack/handlers.go b/bridge/slack/handlers.go
+index 7a5f758..fbd718f 100644
+--- a/bridge/slack/handlers.go
++++ b/bridge/slack/handlers.go
+@@ -77,6 +77,7 @@ func (b *Bslack) handleSlackClientEAPI(messages chan *config.Message) {
+ 			b.actingUserID = si.UserID
+ 			b.actingUserName = si.User
+ 			b.actingBotID = si.BotID
++			b.workspaceURL = si.URL
+ 			b.channels.populateChannels(true)
+ 			b.users.populateUsers(true)
+ 
+@@ -448,6 +449,8 @@ func (b *Bslack) handleMessage(msg *slack.Msg, channel string, edited bool) (*co
+ 	// Handle some message types early.
+ 	if b.handleStatusEvent(msg, rmsg) {
+ 		rmsg.Text = b.toMarkdown(rmsg.Text)
++		rmsg.SaveChannelLinks(b.channelLink)
++
+ 		return rmsg, nil
+ 	}
+ 
+@@ -477,6 +480,9 @@ func (b *Bslack) handleMessage(msg *slack.Msg, channel string, edited bool) (*co
+ 		}
+ 		return nil, fmt.Errorf("%w: %#v", ErrEmptyHandledMessage, msg)
+ 	}
++
++	rmsg.SaveChannelLinks(b.channelLink)
++
+ 	return rmsg, nil
+ }
+ 
+diff --git a/bridge/slack/helpers.go b/bridge/slack/helpers.go
+index 0238bee..b621dca 100644
+--- a/bridge/slack/helpers.go
++++ b/bridge/slack/helpers.go
+@@ -220,6 +220,7 @@ func (b *Bslack) setActingBotID() {
+ 	}
+ 
+ 	b.actingBotID = si.BotID
++	b.workspaceURL = si.URL
+ }
+ 
+ // isOwnMessage tells whether we posted msg: Slack can rewrite the markdown
+diff --git a/bridge/slack/slack.go b/bridge/slack/slack.go
+index f227366..2ea7d2a 100644
+--- a/bridge/slack/slack.go
++++ b/bridge/slack/slack.go
+@@ -40,6 +40,8 @@ type Bslack struct {
+ 
+ 	cache *lru.Cache[string, any]
+ 
++	workspaceURL string
++
+ 	emojiMutex     sync.Mutex
+ 	emoji          map[string]string
+ 	emojiRefreshed time.Time
+diff --git a/bridge/slack/text.go b/bridge/slack/text.go
+index 99147fa..7c40bbe 100644
+--- a/bridge/slack/text.go
++++ b/bridge/slack/text.go
+@@ -14,7 +14,7 @@ var (
+ 	tokenRE        = regexp.MustCompile(`<([^<>]+)>`)
+ 	boldRE         = regexp.MustCompile(`(^|[^\w*])\*([^\s*](?:[^*\n]*[^\s*])?)\*`)
+ 	strikeRE       = regexp.MustCompile(`(^|[^\w~])~([^\s~](?:[^~\n]*[^\s~])?)~`)
+-	mentionTokenRE = regexp.MustCompile(`<([!@#])`)
++	mentionTokenRE = regexp.MustCompile(`<([!@])`)
+ 	broadcastRE    = regexp.MustCompile(`@(?:everyone|here)\s*`)
+ 	slackMessageRE = regexp.MustCompile(`^https://[\w.-]+\.slack\.com/archives/`)
+ )
+@@ -51,15 +51,7 @@ func (b *Bslack) replaceToken(token string) string {
+ 	case strings.HasPrefix(target, "@"):
+ 		return "@" + b.users.getUsername(target[1:])
+ 	case strings.HasPrefix(target, "#"):
+-		if channel, err := b.channels.getChannelByID(target[1:]); label == "" && err == nil {
+-			label = channel.Name
+-		}
+-
+-		if label == "" {
+-			label = "private-channel"
+-		}
+-
+-		return "#" + label
++		return "<" + target + ">"
+ 	case strings.HasPrefix(target, "!subteam^"):
+ 		if label == "" {
+ 			label = b.userGroupName(strings.TrimPrefix(target, "!subteam^"))
+@@ -79,6 +71,15 @@ func (b *Bslack) replaceToken(token string) string {
+ 	}
+ }
+ 
++func (b *Bslack) channelLink(id string) string {
++	channel, err := b.channels.getChannelByID(id)
++	if err != nil {
++		return "#private-channel"
++	}
++
++	return "[#" + channel.Name + "](" + b.workspaceURL + "archives/" + id + ")"
++}
++
+ func (b *Bslack) userGroupName(id string) string {
+ 	if name, ok := b.cache.Get(cUserGroup + id); ok {
+ 		if s, ok := name.(string); ok {
+diff --git a/gateway/channels.go b/gateway/channels.go
+new file mode 100644
+index 0000000..0cec46e
+--- /dev/null
++++ b/gateway/channels.go
+@@ -0,0 +1,59 @@
++package gateway
++
++import (
++	"maps"
++	"strings"
++
++	"github.com/matterbridge-org/matterbridge/bridge"
++	"github.com/matterbridge-org/matterbridge/bridge/config"
++)
++
++const channelIDPrefix = "ID:"
++
++func (r *Router) channelCopy(id, account string, dest *bridge.Bridge) string {
++	for _, gw := range r.Gateways {
++		if _, ok := gw.Channels[channelIDPrefix+id+account]; !ok {
++			continue
++		}
++
++		for _, channel := range gw.Channels {
++			if copyID, ok := strings.CutPrefix(channel.Name, channelIDPrefix); ok && channel.Account == dest.Account {
++				return copyID
++			}
++		}
++	}
++
++	return ""
++}
++
++func (gw *Gateway) replaceChannels(msg *config.Message, dest *bridge.Bridge) {
++	var links map[string]string
++
++	for _, extra := range msg.Extra[config.ExtraChannels] {
++		links, _ = extra.(map[string]string)
++	}
++
++	if len(links) == 0 {
++		return
++	}
++
++	replace := func(id string) string {
++		if copyID := gw.Router.channelCopy(id, msg.Account, dest); copyID != "" {
++			return "<#" + copyID + ">"
++		}
++
++		return links[id]
++	}
++
++	msg.Text = config.ReplaceChannels(msg.Text, replace)
++
++	// msg.Extra is shared between destinations.
++	files := make([]any, 0, len(msg.Extra["file"]))
++	for _, fi := range *msg.GetFileInfos(gw.logger) {
++		fi.Comment = config.ReplaceChannels(fi.Comment, replace)
++		files = append(files, *fi)
++	}
++
++	msg.Extra = maps.Clone(msg.Extra)
++	msg.Extra["file"] = files
++}
+diff --git a/gateway/gateway.go b/gateway/gateway.go
+index c7752f2..2172079 100644
+--- a/gateway/gateway.go
++++ b/gateway/gateway.go
+@@ -240,6 +240,8 @@ func (gw *Gateway) SendMessage( //nolint:gocyclo,funlen
+ 		msg.ParentID = config.ParentIDNotFound
+ 	}
+ 
++	gw.replaceChannels(&msg, dest)
++
+ 	drop, err := gw.modifyOutMessageTengo(rmsg, &msg, dest)
+ 	if err != nil {
+ 		gw.logger.Errorf("modifySendMessageTengo: %s", err)

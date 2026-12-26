@@ -1,0 +1,136 @@
+diff --git a/bridge/config/config.go b/bridge/config/config.go
+index f790cfe..ee3bcc3 100644
+--- a/bridge/config/config.go
++++ b/bridge/config/config.go
+@@ -175,6 +175,7 @@ type ChannelMember struct {
+ type ChannelMembers []ChannelMember
+ 
+ type Protocol struct {
++	AdminToken             string   // slack, for deleting other people's messages
+ 	AllowMention           []string // discord
+ 	BindAddress            string   // mattermost, slack // DEPRECATED
+ 	Buffer                 int      // api
+diff --git a/bridge/discord/discord.go b/bridge/discord/discord.go
+index 6e281c9..cea34c6 100644
+--- a/bridge/discord/discord.go
++++ b/bridge/discord/discord.go
+@@ -447,7 +447,10 @@ func (b *Bdiscord) handleEventBotUser(msg *config.Message, channelID string) (st
+ 
+ 		var errs []error
+ 		for id := range strings.SplitSeq(msg.ID, ";") {
+-			errs = append(errs, b.c.ChannelMessageDelete(channelID, id))
++			err := b.c.ChannelMessageDelete(channelID, id)
++			if !hasErrorCode(err, discordgo.ErrCodeUnknownMessage) {
++				errs = append(errs, err)
++			}
+ 		}
+ 
+ 		return "", errors.Join(errs...)
+diff --git a/bridge/slack/slack.go b/bridge/slack/slack.go
+index 2ea7d2a..7039a9c 100644
+--- a/bridge/slack/slack.go
++++ b/bridge/slack/slack.go
+@@ -42,6 +42,9 @@ type Bslack struct {
+ 
+ 	workspaceURL string
+ 
++	admin       *slack.Client
++	adminUserID string
++
+ 	emojiMutex     sync.Mutex
+ 	emoji          map[string]string
+ 	emojiRefreshed time.Time
+@@ -82,6 +85,7 @@ const (
+ 
+ 	tokenConfig           = "Token"
+ 	appTokenConfig        = "AppToken"
++	adminTokenConfig      = "AdminToken"
+ 	incomingWebhookConfig = "WebhookBindAddress"
+ 	outgoingWebhookConfig = "WebhookURL"
+ 	skipTLSConfig         = "SkipTLSVerify"
+@@ -153,6 +157,17 @@ func (b *Bslack) Connect() error {
+ 
+ 		b.sc = slack.New(token, slack.OptionDebug(debug), slack.OptionAppLevelToken(appToken))
+ 
++		if adminToken := b.GetString(adminTokenConfig); adminToken != "" {
++			b.admin = slack.New(adminToken, slack.OptionDebug(debug), slack.OptionAPIURL(apiURL))
++
++			info, err := b.admin.AuthTest()
++			if err != nil {
++				return fmt.Errorf("could not use %s: %w", adminTokenConfig, err)
++			}
++
++			b.adminUserID = info.UserID
++		}
++
+ 		b.channels = newChannelManager(b.Log, b.sc)
+ 		b.users = newUserManager(b.Log, b.sc)
+ 
+@@ -203,10 +218,15 @@ func (b *Bslack) Disconnect() error {
+ 	return nil
+ }
+ 
+-// JoinChannel only acts as a verification method that checks whether Matterbridge's
+-// Slack integration is already member of the channel. This is because Slack does not
+-// allow apps or bots to join channels themselves and they need to be invited
+-// manually by a user.
++func (b *Bslack) inviteAdmin(channelID string) error {
++	_, err := b.sc.InviteUsersToConversation(channelID, b.adminUserID)
++	if slackError(err) == "already_in_channel" {
++		return nil
++	}
++
++	return err
++}
++
+ func (b *Bslack) JoinChannel(channel config.ChannelInfo) error {
+ 	// We can only join a channel through the Slack API.
+ 	if b.sc == nil {
+@@ -241,6 +261,13 @@ func (b *Bslack) JoinChannel(channel config.ChannelInfo) error {
+ 	if !channelInfo.IsMember && !b.legacy {
+ 		return fmt.Errorf("slack integration that matterbridge is using is not member of channel '%s', please add it manually", channelInfo.Name)
+ 	}
++
++	if channelInfo.IsPrivate && b.admin != nil {
++		err = b.inviteAdmin(channelInfo.ID)
++		if err != nil {
++			b.Log.Errorf("Could not invite the admin to channel %s: %s", channelInfo.Name, err)
++		}
++	}
+ 	return nil
+ }
+ 
+@@ -624,9 +651,18 @@ func (b *Bslack) deleteMessage(msg *config.Message, channelInfo *slack.Channel)
+ 		return true, nil
+ 	}
+ 
++	client := b.sc
++
+ 	for {
+-		_, _, err := b.sc.DeleteMessage(channelInfo.ID, msg.ID)
+-		if err == nil {
++		_, _, err := client.DeleteMessage(channelInfo.ID, msg.ID)
++		code := slackError(err)
++
++		if code == "cant_delete_message" && client == b.sc && b.admin != nil {
++			client = b.admin
++			continue
++		}
++
++		if err == nil || code == "message_not_found" {
+ 			return true, nil
+ 		}
+ 
+diff --git a/gateway/gateway.go b/gateway/gateway.go
+index 2172079..240298e 100644
+--- a/gateway/gateway.go
++++ b/gateway/gateway.go
+@@ -187,7 +187,7 @@ func (gw *Gateway) SendMessage( //nolint:gocyclo,funlen
+ 		break
+ 	case config.EventFileDelete: // exclude file delete event as the msg ID here is the native file ID that needs to be deleted
+ 		break
+-	case config.EventPinAdd, config.EventPinRemove:
++	case config.EventMsgDelete, config.EventPinAdd, config.EventPinRemove:
+ 		msg.ID = gw.reactionDestMsgID(rmsg, dest, channel)
+ 		if msg.ID == "" {
+ 			return "", nil
