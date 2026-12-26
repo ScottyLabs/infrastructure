@@ -21,10 +21,7 @@ in
     COMMENT = "Keycloak";
     PROBE.path = "/realms/scottylabs/.well-known/openid-configuration";
     SECRETS.keycloak.restartUnits = [ "keycloak.service" ];
-    METRICS = {
-      keycloak.port = managementPort;
-      keycloak-events.path = "/realms/master/metrics";
-    };
+    METRICS.keycloak.port = managementPort;
   };
 
   flake.modules.nixos.scottylabs-infra-01 =
