@@ -1,0 +1,126 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use governance_core::loader::GovernanceData;
+use governance_core::org::cmu;
+use governance_schema::team::Repo;
+use serde_json::json;
+
+use crate::tf_json::TfJsonFile;
+
+const MEMBER_PERMISSIONS: &[&str] = &[
+    "CAN_MANAGE_TRACK_APKS",
+    "CAN_MANAGE_TRACK_USERS",
+    "CAN_VIEW_APP_QUALITY",
+    "CAN_VIEW_NON_FINANCIAL_DATA",
+];
+
+const LEAD_EXTRA_PERMISSIONS: &[&str] = &[
+    "CAN_MANAGE_APP_CONTENT",
+    "CAN_MANAGE_PUBLIC_APKS",
+    "CAN_MANAGE_PUBLIC_LISTING",
+    "CAN_REPLY_TO_REVIEWS",
+];
+
+// The provider rejects an empty global_permissions
+const BASELINE_GLOBAL_PERMISSIONS: &[&str] = &["CAN_VIEW_NON_FINANCIAL_DATA_GLOBAL"];
+
+const ADMIN_GLOBAL_PERMISSIONS: &[&str] = &["CAN_MANAGE_PERMISSIONS_GLOBAL"];
+
+fn user_key(username: &str) -> String {
+    username.replace('-', "_")
+}
+
+pub fn generate(data: &GovernanceData) -> TfJsonFile {
+    let mut tf = TfJsonFile::default();
+    let tech_director = data.tech_director();
+
+    let member_perms: BTreeSet<&str> = MEMBER_PERMISSIONS.iter().copied().collect();
+    let lead_perms: BTreeSet<&str> = member_perms
+        .iter()
+        .copied()
+        .chain(LEAD_EXTRA_PERMISSIONS.iter().copied())
+        .collect();
+
+    // (username, repo) -> (app id, holds lead tier)
+    let mut grants: BTreeMap<(&str, &str), (&str, bool)> = BTreeMap::new();
+
+    for team in &data.teams {
+        let t = &team.team;
+
+        for repo in &t.group.repos {
+            grant_repo(&mut grants, tech_director, repo, &t.leads, t.all_members());
+        }
+
+        for project in &t.projects {
+            for repo in &project.group.repos {
+                grant_repo(
+                    &mut grants,
+                    tech_director,
+                    repo,
+                    &t.leads,
+                    t.project_members(project),
+                );
+            }
+        }
+    }
+
+    let mut users: Vec<&str> = grants.keys().map(|(username, _)| *username).collect();
+    users.push(tech_director);
+    users.sort_unstable();
+    users.dedup();
+
+    for &username in &users {
+        let global = if username == tech_director {
+            ADMIN_GLOBAL_PERMISSIONS
+        } else {
+            BASELINE_GLOBAL_PERMISSIONS
+        };
+
+        tf.add_resource(
+            "googleplay_user",
+            &user_key(username),
+            json!({
+                "email": cmu::address(username),
+                "global_permissions": global,
+            }),
+        );
+    }
+
+    for (&(username, repo), &(app_id, is_lead)) in &grants {
+        let permissions = if is_lead { &lead_perms } else { &member_perms };
+
+        tf.add_resource(
+            "googleplay_app_iam",
+            &format!("{}_{}", repo.replace('-', "_"), user_key(username)),
+            json!({
+                "app_id": app_id,
+                "user_id": format!("${{googleplay_user.{}.email}}", user_key(username)),
+                "permissions": permissions,
+            }),
+        );
+    }
+
+    tf
+}
+
+fn grant_repo<'a>(
+    grants: &mut BTreeMap<(&'a str, &'a str), (&'a str, bool)>,
+    tech_director: &str,
+    repo: &'a Repo,
+    leads: &'a BTreeSet<String>,
+    members: impl Iterator<Item = &'a str>,
+) {
+    let Some(app) = &repo.features.mobile_app else {
+        return;
+    };
+
+    for lead in leads.iter().filter(|l| l.as_str() != tech_director) {
+        grants.insert((lead, &repo.name), (&app.google_play, true));
+    }
+
+    for member in members.filter(|m| *m != tech_director) {
+        grants
+            .entry((member, &repo.name))
+            .or_insert((&app.google_play, false));
+    }
+}
