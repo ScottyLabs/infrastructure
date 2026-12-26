@@ -107,22 +107,22 @@ in
   };
 
   tofu.observability = {
-    imports = with config.flake.modules.terranix; [
-      garage
-      random
-    ];
+    imports = [ config.flake.modules.terranix.random ];
 
     resource.random_password.grafana_secret_key = {
       length = 64;
       special = false;
     };
 
+    resource.vault_kv_secret_v2.grafana_secret_key = {
+      mount = "secret";
+      name = "infra/grafana-secret-key";
+      data_json = "\${jsonencode({ SECRET_KEY = random_password.grafana_secret_key.result })}";
+    };
+  };
+
+  tofu.garage = {
     resource.vault_kv_secret_v2 = {
-      grafana_secret_key = {
-        mount = "secret";
-        name = "infra/grafana-secret-key";
-        data_json = "\${jsonencode({ SECRET_KEY = random_password.grafana_secret_key.result })}";
-      };
       loki_s3 = {
         mount = "secret";
         name = "infra/loki-s3";

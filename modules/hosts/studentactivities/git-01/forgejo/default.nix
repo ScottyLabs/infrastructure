@@ -291,10 +291,7 @@ in
     ];
 
   tofu.studentactivities-forgejo = {
-    imports = with config.flake.modules.terranix; [
-      garage
-      grouper
-    ];
+    imports = [ config.flake.modules.terranix.grouper ];
 
     # Grants site admin on git.andrew.cmu.edu through Entra's groups claim
     resource.grouper_group.admins.name = "Apps:Forgejo:Admins";
@@ -306,23 +303,25 @@ in
         "meribyte"
       ];
     };
+  };
 
-    resource.garage_bucket.storage.global_alias = "studentactivities-forgejo";
+  tofu.garage = {
+    resource.garage_bucket.studentactivities_forgejo.global_alias = "studentactivities-forgejo";
 
-    resource.garage_key.storage.name = "studentactivities-forgejo";
+    resource.garage_key.studentactivities_forgejo.name = "studentactivities-forgejo";
 
-    resource.garage_bucket_permission.storage = {
-      access_key_id = "\${garage_key.storage.id}";
-      bucket_id = "\${garage_bucket.storage.id}";
+    resource.garage_bucket_permission.studentactivities_forgejo = {
+      access_key_id = "\${garage_key.studentactivities_forgejo.id}";
+      bucket_id = "\${garage_bucket.studentactivities_forgejo.id}";
       read = true;
       write = true;
       owner = false;
     };
 
-    resource.vault_kv_secret_v2.storage = {
+    resource.vault_kv_secret_v2.studentactivities_forgejo_storage = {
       mount = "secret";
       name = "infra/studentactivities-forgejo-storage";
-      data_json = "\${jsonencode({ MINIO_ACCESS_KEY_ID = garage_key.storage.id, MINIO_SECRET_ACCESS_KEY = garage_key.storage.secret_access_key })}";
+      data_json = "\${jsonencode({ MINIO_ACCESS_KEY_ID = garage_key.studentactivities_forgejo.id, MINIO_SECRET_ACCESS_KEY = garage_key.studentactivities_forgejo.secret_access_key })}";
     };
   };
 }

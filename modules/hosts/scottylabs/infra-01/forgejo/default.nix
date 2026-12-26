@@ -558,11 +558,7 @@ in
     ];
   };
 
-  tofu.forgejo = {
-    imports = [ config.flake.modules.terranix.garage ];
-
-    cloudflare.token = "terranix-forgejo";
-
+  tofu.garage = {
     resource.garage_bucket.forgejo.global_alias = "forgejo";
 
     resource.garage_key.forgejo.name = "forgejo";
@@ -580,6 +576,10 @@ in
       name = "infra/forgejo-storage";
       data_json = "\${jsonencode({ MINIO_ACCESS_KEY_ID = garage_key.forgejo.id, MINIO_SECRET_ACCESS_KEY = garage_key.forgejo.secret_access_key })}";
     };
+  };
+
+  tofu.forgejo = {
+    cloudflare.token = "terranix-forgejo";
 
     resource.cloudflare_r2_bucket.forgejo_backups = {
       account_id = data.cloudflareAccount;
