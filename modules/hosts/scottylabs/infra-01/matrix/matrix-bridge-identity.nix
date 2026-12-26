@@ -13,7 +13,7 @@
         EnvironmentFile = lib.mkAfter [ config.sops.secrets.bridge-identity.path ];
         Environment = lib.mkAfter [
           "BRIDGE_IDENTITY_REFRESH_INTERVAL=60s"
-          "GOVERNANCE_DATA_PATH=${inputs.governance}/data"
+          "GOVERNANCE_DATA_PATH=${inputs.governance}"
           "GOVERNANCE_DATA_REFRESH_INTERVAL=60s"
         ];
       };
