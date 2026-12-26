@@ -6,6 +6,7 @@ use governance_schema::committees::CommitteesFile;
 use governance_schema::groups::GroupsFile;
 use governance_schema::team::{Repo, TeamFile};
 use serde::de::DeserializeOwned;
+use serde_json::Value;
 
 use crate::error::GovernanceError;
 
@@ -175,8 +176,57 @@ fn read_yaml<T: DeserializeOwned>(path: &Path) -> Result<T, GovernanceError> {
         path: path.to_path_buf(),
         source: e,
     })?;
-    serde_saphyr::from_str(&content).map_err(|e| GovernanceError::ParseYaml {
+    let parse_error = |e| GovernanceError::ParseYaml {
         path: path.to_path_buf(),
         source: Box::new(e),
-    })
+    };
+
+    let value: Value = serde_saphyr::from_str(&content).map_err(parse_error)?;
+    if let Some(text) = unsafe_text(&value) {
+        return Err(GovernanceError::UnsafeText {
+            path: path.to_path_buf(),
+            text: text.to_string(),
+        });
+    }
+
+    serde_saphyr::from_str(&content).map_err(parse_error)
+}
+
+/// Finds text that OpenTofu could evaluate once it is in the generated config
+fn unsafe_text(value: &Value) -> Option<&str> {
+    let is_unsafe = |text: &str| text.contains(['{', '"', '\\']);
+
+    match value {
+        Value::String(text) => is_unsafe(text).then_some(text),
+        Value::Array(items) => items.iter().find_map(unsafe_text),
+        Value::Object(fields) => fields.iter().find_map(|(key, value)| {
+            is_unsafe(key)
+                .then_some(key.as_str())
+                .or_else(|| unsafe_text(value))
+        }),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rejects(yaml: &str) -> Result<bool, serde_saphyr::Error> {
+        let value: Value = serde_saphyr::from_str(yaml)?;
+
+        Ok(unsafe_text(&value).is_some())
+    }
+
+    #[test]
+    fn rejects_text_opentofu_would_evaluate() -> Result<(), serde_saphyr::Error> {
+        assert!(rejects("name: ${file(\"/proc/self/environ\")}")?);
+        assert!(rejects("name: '%{ if true }x%{ endif }'")?);
+        assert!(rejects(r#"name: "\x24\x7bvar.forgejo_token}""#)?);
+        assert!(rejects("repos: [{ name: 'a\" + var.x + \"' }]")?);
+        assert!(rejects("'${var.x}': a")?);
+        assert!(!rejects("description: Q&A, 100% free, costs $5")?);
+
+        Ok(())
+    }
 }

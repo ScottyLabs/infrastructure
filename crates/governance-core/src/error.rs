@@ -14,6 +14,9 @@ pub enum GovernanceError {
         source: Box<serde_saphyr::Error>,
     },
 
+    #[error("{path}: {text:?} contains one of {{ \" \\")]
+    UnsafeText { path: PathBuf, text: String },
+
     #[error("missing channels.yaml in {0}")]
     MissingChannelsFile(PathBuf),
 
