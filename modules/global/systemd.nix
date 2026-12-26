@@ -1,37 +1,19 @@
-{ data, grafana, ... }:
+{ grafana, ... }:
+let
+  byService =
+    expr:
+    "topk(10, label_replace(${expr}, \"service\", \"$1\", \"id\", \"/system[.]slice/(.+)[.]service\"))";
+  services = "id=~\"/system[.]slice/[^/]+[.]service\"";
+in
 {
-  flake.modules.nixos.systemd-exporter =
-    {
-      config,
-      lib,
-      ...
-    }:
-
-    let
-      cfg = config.scottylabs.systemdExporter;
-    in
-    {
-      options.scottylabs.systemdExporter = {
-        enable = lib.mkEnableOption "Prometheus systemd_exporter";
-
-        unitWhitelist = lib.mkOption {
-          type = lib.types.str;
-          default = "(kennel.*|caddy|postgresql|valkey|garage|loki|tempo|grafana|prometheus|opentelemetry-collector|promtail|restic-backups-.*)\\.(service|slice)";
-          description = "Regex matched against unit names to limit cardinality.";
-        };
-      };
-
-      config = lib.mkIf cfg.enable {
-        services.prometheus.exporters.systemd = {
-          enable = true;
-          port = data.ports.systemdExporter;
-          extraFlags = [
-            "--systemd.collector.unit-include=${cfg.unitWhitelist}"
-            "--systemd.collector.enable-restart-count"
-          ];
-        };
-      };
-    };
+  flake.modules.nixos.global.services.prometheus.exporters.node = {
+    enabledCollectors = [ "systemd" ];
+    extraFlags = [
+      "--collector.systemd.enable-restarts-metrics"
+      "--collector.systemd.enable-start-time-metrics"
+      "--collector.systemd.enable-task-metrics"
+    ];
+  };
 
   scottylabs.observability = {
     dashboards = [
@@ -51,7 +33,7 @@
                 y = 0;
               };
               targets = [
-                (grafana.target { expr = "sum(systemd_unit_state{state=\"failed\"} == 1) or vector(0)"; })
+                (grafana.target { expr = "sum(node_systemd_unit_state{state=\"failed\"} == 1) or vector(0)"; })
               ];
               defaults = {
                 unit = "short";
@@ -78,7 +60,7 @@
                 x = 6;
                 y = 0;
               };
-              targets = [ (grafana.target { expr = "sum(systemd_unit_state{state=\"active\"} == 1)"; }) ];
+              targets = [ (grafana.target { expr = "sum(node_systemd_unit_state{state=\"active\"} == 1)"; }) ];
               defaults.unit = "short";
             })
             (grafana.table {
@@ -91,7 +73,7 @@
               };
               targets = [
                 (grafana.target {
-                  expr = "systemd_unit_state{state=\"failed\"} == 1";
+                  expr = "node_systemd_unit_state{state=\"failed\"} == 1";
                   format = "table";
                   instant = true;
                 })
@@ -119,7 +101,7 @@
               };
               targets = [
                 (grafana.target {
-                  expr = "sum by (instance) (systemd_unit_state{state=\"failed\"} == 1) or on() (vector(0))";
+                  expr = "sum by (instance) (node_systemd_unit_state{state=\"failed\"} == 1) or on() (vector(0))";
                   legend = "{{instance}}";
                 })
               ];
@@ -138,7 +120,7 @@
               };
               targets = [
                 (grafana.target {
-                  expr = "topk(20, systemd_unit_start_time_seconds * on(instance, name) group_left systemd_unit_state{state=\"active\"})";
+                  expr = "topk(20, node_systemd_unit_start_time_seconds * on(instance, name) group_left node_systemd_unit_state{state=\"active\"})";
                   format = "table";
                   instant = true;
                 })
@@ -171,6 +153,82 @@
                 }
               ];
             })
+            (grafana.timeseries {
+              title = "CPU by service (top 10)";
+              pos = {
+                h = 8;
+                w = 12;
+                x = 0;
+                y = 26;
+              };
+              targets = [
+                (grafana.target {
+                  expr = byService "rate(container_cpu_usage_seconds_total{${services},cpu=\"total\"}[5m])";
+                  legend = "{{service}} on {{instance}}";
+                })
+              ];
+              defaults.unit = "short";
+            })
+            (grafana.timeseries {
+              title = "Memory by service (top 10)";
+              pos = {
+                h = 8;
+                w = 12;
+                x = 12;
+                y = 26;
+              };
+              targets = [
+                (grafana.target {
+                  expr = byService "container_memory_working_set_bytes{${services}}";
+                  legend = "{{service}} on {{instance}}";
+                })
+              ];
+              defaults.unit = "bytes";
+            })
+            (grafana.timeseries {
+              title = "Errors in logs by service (top 10)";
+              datasource = grafana.lokiDs;
+              pos = {
+                h = 8;
+                w = 12;
+                x = 0;
+                y = 34;
+              };
+              targets = [
+                (grafana.target {
+                  expr = "topk(10, sum by (unit, host) (count_over_time({job=\"systemd-journal\", level=~\"emerg|alert|crit|error\"}[5m])))";
+                  legend = "{{unit}} on {{host}}";
+                })
+              ];
+              defaults.unit = "short";
+            })
+            (grafana.timeseries {
+              title = "Logs and traces that couldn't be sent";
+              pos = {
+                h = 8;
+                w = 12;
+                x = 12;
+                y = 34;
+              };
+              targets = [
+                (grafana.target {
+                  expr = "sum by (instance) (rate(loki_write_dropped_entries_total[5m]))";
+                  legend = "Alloy logs on {{instance}}";
+                })
+                (grafana.target {
+                  expr = "sum by (instance) (rate(otelcol_exporter_send_failed_log_records[5m]))";
+                  legend = "Collector logs on {{instance}}";
+                })
+                (grafana.target {
+                  expr = "sum by (instance) (rate(otelcol_exporter_send_failed_spans[5m]))";
+                  legend = "Collector traces on {{instance}}";
+                })
+              ];
+              defaults = {
+                unit = "short";
+                min = 0;
+              };
+            })
           ];
         };
       }
@@ -182,7 +240,7 @@
           name = "services";
           uid = "infra-service-flapping";
           title = "Service flapping (>3 restarts in 1h)";
-          expr = "increase(systemd_service_restart_total[1h])";
+          expr = "increase(node_systemd_service_restart_total[1h])";
           threshold = 3;
           op = "gt";
           severity = "warning";

@@ -1,37 +1,49 @@
-{ data, grafana, ... }:
-{
-  flake.modules.nixos.node-exporter =
-    {
-      config,
-      lib,
-      ...
-    }:
+{ grafana, lib, ... }:
+let
+  port = 9100;
 
-    let
-      cfg = config.scottylabs.nodeExporter;
-    in
-    {
-      options.scottylabs.nodeExporter.enable = lib.mkEnableOption "Prometheus node_exporter";
-
-      config = lib.mkIf cfg.enable {
-        services.prometheus.exporters.node = {
-          enable = true;
-          port = data.ports.nodeExporter;
-          listenAddress = "0.0.0.0";
-          enabledCollectors = [
-            "systemd"
-            "processes"
-            "cgroups"
-          ];
-        };
+  waiting =
+    title: resource: x:
+    grafana.timeseries {
+      title = "Time spent waiting for ${title}";
+      pos = {
+        h = 8;
+        w = 8;
+        inherit x;
+        y = 40;
+      };
+      targets = [
+        (grafana.target {
+          expr = "100 * rate(node_pressure_${resource}_waiting_seconds_total[5m])";
+          legend = "{{instance}}";
+        })
+      ];
+      defaults = {
+        unit = "percent";
+        min = 0;
       };
     };
-
-  flake.modules.darwin.node-exporter = {
-    services.prometheus.exporters.node = {
-      enable = true;
-      port = data.ports.nodeExporter;
+in
+{
+  dns.node =
+    { config, ... }:
+    {
+      config.METRICS = lib.mkIf (config.SYSTEM != null) { node = { inherit port; }; };
     };
+
+  flake.modules.nixos.global.services.prometheus.exporters.node = {
+    enable = true;
+    inherit port;
+    listenAddress = "0.0.0.0";
+    enabledCollectors = [
+      "processes"
+      "cgroups"
+    ];
+  };
+
+  flake.modules.darwin.global.services.prometheus.exporters.node = {
+    enable = true;
+    inherit port;
   };
 
   scottylabs.observability = {
@@ -227,6 +239,28 @@
                 max = 100;
               };
             })
+            (grafana.timeseries {
+              title = "Processes killed for running out of memory (1h)";
+              pos = {
+                h = 8;
+                w = 12;
+                x = 12;
+                y = 32;
+              };
+              targets = [
+                (grafana.target {
+                  expr = "increase(node_vmstat_oom_kill[1h])";
+                  legend = "{{instance}}";
+                })
+              ];
+              defaults = {
+                unit = "short";
+                min = 0;
+              };
+            })
+            (waiting "CPU" "cpu" 0)
+            (waiting "memory" "memory" 8)
+            (waiting "disk" "io" 16)
           ];
         };
       }
@@ -237,10 +271,11 @@
         source = grafana.promAlert {
           name = "hosts";
           uid = "infra-host-down";
-          title = "Host down";
-          expr = "up{job=~\"node|kennel|prometheus|loki|tempo|grafana\"} == bool 0";
+          title = "Not reporting metrics";
+          # These have their own alerts
+          expr = "up{job!~\"forgejo|keycloak|litellm|sites|kennel-sites\"} == bool 0";
           severity = "critical";
-          summary = "{{ $labels.instance }} is not reporting metrics";
+          summary = "{{ $labels.job }} on {{ $labels.instance }} is not reporting metrics";
           duration = "5m";
           from = 600;
         };
