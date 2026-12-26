@@ -43,7 +43,7 @@ dig +short hostname.domain
 dig +short -x <ip-address>
 ```
 
-If the domain is a Cloudflare zone listed in [data/zones.nix](https://git.cmu.dev/ScottyLabs/infrastructure/src/branch/main/data/zones.nix), the `hosts` terranix configuration also creates an `A` record for the host from `scottylabs.ipAddress`. Hosts under other domains, such as `andrew.cmu.edu`, only have the NetReg record.
+If the domain is a Cloudflare zone listed in [modules/terranix/zones.nix](https://git.cmu.dev/ScottyLabs/infrastructure/src/branch/main/modules/terranix/zones.nix), the `hosts` terranix configuration also creates an `A` record for the host. Hosts under other domains, such as `andrew.cmu.edu`, only have the NetReg record.
 
 ## Switching to UEFI
 

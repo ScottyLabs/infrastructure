@@ -18,46 +18,25 @@ Keep `$HOME/bootstrap/hostname` until the host is deployed. The installer copies
 
 ## Declaring the host
 
-In [data/hosts.nix](https://git.cmu.dev/ScottyLabs/infrastructure/src/branch/main/data/hosts.nix), add the host under its organization, using the key files from above and the harmonia public key:
-
-```nix
-scottylabs = {
-  hostname = {
-    domain = "scottylabs.org";
-    system = "x86_64-linux";
-    ssh = ./host-keys/scottylabs/hostname.mldsa44-ed25519.pub;
-    age = ./host-keys/scottylabs/hostname.age.pub;
-    cache = "hostname.scottylabs.org-1:...";
-  };
-};
-```
-
-For a new organization, add a new top-level attribute here.
-
-Then define the host's configuration aspect in `modules/hosts/org/hostname/configuration.nix`, following the pattern of the other hosts:
-
-```nix
-{
-  flake.modules.nixos.org-hostname-configuration = {
-    scottylabs.ipAddress = "<ip-address>";
-
-    system.stateVersion = "27.05";
-  };
-}
-```
-
-Its role in `modules/roles/org/hostname.nix` composes the platform, the host's configuration, and its services:
+In `modules/hosts/org/hostname/configuration.nix`, add the host under its reversed domain name, using the harmonia public key from above, and import its platform:
 
 ```nix
 { config, ... }:
 {
-  flake.modules.nixos.org-hostname.imports = with config.flake.modules.nixos; [
-    # Platform
-    campus-cloud
+  flake.dns.org.scottylabs.hostname = {
+    SYSTEM = {
+      platform = "x86_64-linux";
+      organization = "org";
+    };
+    A = "<ip-address>";
+    CACHE = "hostname.scottylabs.org-1:...";
+  };
 
-    # Services
-    org-hostname-configuration
-  ];
+  flake.modules.nixos.org-hostname = {
+    imports = [ config.flake.modules.nixos.campus-cloud ];
+
+    system.stateVersion = "27.05";
+  };
 }
 ```
 
