@@ -164,9 +164,9 @@
     "type": "git",
     "url": "https://codeberg.org/anish/llm-pkgs",
     "ref": "HEAD",
-    "rev": "57ec79147785fa9f1af039bbad90c29130450a2e",
-    "narHash": "sha256-Ey6bd9RQLhbQbqmE7n7BbMQtdZkt9vQKlLrzGsLvVIU=",
-    "lastModified": 1794281479
+    "rev": "bdf188f704d4af494e88287a5fb0c67e90e23ffd",
+    "narHash": "sha256-2lSRcsR/spVTU5vUJahGtMZYcA5y9eCZkldRQhcx2T4=",
+    "lastModified": 1798262494
   },
   "ncro": {
     "type": "github",
@@ -199,9 +199,9 @@
     "type": "github",
     "owner": "ap-1",
     "repo": "nixbot",
-    "rev": "379b5b43049eef415a43fcd7bd5f4a23999fa453",
-    "narHash": "sha256-U29ygEpV5K79/PvP7gYxI6Jvs9VriVt/PODph5yCjag=",
-    "lastModified": 1797398145,
+    "rev": "5f758b7ae20385a4be015a33e3d4fa9f3d7212ac",
+    "narHash": "sha256-PKTJOgQxxc/GtFaIj66u2TS/MYql4EXwwY4s+/YE2Gs=",
+    "lastModified": 1798262616,
     "public": true
   },
   "nixos-hardware": {
