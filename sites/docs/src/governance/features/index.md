@@ -1,6 +1,6 @@
 # Enabling Features
 
-Add your repository to its team's file in `data/teams/` and list the features you want under `features`. Use `{}` for a feature with its default options.
+Add your repository to its team's file in `teams/` and list the features you want under `features`. Use `{}` for a feature with its default options.
 
 ```yaml
 team:

@@ -17,12 +17,11 @@ use governance_tfgen::projects;
 use serde_json::json;
 
 const CODEOWNERS: &str = ".forgejo/CODEOWNERS";
-const SCHEMAS_DIR: &str = "schemas";
 
 #[derive(Parser)]
 #[command(name = "governance", about = "ScottyLabs governance CLI")]
 struct Cli {
-    #[arg(long, default_value = "data")]
+    #[arg(long, default_value = ".")]
     data_dir: PathBuf,
 
     #[command(subcommand)]
@@ -31,7 +30,7 @@ struct Cli {
 
 #[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 enum Checks {
-    /// Data rules, CODEOWNERS, and schemas
+    /// Data rules and CODEOWNERS
     Offline,
     /// Discord, Slack, and Keycloak
     Online,
@@ -55,7 +54,7 @@ enum Command {
         output_dir: PathBuf,
     },
     Schema {
-        #[arg(long, default_value = SCHEMAS_DIR)]
+        #[arg(long)]
         output_dir: PathBuf,
     },
     ResolveIdentities,
@@ -100,7 +99,7 @@ fn main() -> anyhow::Result<()> {
         Command::Validate { only } => cmd_validate(&cli.data_dir, only),
         Command::Generate { output_dir } => cmd_generate(&cli.data_dir, &output_dir),
         Command::Atlantis { base, output_dir } => cmd_atlantis(&output_dir, base.as_deref()),
-        Command::Schema { output_dir } => cmd_schema(&cli.data_dir, &output_dir),
+        Command::Schema { output_dir } => cmd_schema(&output_dir),
         Command::ResolveIdentities => cmd_resolve_identities(&cli.data_dir),
         Command::Projects => cmd_projects(&cli.data_dir),
         Command::PosthogInvite { dry_run } => cmd_posthog_invite(&cli.data_dir, dry_run),
@@ -124,7 +123,7 @@ fn cmd_validate(data_dir: &Path, only: Option<Checks>) -> anyhow::Result<()> {
         );
         errors.extend(unknown_grouper_groups(&data));
         errors.extend(invalid_audiences(&data));
-        errors.extend(stale_generated_files(&data)?);
+        errors.extend(stale_codeowners(&data));
     }
 
     if only != Some(Checks::Offline) {
@@ -213,26 +212,15 @@ fn invalid_audiences(data: &GovernanceData) -> Vec<String> {
     errors
 }
 
-fn stale_generated_files(data: &GovernanceData) -> anyhow::Result<Vec<String>> {
-    let expected = schemas(data)?
-        .into_iter()
-        .map(|(name, schema)| (Path::new(SCHEMAS_DIR).join(name), schema))
-        .chain([(
-            PathBuf::from(CODEOWNERS),
-            codeowners::generate_codeowners(data),
-        )]);
-
-    let mut stale = Vec::new();
-    for (path, contents) in expected {
-        if std::fs::read_to_string(&path).ok().as_deref() != Some(contents.as_str()) {
-            stale.push(format!(
-                "{} is out of date, run .forgejo/scripts/regenerate.sh",
-                path.display()
-            ));
-        }
+fn stale_codeowners(data: &GovernanceData) -> Option<String> {
+    let expected = codeowners::generate_codeowners(data);
+    if std::fs::read_to_string(CODEOWNERS).ok().as_ref() == Some(&expected) {
+        return None;
     }
 
-    Ok(stale)
+    Some(format!(
+        "{CODEOWNERS} is out of date, run `nix run git+https://git.cmu.dev/ScottyLabs/infrastructure#governance -- generate`"
+    ))
 }
 
 fn cmd_generate(data_dir: &Path, generated_dir: &Path) -> anyhow::Result<()> {
@@ -266,11 +254,10 @@ fn cmd_atlantis(generated_dir: &Path, base: Option<&Path>) -> anyhow::Result<()>
     Ok(())
 }
 
-fn cmd_schema(data_dir: &Path, output_dir: &Path) -> anyhow::Result<()> {
-    let data = GovernanceData::load(data_dir)?;
+fn cmd_schema(output_dir: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(output_dir)?;
 
-    for (name, schema) in schemas(&data)? {
+    for (name, schema) in schemas()? {
         std::fs::write(output_dir.join(name), schema)?;
     }
 
@@ -278,11 +265,14 @@ fn cmd_schema(data_dir: &Path, output_dir: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn schemas(data: &GovernanceData) -> serde_json::Result<[(&'static str, String); 4]> {
-    use governance_schema::{committees, team};
+fn schemas() -> serde_json::Result<[(&'static str, String); 4]> {
+    use governance_schema::{channels, committees, team};
 
     Ok([
-        ("channels.schema.json", channels_schema(data)?),
+        (
+            "channels.schema.json",
+            serde_json::to_string_pretty(&schemars::schema_for!(channels::ChannelsFile))?,
+        ),
         (
             "team.schema.json",
             serde_json::to_string_pretty(&schemars::schema_for!(team::TeamFile))?,
@@ -291,57 +281,16 @@ fn schemas(data: &GovernanceData) -> serde_json::Result<[(&'static str, String);
             "committees.schema.json",
             serde_json::to_string_pretty(&schemars::schema_for!(committees::CommitteesFile))?,
         ),
-        ("groups.schema.json", groups_schema(data)?),
+        ("groups.schema.json", groups_schema()?),
     ])
 }
 
-/// Limits `members` to groups of team members
-fn channels_schema(data: &GovernanceData) -> serde_json::Result<String> {
-    let mut schema = serde_json::to_value(schemars::schema_for!(
-        governance_schema::channels::ChannelsFile
-    ))?;
-
-    let team_groups = grouper::team_groups(data);
-    let audiences: Vec<&String> = data
-        .groups
-        .iter()
-        .filter(|(_, group)| grouper::team_members(&team_groups, group).is_some())
-        .map(|(name, _)| name)
-        .collect();
-    schema["$defs"]["OrgChannel"]["properties"]["members"] = json!({
-        "description": "Group in groups.yaml to add to the channel",
-        "type": "string",
-        "enum": audiences,
-        "errorMessage": "Not a group in groups.yaml made up of team members",
-    });
-
-    serde_json::to_string_pretty(&schema)
-}
-
-/// Limits `members` and `managers` to the groups governance creates
-fn groups_schema(data: &GovernanceData) -> serde_json::Result<String> {
+/// Requires groups with aliases to be contact groups
+fn groups_schema() -> serde_json::Result<String> {
     let mut schema =
         serde_json::to_value(schemars::schema_for!(governance_schema::groups::GroupsFile))?;
 
-    let defs = &mut schema["$defs"];
-    defs["GrouperGroup"] = json!({
-        "description": "Grouper group",
-        "type": "string",
-        "enum": grouper::group_paths(data),
-        "errorMessage": "Unknown Grouper group",
-    });
-    defs["TeamGroup"] = json!({
-        "type": "string",
-        "enum": grouper::team_groups(data).into_keys().collect::<Vec<_>>(),
-        "errorMessage": "A group with a Discord role must have one group of team members as its members",
-    });
-    defs["Source"] = json!({
-        "anyOf": [
-            { "$ref": "#/$defs/GrouperGroup" },
-            { "type": "array", "items": { "$ref": "#/$defs/GrouperGroup" } },
-        ],
-    });
-    defs["SyncedGroup"]["allOf"] = json!([
+    schema["$defs"]["SyncedGroup"]["allOf"] = json!([
         {
             "if": {
                 "required": ["aliases"],
@@ -355,10 +304,6 @@ fn groups_schema(data: &GovernanceData) -> serde_json::Result<String> {
                     },
                 },
             },
-        },
-        {
-            "if": { "required": ["discord_role"] },
-            "then": { "properties": { "members": { "$ref": "#/$defs/TeamGroup" } } },
         },
     ]);
 

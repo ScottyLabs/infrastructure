@@ -44,7 +44,7 @@ The members of the other `general` groups are added in the Grouper UI:
 
 ## Committees
 
-The committees, their teams, and their roles are listed in [`data/committees.yaml`](https://git.cmu.dev/ScottyLabs/governance/src/branch/main/data/committees.yaml). Tech's roles and teams come from governance teams instead:
+The committees, their teams, and their roles are listed in [`committees.yaml`](https://git.cmu.dev/ScottyLabs/governance/src/branch/main/committees.yaml). Tech's roles and teams come from governance teams instead:
 
 ```
 tech

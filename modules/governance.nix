@@ -47,7 +47,7 @@
             base=$(mktemp -d)
             trap 'rm -rf "$base"' EXIT
             source=$(nix flake prefetch --refresh --json "$1" | jq -r .storePath)
-            (cd "$base" && governance --data-dir "$source/data" generate --output-dir .)
+            (cd "$base" && governance --data-dir "$source" generate --output-dir .)
 
             governance atlantis --base "$base"
           '';

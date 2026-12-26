@@ -3,10 +3,7 @@ use governance_core::org::services::FORGEJO;
 
 pub fn generate_codeowners(data: &GovernanceData) -> String {
     let org = FORGEJO.account;
-    let director_paths = [
-        r"data/(channels|committees|groups)\.yaml",
-        r"(crates|\.forgejo)/.*",
-    ];
+    let director_paths = [r"(channels|committees|groups)\.yaml", r"\.forgejo/.*"];
 
     let header = [
         "# AUTO-GENERATED".to_string(),
@@ -22,7 +19,7 @@ pub fn generate_codeowners(data: &GovernanceData) -> String {
 
     let teams = data.teams.iter().map(|t| {
         let slug = &t.team.group.slug;
-        format!(r"data/teams/{slug}\.yaml @{org}/{slug}-leads")
+        format!(r"teams/{slug}\.yaml @{org}/{slug}-leads")
     });
 
     header

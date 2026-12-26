@@ -9,7 +9,7 @@
 You need:
 
 - access to the `Campus Cloud vSphere Client` in [Citrix Workspace](https://apps.cmu.edu/)
-- membership in the DevOps team, declared in governance's [data/teams/devops.yaml](https://git.cmu.dev/ScottyLabs/governance/src/branch/main/data/teams/devops.yaml)
+- membership in the DevOps team, declared in governance's [teams/devops.yaml](https://git.cmu.dev/ScottyLabs/governance/src/branch/main/teams/devops.yaml)
 - NetReg permissions, if you are registering the VM yourself
 
 Run the commands in these guides from the repository root, inside `nix develop`. The dev shell provides an OpenSSH that can generate `mldsa44-ed25519` keys, along with `age` and `sops` for secrets, `bao` for OpenBao, and the repository's `update-sops-config`.

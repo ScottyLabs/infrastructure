@@ -5,7 +5,9 @@
 
   perSystem =
     {
+      config,
       helpers,
+      lib,
       pkgs,
       system,
       ...
@@ -34,7 +36,10 @@
 
       sites.docs = {
         package = helpers.buildZensical {
-          src = ../sites/docs;
+          src = pkgs.runCommand "infrastructure-docs-src" { } ''
+            cp -r --no-preserve=mode ${../sites/docs} "$out"
+            ${lib.getExe config.packages.governance} schema --output-dir "$out/src/governance/schemas"
+          '';
           name = "infrastructure-docs";
         };
         customDomain = "docs.infrastructure.scottylabs.org";

@@ -22,11 +22,20 @@ const TUNABLE_PROTECTION_FIELDS: [&str; 3] = [
     "require_signed_commits",
 ];
 
-fn required_status_checks(repo: &Repo) -> String {
-    let mut contexts = vec![NIXBOT_EVAL_CONTEXT];
+/// The governance repo only has YAML, so nixbot has nothing to build
+fn uses_nixbot(repo: &Repo) -> bool {
+    repo.name != "governance"
+}
 
-    if repo.features.lax.is_none() {
-        contexts.push(NIXBOT_BUILD_CONTEXT);
+fn required_status_checks(repo: &Repo) -> String {
+    let mut contexts = Vec::new();
+
+    if uses_nixbot(repo) {
+        contexts.push(NIXBOT_EVAL_CONTEXT);
+
+        if repo.features.lax.is_none() {
+            contexts.push(NIXBOT_BUILD_CONTEXT);
+        }
     }
 
     contexts.push(CI_CONTEXT);
@@ -291,6 +300,10 @@ pub fn generate_nixbot_projects(data: &GovernanceData) -> TfJsonFile {
 
     for team in &data.teams {
         for repo in team.team.repos() {
+            if !uses_nixbot(repo) {
+                continue;
+            }
+
             let key = format!("{}_{}", team.team.group.slug, repo.name.replace('-', "_"));
             tf.add_resource(
                 "null_resource",
