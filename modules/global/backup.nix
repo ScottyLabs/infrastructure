@@ -10,8 +10,6 @@ let
   retentionDays = 90;
 
   jobs = "(restic-backups|pgbackrest|forgejo-dump)";
-  # Counts pgBackRest's full and differential backups as one job
-  lastRun = "label_replace(node_systemd_timer_last_trigger_seconds{name=~\"${jobs}.*\"}, \"name\", \"pgbackrest\", \"name\", \"pgbackrest-.*\")";
 in
 {
   flake.modules.nixos.global =
@@ -360,7 +358,7 @@ in
             };
             targets = [
               (grafana.target {
-                expr = "sort(max by (instance, name) (${lastRun})) * 1000";
+                expr = "sort(max by (instance, name) (node_systemd_timer_last_trigger_seconds{name=~\"${jobs}.*\"})) * 1000";
                 format = "table";
                 instant = true;
               })
@@ -412,10 +410,23 @@ in
         name = "backups";
         uid = "infra-backup-late";
         title = "Backup hasn't run";
-        expr = "time() - max by (instance, name) (${lastRun})";
+        expr = "time() - node_systemd_timer_last_trigger_seconds{name=~\"(restic-backups|forgejo-dump).*\"}";
         threshold = 36 * 60 * 60;
         severity = "critical";
         summary = "{{ $labels.name }} on {{ $labels.instance }} last ran {{ $values.A.Value | humanizeDuration }} ago";
+        duration = "1h";
+      };
+    }
+    {
+      name = "postgres-backup-late";
+      source = grafana.thresholdAlert {
+        name = "backups";
+        uid = "infra-postgres-backup-late";
+        title = "PostgreSQL backup hasn't run";
+        expr = "time() - max by (instance) (node_systemd_timer_last_trigger_seconds{name=~\"pgbackrest.*\"})";
+        threshold = 36 * 60 * 60;
+        severity = "critical";
+        summary = "PostgreSQL on {{ $labels.instance }} was last backed up {{ $values.A.Value | humanizeDuration }} ago";
         duration = "1h";
       };
     }
