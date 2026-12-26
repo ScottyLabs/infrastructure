@@ -190,8 +190,8 @@ in
             };
             targets = [
               (grafana.target {
-                expr = "sum by (code) (rate(keycloak_response_total{resource=~\".*login-actions.*\"}[5m]))";
-                legend = "{{code}}";
+                expr = "sum by (status) (rate(http_server_requests_seconds_count{job=\"keycloak\",uri=~\".*login-actions.*\"}[5m]))";
+                legend = "{{status}}";
               })
             ];
             defaults.unit = "ops";
@@ -206,8 +206,8 @@ in
             };
             targets = [
               (grafana.target {
-                expr = "sum by (code) (rate(keycloak_response_total{resource=~\".*openid-connect.*\",method=\"POST\"}[5m]))";
-                legend = "{{code}}";
+                expr = "sum by (status) (rate(http_server_requests_seconds_count{job=\"keycloak\",uri=\"/realms/{realm}/protocol/{protocol}/token\",method=\"POST\"}[5m]))";
+                legend = "{{status}}";
               })
             ];
             defaults.unit = "ops";
@@ -222,8 +222,8 @@ in
             };
             targets = [
               (grafana.target {
-                expr = "sum by (code) (rate(keycloak_response_total[5m]))";
-                legend = "{{code}}";
+                expr = "sum by (status) (rate(http_server_requests_seconds_count{job=\"keycloak\",uri!=\"/metrics\"}[5m]))";
+                legend = "{{status}}";
               })
             ];
             defaults = {
@@ -245,8 +245,8 @@ in
             };
             targets = [
               (grafana.target {
-                expr = "sum by (code, resource) (rate(keycloak_response_errors_total[5m]))";
-                legend = "{{code}} {{resource}}";
+                expr = "sum by (status, uri) (rate(http_server_requests_seconds_count{job=\"keycloak\",outcome=~\"CLIENT_ERROR|SERVER_ERROR\"}[5m]))";
+                legend = "{{status}} {{uri}}";
               })
             ];
             defaults.unit = "ops";
@@ -261,15 +261,15 @@ in
             };
             targets = [
               (grafana.target {
-                expr = "base_memory_used_heap_bytes";
+                expr = "sum(jvm_memory_used_bytes{job=\"keycloak\",area=\"heap\"})";
                 legend = "used";
               })
               (grafana.target {
-                expr = "base_memory_committedHeap_bytes";
+                expr = "sum(jvm_memory_committed_bytes{job=\"keycloak\",area=\"heap\"})";
                 legend = "committed";
               })
               (grafana.target {
-                expr = "base_memory_maxHeap_bytes";
+                expr = "sum(jvm_memory_max_bytes{job=\"keycloak\",area=\"heap\"} > 0)";
                 legend = "max";
               })
             ];
@@ -305,11 +305,11 @@ in
             };
             targets = [
               (grafana.target {
-                expr = "rate(base_gc_time[5m])";
-                legend = "{{name}}";
+                expr = "sum by (gc) (rate(jvm_gc_pause_seconds_sum{job=\"keycloak\"}[5m]))";
+                legend = "{{gc}}";
               })
             ];
-            defaults.unit = "ms";
+            defaults.unit = "s";
           })
           (grafana.timeseries {
             title = "Cache size";
