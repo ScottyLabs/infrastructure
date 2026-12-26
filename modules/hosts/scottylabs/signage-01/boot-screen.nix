@@ -1,5 +1,5 @@
 {
-  flake.modules.nixos.scottylabs-signage-01-boot-screen =
+  flake.modules.nixos.scottylabs-signage-01 =
     {
       config,
       lib,

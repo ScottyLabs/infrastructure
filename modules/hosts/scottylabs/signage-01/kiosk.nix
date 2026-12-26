@@ -1,5 +1,5 @@
 {
-  flake.modules.nixos.scottylabs-signage-01-kiosk =
+  flake.modules.nixos.scottylabs-signage-01 =
     { pkgs, ... }:
 
     let

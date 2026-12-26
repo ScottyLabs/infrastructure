@@ -1,28 +1,37 @@
-{ config, data, ... }:
+{ config, ... }:
+let
+  inherit (config.flake.dns.org.scottylabs) vault;
+in
 {
-  flake.modules.nixos.scottylabs-infra-01-vaultwarden =
+  flake.dns.org.scottylabs.vault = {
+    HOST = "scottylabs-infra-01";
+    PROXY.port = 8222;
+    STATE = "vaultwarden";
+    COMMENT = "Vaultwarden";
+    PROBE.path = "/alive";
+    SECRETS.vaultwarden = {
+      owner = "vaultwarden";
+      restartUnits = [ "vaultwarden.service" ];
+    };
+  };
+
+  flake.modules.nixos.scottylabs-infra-01 =
     { config, ... }:
 
     {
-      sops.secrets.vaultwarden = {
-        restartUnits = [ "vaultwarden.service" ];
-        mode = "0400";
-        owner = "vaultwarden";
-      };
-
       services.vaultwarden = {
         enable = true;
         dbBackend = "postgresql";
 
         config = {
-          DOMAIN = "https://vault.scottylabs.org";
+          DOMAIN = "https://${vault.FQDN}";
           SIGNUPS_ALLOWED = false;
           INVITATIONS_ALLOWED = true;
           SHOW_PASSWORD_HINT = false;
           LOG_LEVEL = "info";
           EXTENDED_LOGGING = true;
           ROCKET_ADDRESS = "127.0.0.1";
-          ROCKET_PORT = data.ports.vaultwarden;
+          ROCKET_PORT = vault.PROXY.port;
           IP_HEADER = "X-Forwarded-For";
 
           # SMTP
@@ -52,30 +61,6 @@
         key = "TOKEN";
       };
 
-      services.caddy.virtualHosts."vault.scottylabs.org".extraConfig = ''
-        reverse_proxy 127.0.0.1:${toString data.ports.vaultwarden}
-      '';
-
       scottylabs.postgresql.databases = [ "vaultwarden" ];
-    };
-
-  perSystem =
-    { pkgs, ... }:
-    {
-      terranix.terranixConfigurations.vaultwarden = {
-        terraformWrapper.package = pkgs.opentofu;
-        modules = [
-          config.flake.modules.terranix.base
-          config.flake.modules.terranix.s3-state
-          {
-            terraform.backend.s3.key = "services/vaultwarden.tfstate";
-            dns.vault = {
-              name = "vault";
-              tunnel = "scottylabs-infra-01";
-              comment = "Vaultwarden";
-            };
-          }
-        ];
-      };
     };
 }

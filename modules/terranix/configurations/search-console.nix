@@ -1,6 +1,6 @@
 {
   config,
-  data,
+  inputs,
   lib,
   ...
 }:
@@ -12,83 +12,72 @@ let
   key = zone: lib.replaceStrings [ "." ] [ "_" ] zone;
 in
 {
-  perSystem =
-    { pkgs, self', ... }:
-    {
-      terranix.terranixConfigurations.search-console = {
-        terraformWrapper.package = pkgs.opentofu;
-        modules = [
-          config.flake.modules.terranix.base
-          config.flake.modules.terranix.s3-state
-          {
-            terraform.backend.s3.key = "services/search-console.tfstate";
+  tofu.search-console = { pkgs, ... }: {
+    terraform.required_providers.google = {
+      source = "hashicorp/google";
+      version = "~> 7.0";
+    };
 
-            terraform.required_providers.google = {
-              source = "hashicorp/google";
-              version = "~> 7.0";
-            };
-
-            provider.google = {
-              scopes = [ "https://www.googleapis.com/auth/siteverification" ];
-              credentials = builtins.toJSON {
-                type = "external_account";
-                audience = "//iam.googleapis.com/projects/1038979353166/locations/global/workloadIdentityPools/terranix/providers/openbao";
-                subject_token_type = "urn:ietf:params:oauth:token-type:jwt";
-                token_url = "https://sts.googleapis.com/v1/token";
-                service_account_impersonation_url = "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/terranix-search-console@scottylabs-search-console.iam.gserviceaccount.com:generateAccessToken";
-                credential_source.executable = {
-                  command = "${lib.getExe self'.packages.openbao-google-token} terranix-search-console";
-                  timeout_millis = 10000;
-                };
-              };
-            };
-
-            data.google_site_verification_token = lib.mapAttrs' (
-              zone: _:
-              lib.nameValuePair (key zone) {
-                type = "INET_DOMAIN";
-                identifier = zone;
-                verification_method = "DNS_TXT";
-              }
-            ) data.zones;
-
-            dns = lib.mapAttrs' (
-              zone: _:
-              lib.nameValuePair "${zone}-search-console" {
-                inherit zone;
-                name = "@";
-                type = "TXT";
-                target = ''"''${data.google_site_verification_token.${key zone}.token}"'';
-                comment = "Search Console verification";
-              }
-            ) data.zones;
-
-            resource.google_site_verification_web_resource = lib.mapAttrs' (
-              zone: _:
-              lib.nameValuePair (key zone) {
-                site = {
-                  type = "INET_DOMAIN";
-                  identifier = zone;
-                };
-                verification_method = "DNS_TXT";
-                depends_on = [ "cloudflare_dns_record.this" ];
-              }
-            ) data.zones;
-
-            resource.google_site_verification_owner = lib.listToAttrs (
-              lib.concatMap (
-                zone:
-                map (
-                  email:
-                  lib.nameValuePair "${key zone}_${lib.head (lib.splitString "@" email)}" {
-                    web_resource_id = "\${google_site_verification_web_resource.${key zone}.id}";
-                    inherit email;
-                  }
-                ) owners
-              ) (lib.attrNames data.zones)
-            );
-          }
-        ];
+    provider.google = {
+      scopes = [ "https://www.googleapis.com/auth/siteverification" ];
+      credentials = builtins.toJSON {
+        type = "external_account";
+        audience = "//iam.googleapis.com/projects/1038979353166/locations/global/workloadIdentityPools/terranix/providers/openbao";
+        subject_token_type = "urn:ietf:params:oauth:token-type:jwt";
+        token_url = "https://sts.googleapis.com/v1/token";
+        service_account_impersonation_url = "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/terranix-search-console@scottylabs-search-console.iam.gserviceaccount.com:generateAccessToken";
+        credential_source.executable = {
+          command = "${
+            lib.getExe inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.openbao-google-token
+          } terranix-search-console";
+          timeout_millis = 10000;
+        };
       };
     };
+
+    data.google_site_verification_token = lib.mapAttrs' (
+      zone: _:
+      lib.nameValuePair (key zone) {
+        type = "INET_DOMAIN";
+        identifier = zone;
+        verification_method = "DNS_TXT";
+      }
+    ) config.dns.zones;
+
+    dns = lib.mapAttrs' (
+      zone: _:
+      lib.nameValuePair "${zone}-search-console" {
+        inherit zone;
+        name = "@";
+        type = "TXT";
+        target = ''"''${data.google_site_verification_token.${key zone}.token}"'';
+        comment = "Search Console verification";
+      }
+    ) config.dns.zones;
+
+    resource.google_site_verification_web_resource = lib.mapAttrs' (
+      zone: _:
+      lib.nameValuePair (key zone) {
+        site = {
+          type = "INET_DOMAIN";
+          identifier = zone;
+        };
+        verification_method = "DNS_TXT";
+        depends_on = [ "cloudflare_dns_record.this" ];
+      }
+    ) config.dns.zones;
+
+    resource.google_site_verification_owner = lib.listToAttrs (
+      lib.concatMap (
+        zone:
+        map (
+          email:
+          lib.nameValuePair "${key zone}_${lib.head (lib.splitString "@" email)}" {
+            web_resource_id = "\${google_site_verification_web_resource.${key zone}.id}";
+            inherit email;
+          }
+        ) owners
+      ) (lib.attrNames config.dns.zones)
+    );
+  };
 }

@@ -3,7 +3,7 @@ let
   keyType = "ssh-mldsa44-ed25519";
 in
 {
-  flake.modules.nixos.ssh = {
+  flake.modules.nixos.global = {
     services.openssh = {
       hostKeys = [
         {
@@ -20,7 +20,7 @@ in
   };
 
   # nixpkgs' sshd in place of Apple's, which has no mldsa44-ed25519 support
-  flake.modules.darwin.ssh =
+  flake.modules.darwin.global =
     { pkgs, ... }:
     let
       sshdConfig = pkgs.writeText "sshd_config" ''

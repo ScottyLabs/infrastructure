@@ -1,5 +1,5 @@
 {
-  flake.modules.nixos.occ-disk =
+  flake.modules.nixos.occ =
     { lib, ... }:
     {
       disko.devices = {

@@ -1,7 +1,9 @@
+{ config, ... }:
 let
+  inherit (config.flake.dns.org.scottylabs) idp oauth;
   terrier = "\${keycloak_realm.terrier.id}";
-  realmUrl = "https://idp.scottylabs.org/realms/terrier";
-  symbolon = "https://auth.terrier.build";
+  realmUrl = "https://${idp.FQDN}/realms/terrier";
+  symbolon = "https://${config.flake.dns.build.terrier.auth.FQDN}";
 
   universityAttributes = [
     {
@@ -40,7 +42,7 @@ let
 
   claimAttributes = builtins.filter (a: a ? claim) universityAttributes;
 
-  relay = "https://oauth.scottylabs.org/oauth2/callback";
+  relay = "https://${oauth.FQDN}/oauth2/callback";
   devRelay = "http://localhost:8090/oauth2/callback";
 
   clients = {
@@ -67,7 +69,7 @@ let
     {
       OIDC_CLIENT_ID = "${client}.client_id";
       OIDC_CLIENT_SECRET = "${client}.client_secret";
-      KEYCLOAK_URL = ''"https://idp.scottylabs.org"'';
+      KEYCLOAK_URL = ''"https://${idp.FQDN}"'';
       KEYCLOAK_REALM = "keycloak_realm.terrier.realm";
       OAUTH_RELAY_URL = ''"${clients.${clientId}}"'';
     };
@@ -116,208 +118,204 @@ let
   };
 in
 {
-  perSystem = _: {
-    terranix.terranixConfigurations.keycloak.modules = [
-      {
-        resource.keycloak_realm.terrier = import ./_sessions.nix // {
-          realm = "terrier";
-          display_name = "Terrier";
-          login_theme = "brokered";
-          registration_allowed = false;
-          reset_password_allowed = false;
-          verify_email = true;
-          remember_me = true;
-          default_signature_algorithm = "RS256";
+  tofu.keycloak = {
+    resource.keycloak_realm.terrier = import ./_sessions.nix // {
+      realm = "terrier";
+      display_name = "Terrier";
+      login_theme = "brokered";
+      registration_allowed = false;
+      reset_password_allowed = false;
+      verify_email = true;
+      remember_me = true;
+      default_signature_algorithm = "RS256";
 
-          smtp_server = {
-            host = "smtp.mx.cloudflare.net";
-            port = "465";
-            ssl = true;
-            starttls = false;
-            from = "noreply@scottylabs.org";
-            from_display_name = "Terrier";
-            auth = {
-              username = "api_token";
-              # Resolved by Keycloak's file vault from the terrier_smtp credential
-              password = "$\${vault.smtp}";
-            };
-          };
+      smtp_server = {
+        host = "smtp.mx.cloudflare.net";
+        port = "465";
+        ssl = true;
+        starttls = false;
+        from = "noreply@scottylabs.org";
+        from_display_name = "Terrier";
+        auth = {
+          username = "api_token";
+          # Resolved by Keycloak's file vault from the terrier_smtp credential
+          password = "$\${vault.smtp}";
         };
+      };
+    };
 
-        resource.keycloak_required_action.terrier_update_password = {
-          realm_id = terrier;
-          alias = "UPDATE_PASSWORD";
-          enabled = false;
-        };
+    resource.keycloak_required_action.terrier_update_password = {
+      realm_id = terrier;
+      alias = "UPDATE_PASSWORD";
+      enabled = false;
+    };
 
-        resource.keycloak_saml_identity_provider.terrier_university = {
+    resource.keycloak_saml_identity_provider.terrier_university = {
+      realm = terrier;
+      alias = "university";
+      display_name = "University";
+      gui_order = "0";
+      trust_email = false;
+      store_token = false;
+      sync_mode = "FORCE";
+      entity_id = realmUrl;
+      single_sign_on_service_url = "${symbolon}/saml/sso";
+      backchannel_supported = false;
+      # symbolon puts the ePPN, or subject-id without one, in the NameID
+      name_id_policy_format = "Persistent";
+      principal_type = "SUBJECT";
+      validate_signature = true;
+      want_assertions_signed = true;
+      want_authn_requests_signed = false;
+      post_binding_response = true;
+      extra_config = {
+        idpEntityId = "${symbolon}/saml/idp";
+        # signing keys from metadata, no pinned cert
+        useMetadataDescriptorUrl = "true";
+        metadataDescriptorUrl = "${symbolon}/saml/metadata";
+        allowCreate = "true";
+      };
+    };
+
+    ephemeral.vault_kv_secret_v2.keycloak_terrier_google = {
+      mount = "secret";
+      name = "infra/keycloak-terrier-google";
+    };
+
+    resource.keycloak_oidc_google_identity_provider.terrier_google = {
+      realm = terrier;
+      gui_order = "1";
+      trust_email = true;
+      store_token = false;
+      sync_mode = "FORCE";
+      default_scopes = "openid profile email";
+      client_id = "651069244905-d7614j5mnmbh157aveld7sgpi0aprpfo.apps.googleusercontent.com";
+      client_secret_wo = "\${ephemeral.vault_kv_secret_v2.keycloak_terrier_google.data[\"CLIENT_SECRET\"]}";
+      client_secret_wo_version = 1;
+    };
+
+    resource.keycloak_custom_identity_provider_mapper = builtins.listToAttrs (
+      map (a: {
+        name = "terrier_university_${a.attr}";
+        value = {
           realm = terrier;
-          alias = "university";
-          display_name = "University";
-          gui_order = "0";
-          trust_email = false;
-          store_token = false;
-          sync_mode = "FORCE";
-          entity_id = realmUrl;
-          single_sign_on_service_url = "${symbolon}/saml/sso";
-          backchannel_supported = false;
-          # symbolon puts the ePPN, or subject-id without one, in the NameID
-          name_id_policy_format = "Persistent";
-          principal_type = "SUBJECT";
-          validate_signature = true;
-          want_assertions_signed = true;
-          want_authn_requests_signed = false;
-          post_binding_response = true;
+          name = a.attr;
+          identity_provider_alias = "\${keycloak_saml_identity_provider.terrier_university.alias}";
+          identity_provider_mapper = "saml-user-attribute-idp-mapper";
           extra_config = {
-            idpEntityId = "${symbolon}/saml/idp";
-            # signing keys from metadata, no pinned cert
-            useMetadataDescriptorUrl = "true";
-            metadataDescriptorUrl = "${symbolon}/saml/metadata";
-            allowCreate = "true";
+            "attribute.name" = a.saml;
+            "user.attribute" = a.attr;
+            syncMode = "INHERIT";
           };
         };
+      }) universityAttributes
+    );
 
-        ephemeral.vault_kv_secret_v2.keycloak_terrier_google = {
-          mount = "secret";
-          name = "infra/keycloak-terrier-google";
-        };
-
-        resource.keycloak_oidc_google_identity_provider.terrier_google = {
-          realm = terrier;
-          gui_order = "1";
-          trust_email = true;
-          store_token = false;
-          sync_mode = "FORCE";
-          default_scopes = "openid profile email";
-          client_id = "651069244905-d7614j5mnmbh157aveld7sgpi0aprpfo.apps.googleusercontent.com";
-          client_secret_wo = "\${ephemeral.vault_kv_secret_v2.keycloak_terrier_google.data[\"CLIENT_SECRET\"]}";
-          client_secret_wo_version = 1;
-        };
-
-        resource.keycloak_custom_identity_provider_mapper = builtins.listToAttrs (
-          map (a: {
-            name = "terrier_university_${a.attr}";
-            value = {
-              realm = terrier;
-              name = a.attr;
-              identity_provider_alias = "\${keycloak_saml_identity_provider.terrier_university.alias}";
-              identity_provider_mapper = "saml-user-attribute-idp-mapper";
-              extra_config = {
-                "attribute.name" = a.saml;
-                "user.attribute" = a.attr;
-                syncMode = "INHERIT";
+    resource.keycloak_realm_user_profile.terrier = {
+      realm_id = terrier;
+      attribute = [
+        (federatedAttr "username" "\$\${username}" {
+          validator = [
+            {
+              name = "length";
+              config = {
+                min = "3";
+                max = "255";
               };
-            };
-          }) universityAttributes
-        );
-
-        resource.keycloak_realm_user_profile.terrier = {
-          realm_id = terrier;
-          attribute = [
-            (federatedAttr "username" "\$\${username}" {
-              validator = [
-                {
-                  name = "length";
-                  config = {
-                    min = "3";
-                    max = "255";
-                  };
-                }
-                { name = "username-prohibited-characters"; }
-                { name = "up-username-not-idn-homograph"; }
-              ];
-            })
-            (federatedAttr "email" "\$\${email}" {
-              validator = [
-                { name = "email"; }
-                {
-                  name = "length";
-                  config.max = "255";
-                }
-              ];
-            })
-            (nameAttr "firstName" "\$\${firstName}")
-            (nameAttr "lastName" "\$\${lastName}")
-            (federatedAttr "eduPersonPrincipalName" "Principal Name" { })
-            (federatedAttr "subjectId" "Subject ID" { })
-            (federatedAttr "eduPersonScopedAffiliation" "Affiliations" { multi_valued = true; })
-            (federatedAttr "school" "School" { })
+            }
+            { name = "username-prohibited-characters"; }
+            { name = "up-username-not-idn-homograph"; }
           ];
-        };
-
-        resource.keycloak_openid_client_scope.terrier_university = {
-          realm_id = terrier;
-          name = "university";
-          description = "Identity and affiliation from university login";
-          include_in_token_scope = true;
-        };
-
-        resource.keycloak_openid_user_attribute_protocol_mapper = builtins.listToAttrs (
-          map (a: {
-            name = "terrier_university_${a.claim}";
-            value = {
-              realm_id = terrier;
-              client_scope_id = "\${keycloak_openid_client_scope.terrier_university.id}";
-              name = a.claim;
-              user_attribute = a.attr;
-              claim_name = a.claim;
-              multivalued = a.multi or false;
-            };
-          }) claimAttributes
-        );
-
-        resource.keycloak_realm_default_client_scopes.terrier = {
-          realm_id = terrier;
-          default_scopes = [
-            "acr"
-            "basic"
-            "email"
-            "profile"
-            "roles"
-            "web-origins"
-            "\${keycloak_openid_client_scope.terrier_university.name}"
+        })
+        (federatedAttr "email" "\$\${email}" {
+          validator = [
+            { name = "email"; }
+            {
+              name = "length";
+              config.max = "255";
+            }
           ];
+        })
+        (nameAttr "firstName" "\$\${firstName}")
+        (nameAttr "lastName" "\$\${lastName}")
+        (federatedAttr "eduPersonPrincipalName" "Principal Name" { })
+        (federatedAttr "subjectId" "Subject ID" { })
+        (federatedAttr "eduPersonScopedAffiliation" "Affiliations" { multi_valued = true; })
+        (federatedAttr "school" "School" { })
+      ];
+    };
+
+    resource.keycloak_openid_client_scope.terrier_university = {
+      realm_id = terrier;
+      name = "university";
+      description = "Identity and affiliation from university login";
+      include_in_token_scope = true;
+    };
+
+    resource.keycloak_openid_user_attribute_protocol_mapper = builtins.listToAttrs (
+      map (a: {
+        name = "terrier_university_${a.claim}";
+        value = {
+          realm_id = terrier;
+          client_scope_id = "\${keycloak_openid_client_scope.terrier_university.id}";
+          name = a.claim;
+          user_attribute = a.attr;
+          claim_name = a.claim;
+          multivalued = a.multi or false;
         };
+      }) claimAttributes
+    );
 
-        resource.keycloak_openid_client = builtins.listToAttrs (
-          builtins.attrValues (
-            builtins.mapAttrs (clientId: redirect: {
-              name = clientKey clientId;
-              value = {
-                realm_id = terrier;
-                client_id = clientId;
-                name = clientId;
-                access_type = "CONFIDENTIAL";
-                standard_flow_enabled = true;
-                direct_access_grants_enabled = false;
-                pkce_code_challenge_method = "S256";
-                valid_redirect_uris = [ redirect ];
-                web_origins = [ "+" ];
-              };
-            }) clients
-          )
-        );
+    resource.keycloak_realm_default_client_scopes.terrier = {
+      realm_id = terrier;
+      default_scopes = [
+        "acr"
+        "basic"
+        "email"
+        "profile"
+        "roles"
+        "web-origins"
+        "\${keycloak_openid_client_scope.terrier_university.name}"
+      ];
+    };
 
-        resource.vault_kv_secret_v2 = builtins.listToAttrs (
-          builtins.concatLists (
+    resource.keycloak_openid_client = builtins.listToAttrs (
+      builtins.attrValues (
+        builtins.mapAttrs (clientId: redirect: {
+          name = clientKey clientId;
+          value = {
+            realm_id = terrier;
+            client_id = clientId;
+            name = clientId;
+            access_type = "CONFIDENTIAL";
+            standard_flow_enabled = true;
+            direct_access_grants_enabled = false;
+            pkce_code_challenge_method = "S256";
+            valid_redirect_uris = [ redirect ];
+            web_origins = [ "+" ];
+          };
+        }) clients
+      )
+    );
+
+    resource.vault_kv_secret_v2 = builtins.listToAttrs (
+      builtins.concatLists (
+        builtins.attrValues (
+          builtins.mapAttrs (
+            profile: clientId:
             builtins.attrValues (
-              builtins.mapAttrs (
-                profile: clientId:
-                builtins.attrValues (
-                  builtins.mapAttrs (var: value: {
-                    name = "terrier_${profile}_${var}";
-                    value = {
-                      mount = "secret";
-                      name = "secretspec/terrier/${profile}/${var}";
-                      data_json = "\${jsonencode({ value = ${value} })}";
-                    };
-                  }) (profileSecrets clientId)
-                )
-              ) profiles
+              builtins.mapAttrs (var: value: {
+                name = "terrier_${profile}_${var}";
+                value = {
+                  mount = "secret";
+                  name = "secretspec/terrier/${profile}/${var}";
+                  data_json = "\${jsonencode({ value = ${value} })}";
+                };
+              }) (profileSecrets clientId)
             )
-          )
-        );
-      }
-    ];
+          ) profiles
+        )
+      )
+    );
   };
 }

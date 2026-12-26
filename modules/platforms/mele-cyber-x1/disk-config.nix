@@ -1,5 +1,5 @@
 {
-  flake.modules.nixos.mele-cyber-x1-disk =
+  flake.modules.nixos.mele-cyber-x1 =
     { lib, ... }:
     {
       disko.devices = {

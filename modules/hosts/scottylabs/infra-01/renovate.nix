@@ -1,5 +1,11 @@
+{ config, ... }:
+let
+  inherit (config.flake.dns.dev.cmu) git;
+in
 {
-  flake.modules.nixos.scottylabs-infra-01-renovate =
+  flake.dns.dev.cmu.git.SECRETS.renovate-token = { };
+
+  flake.modules.nixos.scottylabs-infra-01 =
     {
       config,
       lib,
@@ -17,9 +23,6 @@
       );
     in
     {
-      sops.secrets.renovate-token = {
-      };
-
       services.renovate = {
         enable = true;
         schedule = "weekly";
@@ -32,7 +35,7 @@
 
         settings = {
           platform = "forgejo";
-          endpoint = "https://git.cmu.dev";
+          endpoint = "https://${git.FQDN}";
           gitAuthor = "scottylabs-bot <ops+cmu-dev@scottylabs.org>";
           autodiscover = true;
           autodiscoverFilter = [ "ScottyLabs/*" ];

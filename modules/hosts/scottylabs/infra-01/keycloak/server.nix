@@ -1,12 +1,33 @@
 {
   config,
-  data,
   grafana,
   inputs,
   ...
 }:
+let
+  inherit (config.flake.dns.org.scottylabs) idp;
+  managementPort = 9092;
+in
 {
-  flake.modules.nixos.scottylabs-infra-01-keycloak =
+  _module.args.keycloak.issuer = "https://${idp.FQDN}/realms/scottylabs";
+
+  flake.dns.org.scottylabs.idp = {
+    HOST = "scottylabs-infra-01";
+    PROXY = {
+      port = 8080;
+      extraConfig = "header_up X-Forwarded-For {client_ip}";
+    };
+    STATE = "keycloak";
+    COMMENT = "Keycloak";
+    PROBE.path = "/realms/scottylabs/.well-known/openid-configuration";
+    SECRETS.keycloak.restartUnits = [ "keycloak.service" ];
+    METRICS = {
+      keycloak.port = managementPort;
+      keycloak-events.path = "/realms/master/metrics";
+    };
+  };
+
+  flake.modules.nixos.scottylabs-infra-01 =
     {
       config,
       pkgs,
@@ -70,11 +91,6 @@
       });
     in
     {
-      sops.secrets.keycloak = {
-        restartUnits = [ "keycloak.service" ];
-        mode = "0400";
-      };
-
       systemd.services.keycloak = {
         serviceConfig = {
           EnvironmentFile = config.sops.secrets.keycloak.path;
@@ -117,19 +133,19 @@
         };
 
         settings = {
-          hostname = "https://idp.scottylabs.org";
+          hostname = "https://${idp.FQDN}";
           hostname-strict = true;
           hostname-backchannel-dynamic = true;
           proxy-headers = "xforwarded";
           proxy-trusted-addresses = "127.0.0.1";
           http-enabled = true;
           http-host = "127.0.0.1";
-          http-port = data.ports.keycloak.http;
+          http-port = idp.PROXY.port;
           log-level = "org.keycloak.broker:debug,org.keycloak.events:debug,org.keycloak.saml:debug,org.keycloak.federation.ldap:debug";
           features = "scripts,identity-brokering-api:v2";
           metrics-enabled = true;
           health-enabled = true;
-          http-management-port = data.ports.keycloak.management;
+          http-management-port = managementPort;
           vault = "file";
           vault-dir = "/run/credentials/keycloak.service";
         };
@@ -153,15 +169,6 @@
             config.allowUnfree = true;
           }).keycloak.plugins.keycloak-events
         ];
-      };
-
-      services.caddy = {
-        enable = true;
-        virtualHosts."idp.scottylabs.org".extraConfig = ''
-          reverse_proxy 127.0.0.1:${toString data.ports.keycloak.http} {
-            header_up X-Forwarded-For {client_ip}
-          }
-        '';
       };
 
       scottylabs.postgresql.databases = [ "keycloak" ];
@@ -328,26 +335,7 @@
     }
   ];
 
-  perSystem =
-    { pkgs, ... }:
-    {
-      terranix.terranixConfigurations.keycloak = {
-        terraformWrapper.package = pkgs.opentofu;
-        modules = [
-          config.flake.modules.terranix.base
-          config.flake.modules.terranix.s3-state
-          config.flake.modules.terranix.keycloak
-          {
-            terraform.backend.s3.key = "services/keycloak.tfstate";
-            dns.idp = {
-              name = "idp";
-              tunnel = "scottylabs-infra-01";
-              comment = "Keycloak";
-            };
-          }
-        ];
-      };
-    };
+  tofu.keycloak = config.flake.modules.terranix.keycloak;
 
   scottylabs.observability.alerts.rules = [
     {

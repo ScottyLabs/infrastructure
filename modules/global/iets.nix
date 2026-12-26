@@ -1,6 +1,6 @@
 { inputs, ... }:
 {
-  flake.modules.nixos.iets =
+  flake.modules.nixos.global =
     { pkgs, ... }:
 
     {
@@ -13,7 +13,7 @@
     };
 
   # Upstream module is NixOS-only
-  flake.modules.darwin.iets =
+  flake.modules.darwin.global =
     { pkgs, ... }:
     let
       iets = inputs.iets.packages.${pkgs.stdenv.hostPlatform.system}.default;

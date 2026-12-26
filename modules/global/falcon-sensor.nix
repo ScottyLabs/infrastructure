@@ -1,20 +1,24 @@
-{ inputs, ... }:
+{ inputs, lib, ... }:
 let
   vendor = inputs.infrastructure-vendor.falcon-sensor;
 in
 {
-  flake.modules.nixos.falcon-sensor =
+  dns.node =
+    { config, ... }:
+    {
+      SECRETS.falcon-sensor = lib.mkIf (config.SYSTEM != null) {
+        file = "all";
+        restartUnits = lib.optional (!config.SYSTEM.isDarwin) "falcon-sensor.service";
+      };
+    };
+
+  flake.modules.nixos.global =
     { config, ... }:
 
     {
       imports = [ inputs.falcon-sensor.nixosModules.default ];
 
       nixpkgs.config.allowUnfreePackages = [ "falcon-sensor" ];
-
-      sops.secrets.falcon-sensor = {
-        sopsFile = ../../secrets/all.yaml;
-        restartUnits = [ "falcon-sensor.service" ];
-      };
 
       services.falcon-sensor = {
         enable = true;
@@ -23,13 +27,11 @@ in
       };
     };
 
-  flake.modules.darwin.falcon-sensor =
+  flake.modules.darwin.global =
     { config, ... }:
 
     {
       imports = [ inputs.falcon-sensor.darwinModules.default ];
-
-      sops.secrets.falcon-sensor.sopsFile = ../../secrets/all.yaml;
 
       services.falcon-sensor = {
         enable = true;

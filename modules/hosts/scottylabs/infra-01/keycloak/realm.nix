@@ -1,4 +1,4 @@
-{ data, ... }:
+{ telemetry, ... }:
 let
   linkingEvents = [
     "IDENTITY_PROVIDER_LINK_ACCOUNT"
@@ -25,46 +25,42 @@ let
   ];
 in
 {
-  perSystem = _: {
-    terranix.terranixConfigurations.keycloak.modules = [
-      {
-        resource.keycloak_realm.scottylabs = import ./_sessions.nix // {
-          realm = "scottylabs";
-          display_name = "ScottyLabs";
-          login_theme = "terrier";
-          remember_me = true;
-          default_signature_algorithm = "RS256";
-          admin_permissions_enabled = true;
+  tofu.keycloak = {
+    resource.keycloak_realm.scottylabs = import ./_sessions.nix // {
+      realm = "scottylabs";
+      display_name = "ScottyLabs";
+      login_theme = "terrier";
+      remember_me = true;
+      default_signature_algorithm = "RS256";
+      admin_permissions_enabled = true;
 
-          smtp_server = {
-            host = "smtp.mx.cloudflare.net";
-            port = "465";
-            ssl = true;
-            starttls = false;
-            from = "noreply@scottylabs.org";
-            from_display_name = "ScottyLabs Accounts";
-            auth = {
-              username = "api_token";
-              # Resolved by Keycloak's file vault from the scottylabs_smtp credential
-              password = "$\${vault.smtp}";
-            };
-          };
+      smtp_server = {
+        host = "smtp.mx.cloudflare.net";
+        port = "465";
+        ssl = true;
+        starttls = false;
+        from = "noreply@scottylabs.org";
+        from_display_name = "ScottyLabs Accounts";
+        auth = {
+          username = "api_token";
+          # Resolved by Keycloak's file vault from the scottylabs_smtp credential
+          password = "$\${vault.smtp}";
         };
+      };
+    };
 
-        resource.keycloak_realm_events.scottylabs = {
-          realm_id = "\${keycloak_realm.scottylabs.id}";
-          events_listeners = [ "jboss-logging" ];
-          events_enabled = true;
-          events_expiration = data.retention.logs.seconds;
-          enabled_event_types =
-            linkingEvents
-            ++ signInEvents
-            ++ accountEvents
-            # Upstream login failures
-            ++ map (event: "${event}_ERROR") (linkingEvents ++ signInEvents ++ [ "IDENTITY_PROVIDER_LOGIN" ]);
-          admin_events_enabled = true;
-        };
-      }
-    ];
+    resource.keycloak_realm_events.scottylabs = {
+      realm_id = "\${keycloak_realm.scottylabs.id}";
+      events_listeners = [ "jboss-logging" ];
+      events_enabled = true;
+      events_expiration = telemetry.logRetentionDays * 24 * 60 * 60;
+      enabled_event_types =
+        linkingEvents
+        ++ signInEvents
+        ++ accountEvents
+        # Upstream login failures
+        ++ map (event: "${event}_ERROR") (linkingEvents ++ signInEvents ++ [ "IDENTITY_PROVIDER_LOGIN" ]);
+      admin_events_enabled = true;
+    };
   };
 }

@@ -1,13 +1,13 @@
-{ data, ... }:
+{ inputs, ... }:
 let
-  gcOptions = "--delete-older-than ${data.retention.nixStore.d}";
+  gcOptions = "--delete-older-than 7d";
   freeSpace = {
     min-free = 10 * 1024 * 1024 * 1024;
     max-free = 20 * 1024 * 1024 * 1024;
   };
 in
 {
-  flake.modules.nixos.base =
+  flake.modules.nixos.global =
     {
       config,
       lib,
@@ -16,6 +16,13 @@ in
     }:
 
     {
+      imports = [
+        inputs.disko.nixosModules.disko
+        inputs.srvos.nixosModules.server
+        inputs.srvos.nixosModules.mixins-terminfo
+        inputs.srvos.nixosModules.mixins-trusted-nix-caches
+      ];
+
       environment.systemPackages = with pkgs; [
         opentofu
       ];
@@ -56,7 +63,9 @@ in
       ];
     };
 
-  flake.modules.darwin.base = {
+  flake.modules.darwin.global = {
+    imports = [ inputs.srvos.darwinModules.server ];
+
     nix.gc = {
       automatic = true;
       # daily, as above

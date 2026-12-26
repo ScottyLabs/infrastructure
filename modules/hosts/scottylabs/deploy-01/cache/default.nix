@@ -1,6 +1,4 @@
 {
-  config,
-  data,
   lib,
   ...
 }:
@@ -10,7 +8,15 @@ let
   rootsKey = lib.fileContents ./nixbot-roots.pub;
 in
 {
-  flake.modules.nixos.scottylabs-deploy-01-cache =
+  flake.dns.org.scottylabs.cache = {
+    HOST = "scottylabs-deploy-01";
+    PROXY.port = 5001;
+    STATE = "cache";
+    COMMENT = "Public binary cache served by harmonia on deploy-01";
+    PROBE.path = "/nix-cache-info";
+  };
+
+  flake.modules.nixos.scottylabs-deploy-01 =
     {
       config,
       lib,
@@ -68,30 +74,8 @@ in
       services.harmonia.gc = {
         enable = true;
         automatic = true;
-        keepRecent = data.retention.binaryCache.d;
-        deleteOlderThan = data.retention.binaryCache.d;
-      };
-
-      scottylabs.harmonia.publicDomain = "cache.scottylabs.org";
-    };
-
-  perSystem =
-    { pkgs, ... }:
-    {
-      terranix.terranixConfigurations.cache = {
-        terraformWrapper.package = pkgs.opentofu;
-        modules = [
-          config.flake.modules.terranix.base
-          config.flake.modules.terranix.s3-state
-          {
-            terraform.backend.s3.key = "services/cache.tfstate";
-            dns.cache = {
-              name = "cache";
-              tunnel = "scottylabs-deploy-01";
-              comment = "Public binary cache served by harmonia on deploy-01";
-            };
-          }
-        ];
+        keepRecent = "7d";
+        deleteOlderThan = "7d";
       };
     };
 }

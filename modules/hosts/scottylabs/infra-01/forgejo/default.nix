@@ -2,10 +2,56 @@
   config,
   data,
   grafana,
+  keycloak,
   ...
 }:
+let
+  inherit (config.flake.dns.dev.cmu) git ssh;
+  inherit (config.flake.dns.org.scottylabs) s3;
+  # haproxy adds the PROXY header for git on this host
+  localSshPort = 2223;
+in
 {
-  flake.modules.nixos.scottylabs-infra-01-forgejo =
+  flake.dns.dev.cmu.git = {
+    HOST = "scottylabs-infra-01";
+    PROXY = {
+      port = 3002;
+      anubis = true;
+    };
+    STATE = "forgejo";
+    COMMENT = "Forgejo";
+    PROBE.path = "/api/healthz";
+    METRICS.forgejo = { };
+    OIDC = {
+      id = "forgejo";
+      name = "cmu.dev";
+      redirects = [ "/user/oauth2/CMU/callback" ];
+    };
+    SECRETS.forgejo-signing-key = {
+      path = "/var/lib/forgejo/.ssh/signing";
+      owner = "forgejo";
+      group = "forgejo";
+    };
+  };
+
+  flake.dns.dev.cmu.ssh = {
+    HOST = "scottylabs-infra-01";
+    SPECTRUM = {
+      worker = "forgejo-ssh";
+      port = 22;
+      target = 2222;
+    };
+    PROBE.banner = "^SSH-2[.]0-";
+    STATE = "forgejo";
+    SECRETS.forgejo-ssh-host-key = {
+      path = "/var/lib/forgejo/ssh/host";
+      owner = "forgejo";
+      group = "forgejo";
+      restartUnits = [ "forgejo.service" ];
+    };
+  };
+
+  flake.modules.nixos.scottylabs-infra-01 =
     {
       config,
       inputs,
@@ -16,11 +62,9 @@
 
     let
       inherit (config.services.forgejo) stateDir;
-      signingKeyPriv = "${stateDir}/.ssh/signing";
-      signingKeyPub = "${signingKeyPriv}.pub";
+      signingKeyPub = "${config.sops.secrets.forgejo-signing-key.path}.pub";
       indexDir = "${stateDir}/data/indexers";
       signingPubKey = ./signing.pub;
-      sshHostKey = "${stateDir}/ssh/host";
     in
     {
       disabledModules = [ "services/misc/forgejo.nix" ];
@@ -38,7 +82,7 @@
           interval = "*-*-* 04,16:31:00";
           # Not compressed, so restic can deduplicate and compress dumps itself
           type = "tar";
-          age = data.retention.forgejoDumps.h;
+          age = "12h";
           # Garage data has its own backup
           extraArgs = [
             "--skip-lfs-data"
@@ -59,20 +103,20 @@
           DEFAULT.APP_NAME = "cmu.dev";
 
           server = {
-            DOMAIN = "git.cmu.dev";
-            ROOT_URL = "https://git.cmu.dev/";
+            DOMAIN = git.FQDN;
+            ROOT_URL = "https://${git.FQDN}/";
             # Metrics for Prometheus over the tailnet
             HTTP_ADDR = "0.0.0.0";
-            HTTP_PORT = data.ports.forgejo.http;
+            HTTP_PORT = git.PROXY.port;
             # Cloudflare Spectrum listens on 22 and forwards to SSH_LISTEN_PORT
             SSH_PORT = 22;
             # SSH can't go through git.cmu.dev's Cloudflare Tunnel hostname
-            SSH_DOMAIN = "ssh.cmu.dev";
+            SSH_DOMAIN = ssh.FQDN;
             START_SSH_SERVER = true;
             BUILTIN_SSH_SERVER_USER = "git";
             SSH_LISTEN_HOST = "127.0.0.1";
-            SSH_LISTEN_PORT = data.ports.forgejo.ssh;
-            SSH_SERVER_HOST_KEYS = sshHostKey;
+            SSH_LISTEN_PORT = ssh.SPECTRUM.target;
+            SSH_SERVER_HOST_KEYS = config.sops.secrets.forgejo-ssh-host-key.path;
             SSH_SERVER_USE_PROXY_PROTOCOL = true;
             # The Worker sends UNKNOWN if Cloudflare doesn't provide the client address
             PROXY_PROTOCOL_ACCEPT_UNKNOWN = true;
@@ -149,7 +193,7 @@
           # blob storage on Garage over S3
           storage = {
             STORAGE_TYPE = "minio";
-            MINIO_ENDPOINT = "127.0.0.1:${toString data.ports.garage.s3}";
+            MINIO_ENDPOINT = s3.PROXY.address;
             MINIO_USE_SSL = false;
             MINIO_BUCKET = "forgejo";
             MINIO_BUCKET_LOOKUP = "path";
@@ -164,14 +208,14 @@
       };
 
       # Verify ssh.cmu.dev for nixbot and atlantis
-      programs.ssh.knownHosts."ssh.cmu.dev".publicKeyFile = ./ssh-host.pub;
+      programs.ssh.knownHosts.${ssh.FQDN}.publicKeyFile = ./ssh-host.pub;
 
       # Let git SSH from this host skip Cloudflare Spectrum
       programs.ssh.extraConfig = ''
-        Host ssh.cmu.dev
+        Host ${ssh.FQDN}
           HostName 127.0.0.1
-          Port ${toString data.ports.forgejo.sshLocal}
-          HostKeyAlias ssh.cmu.dev
+          Port ${toString localSshPort}
+          HostKeyAlias ${ssh.FQDN}
       '';
 
       # Go through haproxy since git's ssh client can't send PROXY headers
@@ -180,11 +224,11 @@
         config = ''
           listen forgejo-ssh
             mode tcp
-            bind 127.0.0.1:${toString data.ports.forgejo.sshLocal}
+            bind 127.0.0.1:${toString localSshPort}
             timeout connect 5s
             timeout client 1h
             timeout server 1h
-            server forgejo 127.0.0.1:${toString data.ports.forgejo.ssh} send-proxy
+            server forgejo 127.0.0.1:${toString ssh.SPECTRUM.target} send-proxy
         '';
       };
 
@@ -217,22 +261,6 @@
           "catppuccin-latte-mauve"
         ]
       );
-
-      # Instance signing key private half
-      sops.secrets.forgejo-signing-key = {
-        path = signingKeyPriv;
-        owner = "forgejo";
-        group = "forgejo";
-        mode = "0400";
-      };
-
-      sops.secrets.forgejo-ssh-host-key = {
-        path = sshHostKey;
-        owner = "forgejo";
-        group = "forgejo";
-        mode = "0400";
-        restartUnits = [ "forgejo.service" ];
-      };
 
       systemd.tmpfiles.rules = [
         "d ${stateDir}/.ssh 0700 forgejo forgejo -"
@@ -333,7 +361,7 @@
               --provider openidConnect \
               --key forgejo \
               --secret "$(cat "$CREDENTIALS_DIRECTORY/oidc")" \
-              --auto-discover-url https://idp.scottylabs.org/realms/scottylabs/.well-known/openid-configuration \
+              --auto-discover-url ${keycloak.issuer}/.well-known/openid-configuration \
               --scopes "openid email profile" \
               --group-claim-name groups \
               --admin-group /projects/devops/admins \
@@ -344,20 +372,17 @@
         '';
       };
 
-      services.caddy.virtualHosts."git.cmu.dev" = {
-        anubis.upstream = "http://127.0.0.1:${toString data.ports.forgejo.http}";
-        extraConfig = ''
-          @metrics path /metrics
-          handle @metrics {
-            respond 404
-          }
+      services.caddy.virtualHosts.${git.FQDN}.extraConfig = ''
+        @metrics path /metrics
+        handle @metrics {
+          respond 404
+        }
 
-          @actions path /api/actions/*
-          handle @actions {
-            reverse_proxy 127.0.0.1:${toString data.ports.forgejo.http}
-          }
-        '';
-      };
+        @actions path /api/actions/*
+        handle @actions {
+          reverse_proxy ${git.PROXY.address}
+        }
+      '';
 
       scottylabs.postgresql.databases = [ "forgejo" ];
     };
@@ -533,84 +558,32 @@
     ];
   };
 
-  perSystem =
-    { pkgs, ... }:
-    {
-      terranix.terranixConfigurations.forgejo = {
-        terraformWrapper.package = pkgs.opentofu;
-        modules = [
-          config.flake.modules.terranix.base
-          config.flake.modules.terranix.s3-state
-          config.flake.modules.terranix.keycloak
-          config.flake.modules.terranix.garage
-          config.flake.modules.terranix.spectrum-proxy
-          {
-            terraform.backend.s3.key = "services/forgejo.tfstate";
-            cloudflare.token = "terranix-forgejo";
+  tofu.forgejo = {
+    imports = [ config.flake.modules.terranix.garage ];
 
-            dns.git = {
-              name = "git";
-              zone = "cmu.dev";
-              tunnel = "scottylabs-infra-01";
-              comment = "Forgejo";
-            };
+    cloudflare.token = "terranix-forgejo";
 
-            spectrumProxy.apps.forgejo-ssh = {
-              zone = "cmu.dev";
-              hostname = "ssh.cmu.dev";
-              port = 22;
-              target = "127.0.0.1:${toString data.ports.forgejo.ssh}";
-            };
+    resource.garage_bucket.forgejo.global_alias = "forgejo";
 
-            resource.keycloak_openid_client.forgejo = {
-              realm_id = "\${data.keycloak_realm.scottylabs.id}";
-              client_id = "forgejo";
-              name = "cmu.dev";
-              enabled = true;
-              access_type = "CONFIDENTIAL";
-              standard_flow_enabled = true;
-              direct_access_grants_enabled = false;
-              valid_redirect_uris = [ "https://git.cmu.dev/user/oauth2/CMU/callback" ];
-            };
+    resource.garage_key.forgejo.name = "forgejo";
 
-            resource.keycloak_openid_group_membership_protocol_mapper.forgejo_groups = {
-              realm_id = "\${data.keycloak_realm.scottylabs.id}";
-              client_id = "\${keycloak_openid_client.forgejo.id}";
-              name = "groups";
-              claim_name = "groups";
-              full_path = true;
-            };
-
-            resource.vault_kv_secret_v2.forgejo_oidc = {
-              mount = "secret";
-              name = "infra/forgejo-oidc";
-              data_json = "\${jsonencode({ CLIENT_SECRET = keycloak_openid_client.forgejo.client_secret })}";
-            };
-
-            resource.garage_bucket.forgejo.global_alias = "forgejo";
-
-            resource.garage_key.forgejo.name = "forgejo";
-
-            resource.garage_bucket_permission.forgejo = {
-              access_key_id = "\${garage_key.forgejo.id}";
-              bucket_id = "\${garage_bucket.forgejo.id}";
-              read = true;
-              write = true;
-              owner = false;
-            };
-
-            resource.vault_kv_secret_v2.forgejo_storage = {
-              mount = "secret";
-              name = "infra/forgejo-storage";
-              data_json = "\${jsonencode({ MINIO_ACCESS_KEY_ID = garage_key.forgejo.id, MINIO_SECRET_ACCESS_KEY = garage_key.forgejo.secret_access_key })}";
-            };
-
-            resource.cloudflare_r2_bucket.forgejo_backups = {
-              account_id = data.cloudflareAccount;
-              name = "forgejo-backups";
-            };
-          }
-        ];
-      };
+    resource.garage_bucket_permission.forgejo = {
+      access_key_id = "\${garage_key.forgejo.id}";
+      bucket_id = "\${garage_bucket.forgejo.id}";
+      read = true;
+      write = true;
+      owner = false;
     };
+
+    resource.vault_kv_secret_v2.forgejo_storage = {
+      mount = "secret";
+      name = "infra/forgejo-storage";
+      data_json = "\${jsonencode({ MINIO_ACCESS_KEY_ID = garage_key.forgejo.id, MINIO_SECRET_ACCESS_KEY = garage_key.forgejo.secret_access_key })}";
+    };
+
+    resource.cloudflare_r2_bucket.forgejo_backups = {
+      account_id = data.cloudflareAccount;
+      name = "forgejo-backups";
+    };
+  };
 }

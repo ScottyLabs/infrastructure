@@ -1,6 +1,6 @@
 { data, inputs, ... }:
 let
-  listen = "127.0.0.1:${toString data.ports.ncro}";
+  listen = "127.0.0.1:5002";
 
   ncro =
     { lib, ... }:
@@ -32,14 +32,14 @@ let
     };
 in
 {
-  flake.modules.nixos.ncro = {
+  flake.modules.nixos.global = {
     imports = [
       inputs.ncro.nixosModules.ncro
       ncro
     ];
   };
 
-  flake.modules.darwin.ncro = {
+  flake.modules.darwin.global = {
     imports = [
       inputs.ncro.darwinModules.ncro
       ncro

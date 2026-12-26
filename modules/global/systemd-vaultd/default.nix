@@ -1,6 +1,24 @@
-{ data, inputs, ... }:
 {
-  flake.modules.nixos.systemd-vaultd =
+  config,
+  inputs,
+  lib,
+  ...
+}:
+let
+  inherit (config.flake.dns.org.scottylabs) secrets;
+in
+{
+  dns.node =
+    { config, ... }:
+    {
+      SECRETS = lib.mkIf (config.SYSTEM != null && !config.SYSTEM.isDarwin) (
+        lib.genAttrs [ "bao-role-id" "bao-secret-id" ] (_: {
+          restartUnits = [ "vault-agent-default.service" ];
+        })
+      );
+    };
+
+  flake.modules.nixos.global =
     {
       config,
       lib,
@@ -64,21 +82,12 @@
               patches = (old.patches or [ ]) ++ [ ./wait-for-missing-keys.patch ];
             });
 
-        sops.secrets.bao-role-id = {
-          restartUnits = [ "vault-agent-default.service" ];
-          mode = "0400";
-        };
-        sops.secrets.bao-secret-id = {
-          restartUnits = [ "vault-agent-default.service" ];
-          mode = "0400";
-        };
-
         services.vault.agents.default.settings = {
           vault.address =
             if config.services.openbao.enable then
-              "http://127.0.0.1:${toString data.ports.openbao.api}"
+              "http://${secrets.PROXY.address}"
             else
-              "https://secrets.scottylabs.org";
+              "https://${secrets.FQDN}";
           auto_auth.method = [
             {
               type = "approle";

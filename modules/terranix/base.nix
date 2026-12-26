@@ -1,33 +1,7 @@
-{
-  data,
-  inputs,
-  lib,
-  ...
-}:
+{ config, data, ... }:
 let
-  # Per-host tunnel IDs from scottylabs.cloudflared.tunnelId
-  tunnelIds = lib.filterAttrs (_: id: id != null) (
-    lib.mapAttrs (
-      _: host: host.config.scottylabs.cloudflared.tunnelId or null
-    ) inputs.self.nixosConfigurations
-  );
-
-  tunnelIdFor =
-    record: host:
-    tunnelIds.${host} or (throw "dns.${record}: host ${host} has no scottylabs.cloudflared.tunnelId");
-
-  hostAddress =
-    token: host:
-    "${
-      inputs.self.nixosConfigurations.${host}.config.scottylabs.ipAddress
-        or (throw "cloudflare.tokens.${token}: host ${host} has no scottylabs.ipAddress")
-    }/32";
-
-  atlantisHosts = lib.attrNames (
-    lib.filterAttrs (
-      _: host: host.config.services.atlantis.enable or false
-    ) inputs.self.nixosConfigurations
-  );
+  inherit (config.dns) hosts zones;
+  inherit (config.flake.dns.org.scottylabs) atlantis secrets;
 in
 {
   flake.modules.terranix.base =
@@ -45,19 +19,8 @@ in
                 type = lib.types.str;
                 description = "Record name relative to the zone, such as @ for the apex.";
               };
-              host = lib.mkOption {
-                type = lib.types.nullOr lib.types.str;
-                default = null;
-                description = "Serving host, such as scottylabs-infra-01; renders a CNAME to its FQDN.";
-              };
-              tunnel = lib.mkOption {
-                type = lib.types.nullOr lib.types.str;
-                default = null;
-                description = "Host whose Cloudflare Tunnel serves this record.";
-              };
               target = lib.mkOption {
-                type = lib.types.nullOr lib.types.str;
-                default = null;
+                type = lib.types.str;
                 description = "Record content, such as an A address or TXT value.";
               };
               type = lib.mkOption {
@@ -112,8 +75,8 @@ in
               };
               hosts = lib.mkOption {
                 type = lib.types.listOf lib.types.str;
-                default = atlantisHosts;
-                description = "Hosts whose IP addresses can use the token, defaulting to the hosts that run Atlantis.";
+                default = [ atlantis.HOST ];
+                description = "Hosts whose IP addresses can use the token";
               };
             };
           }
@@ -152,7 +115,7 @@ in
           cloudflare = lib.mkIf (config.cloudflare.token != null) {
             api_token = "\${ephemeral.vault_kv_secret_v2.cloudflare_token.data[\"TOKEN\"]}";
           };
-          vault.address = "http://127.0.0.1:${toString data.ports.openbao.api}";
+          vault.address = "http://${secrets.PROXY.address}";
         };
 
         data.cloudflare_api_token_permission_groups_list = lib.mkIf (config.cloudflare.tokens != { }) {
@@ -160,37 +123,17 @@ in
         };
 
         resource.cloudflare_dns_record.this = lib.mkIf (config.dns != { }) {
-          for_each = lib.mapAttrs (
-            name: e:
-            assert lib.assertMsg (
-              lib.count (v: v != null) [
-                e.host
-                e.target
-                e.tunnel
-              ] == 1
-            ) "dns.${name}: exactly one of host, target, or tunnel must be set";
-            {
-              inherit (e)
-                name
-                type
-                comment
-                priority
-                ;
-              zone_id = data.zones.${e.zone} or (throw "dns.${name}: zone ${e.zone} is not in zones.nix");
-              # Tunnel CNAMEs only resolve through the Cloudflare proxy
-              proxied = e.proxied || e.tunnel != null;
-              content =
-                if e.host != null then
-                  let
-                    inherit (inputs.self.nixosConfigurations.${e.host}.config) networking scottylabs;
-                  in
-                  "${networking.hostName}.${scottylabs.domain}"
-                else if e.tunnel != null then
-                  "${tunnelIdFor name e.tunnel}.cfargotunnel.com"
-                else
-                  e.target;
-            }
-          ) config.dns;
+          for_each = lib.mapAttrs (_: e: {
+            inherit (e)
+              name
+              type
+              comment
+              priority
+              proxied
+              ;
+            zone_id = zones.${e.zone};
+            content = e.target;
+          }) config.dns;
           zone_id = "\${each.value.zone_id}";
           name = "\${each.value.name}";
           content = "\${each.value.content}";
@@ -220,10 +163,7 @@ in
                   }
                 else
                   lib.listToAttrs (
-                    map (
-                      zone:
-                      lib.nameValuePair "com.cloudflare.api.account.zone.${data.zones.${zone} or (throw "cloudflare.tokens.${name}: zone ${zone} is not in zones.nix")}" "*"
-                    ) token.zones
+                    map (zone: lib.nameValuePair "com.cloudflare.api.account.zone.${zones.${zone}}" "*") token.zones
                   );
             in
             {
@@ -248,7 +188,7 @@ in
                     ) token.buckets) (_: "*")
                   );
                 };
-              condition.request_ip."in" = map (hostAddress name) token.hosts;
+              condition.request_ip."in" = map (host: "${hosts.${host}.A}/32") token.hosts;
             }
           ) config.cloudflare.tokens
         );
@@ -318,18 +258,11 @@ in
         ];
         text = ''
           role=$1
-          vault=http://127.0.0.1:${toString data.ports.openbao.api}/v1
+          vault=http://${secrets.PROXY.address}/v1
           child=$(curl -sf -X POST -H "X-Vault-Token: $VAULT_TOKEN" -d '{"entity_alias":"atlantis"}' "$vault/auth/token/create/atlantis" | jq -r .auth.client_token)
           curl -sf -H "X-Vault-Token: $child" "$vault/identity/oidc/token/$role" \
             | jq -c '{version: 1, success: true, token_type: "urn:ietf:params:oauth:token-type:jwt", id_token: .data.token, expiration_time: (now + .data.ttl | floor)}'
         '';
       };
     };
-
-  flake.modules.nixos.scottylabs-infra-01-tofu-providers = {
-    sops.secrets.tofu-providers = {
-      restartUnits = [ "atlantis.service" ];
-      mode = "0400";
-    };
-  };
 }

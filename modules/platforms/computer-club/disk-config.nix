@@ -1,5 +1,5 @@
 {
-  flake.modules.nixos.computer-club-disk =
+  flake.modules.nixos.computer-club =
     { lib, ... }:
     {
       disko.devices = {

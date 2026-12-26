@@ -6,7 +6,6 @@
       imports = [
         # Pi-specific kernel, device tree, firmware, and boot config
         inputs.nixos-hardware.nixosModules.raspberry-pi-3
-        config.flake.modules.nixos.raspberry-pi-3-disk
         config.flake.modules.nixos.zram-swap
       ];
 

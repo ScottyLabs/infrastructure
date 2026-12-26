@@ -1,5 +1,5 @@
 {
-  flake.modules.nixos.scottylabs-signage-01-display-watchdog =
+  flake.modules.nixos.scottylabs-signage-01 =
     { lib, pkgs, ... }:
 
     let

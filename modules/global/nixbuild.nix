@@ -1,21 +1,17 @@
 {
+  config,
   data,
-  inputs,
   lib,
   ...
 }:
 let
-  harmoniaCaches = lib.concatMap (
-    host:
-    let
-      inherit (host.config.scottylabs) harmonia organization;
-    in
-    lib.optional (harmonia.publicDomain != null) {
-      url = "https://${harmonia.publicDomain}";
-      public_key = data.hosts.${organization}.${host.config.networking.hostName}.cache;
+  inherit (config.flake.dns.org.scottylabs) cache;
+  caches = data.caches ++ [
+    {
+      url = "https://${cache.FQDN}";
+      public_key = config.dns.hosts.${cache.HOST}.CACHE;
     }
-  ) (builtins.attrValues (inputs.self.nixosConfigurations // inputs.self.darwinConfigurations));
-  caches = data.caches ++ harmoniaCaches;
+  ];
 
   substituters = lib.concatMapStringsSep "," (cache: cache.url) caches;
   trustedPublicKeys = lib.concatMapStringsSep "," (cache: cache.public_key) caches;
@@ -32,8 +28,6 @@ let
     { config, ... }:
 
     {
-      sops.secrets.nixbuild-ssh-key.sopsFile = ../../secrets/all.yaml;
-
       nix = {
         distributedBuilds = true;
         buildMachines = [
@@ -72,6 +66,12 @@ let
     };
 in
 {
-  flake.modules.nixos.nixbuild = nixbuild;
-  flake.modules.darwin.nixbuild = nixbuild;
+  dns.node =
+    { config, ... }:
+    {
+      SECRETS.nixbuild-ssh-key = lib.mkIf (config.SYSTEM != null) { file = "all"; };
+    };
+
+  flake.modules.nixos.global = nixbuild;
+  flake.modules.darwin.global = nixbuild;
 }

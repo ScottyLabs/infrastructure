@@ -31,144 +31,133 @@ let
   ];
 in
 {
-  perSystem =
-    { pkgs, ... }:
-    {
-      terranix.terranixConfigurations.governance = {
-        terraformWrapper.package = pkgs.opentofu;
-        modules = [
-          config.flake.modules.terranix.base
-          config.flake.modules.terranix.s3-state
-          config.flake.modules.terranix.keycloak
-          {
-            terraform.backend.s3.key = "services/governance.tfstate";
-            # Policy for governance CI to manage project identity resources
-            resource.vault_policy.governance = {
-              name = "governance";
-              policy =
-                builtins.readFile ./policy.hcl
-                + lib.concatMapStrings (secret: ''
-                  path "secret/data/secretspec/+/+/${secret}" {
-                    capabilities = ["create", "read", "update", "delete"]
-                  }
+  tofu.governance = {
+    imports = [ config.flake.modules.terranix.keycloak ];
 
-                  path "secret/metadata/secretspec/+/+/${secret}" {
-                    capabilities = ["create", "read", "update", "delete"]
-                  }
-                '') projectSecrets;
-            };
-
-            resource.vault_approle_auth_backend_role.governance = {
-              backend = "approle";
-              role_name = "governance";
-              token_policies = [ "\${vault_policy.governance.name}" ];
-              token_ttl = 3600;
-              token_max_ttl = 86400;
-              secret_id_ttl = 0;
-            };
-
-            output.governance_approle_role_id.value = "\${vault_approle_auth_backend_role.governance.role_id}";
-
-            # Service-account client governance authenticates as to manage OIDC clients
-            resource.keycloak_openid_client.governance_cli = {
-              realm_id = "\${data.keycloak_realm.scottylabs.id}";
-              client_id = "governance-cli";
-              name = "Governance CLI";
-              enabled = true;
-              access_type = "CONFIDENTIAL";
-              service_accounts_enabled = true;
-              standard_flow_enabled = true;
-              direct_access_grants_enabled = false;
-              frontchannel_logout_enabled = true;
-              valid_redirect_uris = [ "/*" ];
-              web_origins = [ "/*" ];
-            };
-
-            data.keycloak_openid_client.realm_management = {
-              realm_id = "\${data.keycloak_realm.scottylabs.id}";
-              client_id = "realm-management";
-            };
-
-            # Realm-management roles for managing OIDC clients and reading users
-            resource.keycloak_openid_client_service_account_role.governance_cli_realm_management = {
-              for_each = ''''${toset(["query-clients", "manage-clients", "view-users"])}'';
-              realm_id = "\${data.keycloak_realm.scottylabs.id}";
-              service_account_user_id = "\${keycloak_openid_client.governance_cli.service_account_user_id}";
-              client_id = "\${data.keycloak_openid_client.realm_management.id}";
-              role = "\${each.value}";
-            };
-
-            # Keycloak's resource server for admin permissions
-            data.keycloak_openid_client.admin_permissions = {
-              realm_id = "\${data.keycloak_realm.scottylabs.id}";
-              client_id = "admin-permissions";
-            };
-
-            resource.keycloak_openid_client_client_policy.governance_cli = {
-              realm_id = "\${data.keycloak_realm.scottylabs.id}";
-              resource_server_id = "\${data.keycloak_openid_client.admin_permissions.id}";
-              name = "governance-cli";
-              clients = [ "\${keycloak_openid_client.governance_cli.id}" ];
-              decision_strategy = "UNANIMOUS";
-              logic = "POSITIVE";
-            };
-
-            resource.keycloak_users_admin_permissions.governance_cli = {
-              realm_id = "\${data.keycloak_realm.scottylabs.id}";
-              name = "governance-cli-users";
-              scopes = [ "manage-group-membership" ];
-              policies = [ "\${keycloak_openid_client_client_policy.governance_cli.id}" ];
-            };
-
-            # Governance creates groups and adds and removes their members
-            resource.keycloak_group_admin_permissions.governance_cli = {
-              realm_id = "\${data.keycloak_realm.scottylabs.id}";
-              name = "governance-cli-groups";
-              scopes = [
-                "manage"
-                "manage-membership"
-              ];
-              policies = [ "\${keycloak_openid_client_client_policy.governance_cli.id}" ];
-            };
-
-            # Grant admin API access
-            resource.keycloak_openid_client_default_scopes.governance_cli = {
-              realm_id = "\${data.keycloak_realm.scottylabs.id}";
-              client_id = "\${keycloak_openid_client.governance_cli.id}";
-              default_scopes = [
-                "acr"
-                "basic"
-                "email"
-                "kc-admin-api"
-                "profile"
-                "roles"
-                "service_account"
-                "web-origins"
-              ];
-            };
-
-            variable.forgejo_token.sensitive = true;
-
-            # CI secrets with tofu owners
-            resource.vault_kv_secret_v2.governance_ci_keycloak_client_id = {
-              mount = "secret";
-              name = "secretspec/governance/ci/KEYCLOAK_CLIENT_ID";
-              data_json = "\${jsonencode({ value = keycloak_openid_client.governance_cli.client_id })}";
-            };
-
-            resource.vault_kv_secret_v2.governance_ci_keycloak_client_secret = {
-              mount = "secret";
-              name = "secretspec/governance/ci/KEYCLOAK_CLIENT_SECRET";
-              data_json = "\${jsonencode({ value = keycloak_openid_client.governance_cli.client_secret })}";
-            };
-
-            resource.vault_kv_secret_v2.governance_ci_bot_token = {
-              mount = "secret";
-              name = "secretspec/governance/ci/BOT_TOKEN";
-              data_json = "\${jsonencode({ value = var.forgejo_token })}";
-            };
+    # Policy for governance CI to manage project identity resources
+    resource.vault_policy.governance = {
+      name = "governance";
+      policy =
+        builtins.readFile ./policy.hcl
+        + lib.concatMapStrings (secret: ''
+          path "secret/data/secretspec/+/+/${secret}" {
+            capabilities = ["create", "read", "update", "delete"]
           }
-        ];
-      };
+
+          path "secret/metadata/secretspec/+/+/${secret}" {
+            capabilities = ["create", "read", "update", "delete"]
+          }
+        '') projectSecrets;
     };
+
+    resource.vault_approle_auth_backend_role.governance = {
+      backend = "approle";
+      role_name = "governance";
+      token_policies = [ "\${vault_policy.governance.name}" ];
+      token_ttl = 3600;
+      token_max_ttl = 86400;
+      secret_id_ttl = 0;
+    };
+
+    output.governance_approle_role_id.value = "\${vault_approle_auth_backend_role.governance.role_id}";
+
+    # Service-account client governance authenticates as to manage OIDC clients
+    resource.keycloak_openid_client.governance_cli = {
+      realm_id = "\${data.keycloak_realm.scottylabs.id}";
+      client_id = "governance-cli";
+      name = "Governance CLI";
+      enabled = true;
+      access_type = "CONFIDENTIAL";
+      service_accounts_enabled = true;
+      standard_flow_enabled = true;
+      direct_access_grants_enabled = false;
+      frontchannel_logout_enabled = true;
+      valid_redirect_uris = [ "/*" ];
+      web_origins = [ "/*" ];
+    };
+
+    data.keycloak_openid_client.realm_management = {
+      realm_id = "\${data.keycloak_realm.scottylabs.id}";
+      client_id = "realm-management";
+    };
+
+    # Realm-management roles for managing OIDC clients and reading users
+    resource.keycloak_openid_client_service_account_role.governance_cli_realm_management = {
+      for_each = ''''${toset(["query-clients", "manage-clients", "view-users"])}'';
+      realm_id = "\${data.keycloak_realm.scottylabs.id}";
+      service_account_user_id = "\${keycloak_openid_client.governance_cli.service_account_user_id}";
+      client_id = "\${data.keycloak_openid_client.realm_management.id}";
+      role = "\${each.value}";
+    };
+
+    # Keycloak's resource server for admin permissions
+    data.keycloak_openid_client.admin_permissions = {
+      realm_id = "\${data.keycloak_realm.scottylabs.id}";
+      client_id = "admin-permissions";
+    };
+
+    resource.keycloak_openid_client_client_policy.governance_cli = {
+      realm_id = "\${data.keycloak_realm.scottylabs.id}";
+      resource_server_id = "\${data.keycloak_openid_client.admin_permissions.id}";
+      name = "governance-cli";
+      clients = [ "\${keycloak_openid_client.governance_cli.id}" ];
+      decision_strategy = "UNANIMOUS";
+      logic = "POSITIVE";
+    };
+
+    resource.keycloak_users_admin_permissions.governance_cli = {
+      realm_id = "\${data.keycloak_realm.scottylabs.id}";
+      name = "governance-cli-users";
+      scopes = [ "manage-group-membership" ];
+      policies = [ "\${keycloak_openid_client_client_policy.governance_cli.id}" ];
+    };
+
+    # Governance creates groups and adds and removes their members
+    resource.keycloak_group_admin_permissions.governance_cli = {
+      realm_id = "\${data.keycloak_realm.scottylabs.id}";
+      name = "governance-cli-groups";
+      scopes = [
+        "manage"
+        "manage-membership"
+      ];
+      policies = [ "\${keycloak_openid_client_client_policy.governance_cli.id}" ];
+    };
+
+    # Grant admin API access
+    resource.keycloak_openid_client_default_scopes.governance_cli = {
+      realm_id = "\${data.keycloak_realm.scottylabs.id}";
+      client_id = "\${keycloak_openid_client.governance_cli.id}";
+      default_scopes = [
+        "acr"
+        "basic"
+        "email"
+        "kc-admin-api"
+        "profile"
+        "roles"
+        "service_account"
+        "web-origins"
+      ];
+    };
+
+    variable.forgejo_token.sensitive = true;
+
+    # CI secrets with tofu owners
+    resource.vault_kv_secret_v2.governance_ci_keycloak_client_id = {
+      mount = "secret";
+      name = "secretspec/governance/ci/KEYCLOAK_CLIENT_ID";
+      data_json = "\${jsonencode({ value = keycloak_openid_client.governance_cli.client_id })}";
+    };
+
+    resource.vault_kv_secret_v2.governance_ci_keycloak_client_secret = {
+      mount = "secret";
+      name = "secretspec/governance/ci/KEYCLOAK_CLIENT_SECRET";
+      data_json = "\${jsonencode({ value = keycloak_openid_client.governance_cli.client_secret })}";
+    };
+
+    resource.vault_kv_secret_v2.governance_ci_bot_token = {
+      mount = "secret";
+      name = "secretspec/governance/ci/BOT_TOKEN";
+      data_json = "\${jsonencode({ value = var.forgejo_token })}";
+    };
+  };
 }

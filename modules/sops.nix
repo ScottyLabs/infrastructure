@@ -1,21 +1,26 @@
 {
+  config,
   data,
   inputs,
   lib,
   ...
 }:
 let
-  hosts = builtins.attrValues (inputs.self.nixosConfigurations // inputs.self.darwinConfigurations);
-  admins = map (user: user.age) (builtins.attrValues data.users);
+  inherit (lib) mkOption types;
+  inherit (config.dns) hosts nodes;
 
-  reads = lib.concatMap (
-    host:
-    map (secret: {
-      file = lib.removePrefix "${inputs.self}/" (toString secret.sopsFile);
-      recipient =
-        data.hosts.${host.config.scottylabs.organization}.${host.config.networking.hostName}.age;
-    }) (builtins.attrValues host.config.sops.secrets)
-  ) hosts;
+  admins = map (user: user.age) (lib.attrValues data.users);
+  secretsOn = id: map (node: node.SECRETS) (lib.filter (node: node.HOST == id) nodes);
+
+  reads = lib.concatLists (
+    lib.mapAttrsToList (
+      id: host:
+      map (secret: {
+        file = "secrets/${secret.file}.yaml";
+        recipient = host.AGE;
+      }) (lib.concatMap lib.attrValues (secretsOn id))
+    ) hosts
+  );
 
   sopsConfig.creation_rules = lib.mapAttrsToList (file: fileReads: {
     path_regex = "^${lib.escapeRegex file}$";
@@ -23,8 +28,82 @@ let
       { age = map lib.fileContents (admins ++ lib.unique (map (read: read.recipient) fileReads)); }
     ];
   }) (lib.groupBy (read: read.file) reads);
+
+  sops =
+    { host, ... }:
+    {
+      sops = {
+        secrets = lib.mkMerge (
+          map (lib.mapAttrs (
+            _: secret:
+            {
+              sopsFile = ../secrets + "/${secret.file}.yaml";
+            }
+            // lib.filterAttrs (_: value: value != null && value != [ ]) (removeAttrs secret [ "file" ])
+          )) (secretsOn host.HOST)
+        );
+
+        age = {
+          keyFile = "/var/lib/sops-nix/key.txt";
+          sshKeyPaths = [ ];
+        };
+        gnupg.sshKeyPaths = [ ];
+      };
+    };
+
+  setting =
+    description:
+    mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      inherit description;
+    };
 in
 {
+  dns.node =
+    { config, ... }:
+    {
+      options.SECRETS = mkOption {
+        default = { };
+        description = "Secrets that HOST decrypts for this name";
+        type = types.attrsOf (
+          types.submodule {
+            options = {
+              file = mkOption {
+                type = types.str;
+                default =
+                  let
+                    inherit (hosts.${config.HOST}) SYSTEM;
+                  in
+                  "${SYSTEM.organization}/${SYSTEM.name}";
+                description = "Name of the file in secrets/";
+              };
+              key = setting "Key in the file";
+              owner = setting "Owner of the decrypted file";
+              group = setting "Group of the decrypted file";
+              mode = setting "Mode of the decrypted file";
+              path = setting "Path of the decrypted file";
+              restartUnits = mkOption {
+                type = types.listOf types.str;
+                default = [ ];
+                description = "Units to restart when the secret changes";
+              };
+            };
+          }
+        );
+      };
+    };
+
+  flake.modules.nixos.global.imports = [
+    inputs.sops-nix.nixosModules.sops
+    sops
+  ];
+
+  flake.modules.darwin.global.imports = [
+    inputs.sops-nix.darwinModules.sops
+    sops
+  ];
+
   perSystem =
     { pkgs, ... }:
     let

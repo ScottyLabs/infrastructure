@@ -11,9 +11,31 @@ let
     "infrastructure"
     "governance"
   ];
+
+  inherit (config.flake.dns.dev.cmu) git;
+  inherit (config.flake.dns.org.scottylabs) atlantis;
 in
 {
-  flake.modules.nixos.scottylabs-infra-01-atlantis =
+  flake.dns.org.scottylabs.atlantis = {
+    HOST = "scottylabs-infra-01";
+    PROXY.port = 4141;
+    STATE = "atlantis";
+    COMMENT = "Atlantis OpenTofu PR automation";
+    # Forgejo webhooks carry their own secret
+    SSO.publicPaths = [ "/events" ];
+    OIDC.name = "Atlantis";
+    METRICS.atlantis = { };
+    SECRETS = {
+      atlantis = {
+        owner = "atlantis";
+        restartUnits = [ "atlantis.service" ];
+      };
+      googlegroups.owner = "atlantis";
+      tofu-providers.restartUnits = [ "atlantis.service" ];
+    };
+  };
+
+  flake.modules.nixos.scottylabs-infra-01 =
     { config, pkgs, ... }:
     let
       forgejoProvider = pkgs.stdenvNoCC.mkDerivation {
@@ -44,7 +66,7 @@ in
         }
       '';
 
-      plugins = import ./_providers.nix { inherit inputs pkgs forgejoProvider; };
+      plugins = import ./_providers.nix { inherit pkgs forgejoProvider; };
 
       cmuvpn = pkgs.callPackage "${inputs.cmuvpn}/nix/package.nix" { };
 
@@ -72,8 +94,6 @@ in
           };
         }
       );
-
-      domain = "atlantis.scottylabs.org";
     in
     {
       services.atlantis = {
@@ -110,12 +130,13 @@ in
           pkgs.curl
         ];
         settings = {
-          atlantis-url = "https://${domain}";
+          inherit (atlantis.PROXY) port;
+          atlantis-url = "https://${atlantis.FQDN}";
           # atlantis defaults to ~/.atlantis
           data-dir = config.services.atlantis.dataDir;
-          gitea-base-url = "https://git.cmu.dev";
+          gitea-base-url = "https://${git.FQDN}";
           gitea-user = "scottylabs-bot";
-          repo-allowlist = lib.concatMapStringsSep "," (repo: "git.cmu.dev/ScottyLabs/${repo}") repos;
+          repo-allowlist = lib.concatMapStringsSep "," (repo: "${git.FQDN}/ScottyLabs/${repo}") repos;
           allow-fork-prs = true;
           default-tf-distribution = "opentofu";
           write-git-creds = true;
@@ -142,30 +163,6 @@ in
         };
       };
 
-      services.caddy = {
-        enable = true;
-        virtualHosts.${domain}.extraConfig = ''
-          reverse_proxy localhost:${toString config.services.atlantis.settings.port}
-        '';
-      };
-
-      scottylabs.caddy.sso.sites.atlantis = {
-        inherit domain;
-        # Forgejo webhooks carry their own secret
-        publicPaths = [ "/events" ];
-      };
-
-      sops.secrets.atlantis = {
-        restartUnits = [ "atlantis.service" ];
-        owner = "atlantis";
-        mode = "0400";
-      };
-
-      sops.secrets.googlegroups = {
-        owner = "atlantis";
-        mode = "0400";
-      };
-
       # atlantis exits at startup if the gitea API is down
       systemd.services.atlantis = {
         after = [
@@ -177,7 +174,7 @@ in
           "network-online.target"
           "caddy.service"
         ];
-        serviceConfig.ExecStartPre = "${pkgs.curl}/bin/curl --fail --silent --output /dev/null --retry 60 --retry-delay 1 --retry-all-errors https://git.cmu.dev/api/v1/version";
+        serviceConfig.ExecStartPre = "${pkgs.curl}/bin/curl --fail --silent --output /dev/null --retry 60 --retry-delay 1 --retry-all-errors https://${git.FQDN}/api/v1/version";
       };
 
       systemd.services.atlantis.serviceConfig.EnvironmentFile = [
@@ -595,139 +592,83 @@ in
     }
   ];
 
-  perSystem =
-    { pkgs, ... }:
-    {
-      terranix.terranixConfigurations.atlantis = {
-        terraformWrapper.package = pkgs.opentofu;
-        modules = [
-          config.flake.modules.terranix.base
-          config.flake.modules.terranix.s3-state
-          config.flake.modules.terranix.keycloak
-          config.flake.modules.terranix.random
-          {
-            terraform.backend.s3.key = "services/atlantis.tfstate";
-            dns.atlantis = {
-              name = "atlantis";
-              tunnel = "scottylabs-infra-01";
-              comment = "Atlantis OpenTofu PR automation";
-            };
+  tofu.atlantis = {
+    imports = [ config.flake.modules.terranix.random ];
 
-            terraform.required_providers.forgejo = {
-              source = "svalabs/forgejo";
-              version = "~> 1.0";
-            };
-            terraform.required_providers.tls.source = "hashicorp/tls";
-            provider.forgejo = {
-              host = "\${var.forgejo_url}";
-              api_token = "\${var.forgejo_token}";
-            };
-            variable.forgejo_url = {
-              type = "string";
-              default = "https://git.cmu.dev";
-            };
-            variable.forgejo_token.sensitive = true;
-
-            resource.random_password.atlantis_webhook_secret = {
-              length = 64;
-              special = false;
-            };
-
-            resource.vault_kv_secret_v2.atlantis_webhook = {
-              mount = "secret";
-              name = "infra/atlantis";
-              data_json = "\${jsonencode({ GITEA_WEBHOOK_SECRET = random_password.atlantis_webhook_secret.result })}";
-            };
-
-            resource.keycloak_openid_client.atlantis = {
-              realm_id = "\${data.keycloak_realm.scottylabs.id}";
-              client_id = "atlantis";
-              name = "Atlantis";
-              enabled = true;
-              access_type = "CONFIDENTIAL";
-              standard_flow_enabled = true;
-              direct_access_grants_enabled = false;
-              valid_redirect_uris = [
-                "https://atlantis.scottylabs.org/auth/oauth2/scottylabs/authorization-code-callback"
-              ];
-            };
-
-            resource.keycloak_openid_group_membership_protocol_mapper.atlantis_groups = {
-              realm_id = "\${data.keycloak_realm.scottylabs.id}";
-              client_id = "\${keycloak_openid_client.atlantis.id}";
-              name = "groups";
-              claim_name = "groups";
-              full_path = true;
-            };
-
-            resource.random_password.atlantis_jwt = {
-              length = 64;
-              special = false;
-            };
-
-            resource.vault_kv_secret_v2.atlantis_oidc = {
-              mount = "secret";
-              name = "infra/atlantis-oidc";
-              data_json = "\${jsonencode({ CLIENT_SECRET = keycloak_openid_client.atlantis.client_secret })}";
-            };
-
-            resource.vault_kv_secret_v2.atlantis_jwt = {
-              mount = "secret";
-              name = "infra/atlantis-jwt";
-              data_json = "\${jsonencode({ SECRET = random_password.atlantis_jwt.result })}";
-            };
-
-            data.forgejo_repository =
-              lib.genAttrs repos (name: {
-                owner = "ScottyLabs";
-                inherit name;
-              })
-              // {
-                vendor = {
-                  owner = "ScottyLabs";
-                  name = "infrastructure-vendor";
-                };
-              };
-
-            resource.tls_private_key.atlantis_vendor.algorithm = "ED25519";
-
-            resource.forgejo_deploy_key.atlantis_vendor = {
-              repository_id = "\${data.forgejo_repository.vendor.id}";
-              title = "atlantis";
-              key = "\${trimspace(tls_private_key.atlantis_vendor.public_key_openssh)}";
-              read_only = true;
-            };
-
-            resource.vault_kv_secret_v2.atlantis_vendor_ssh = {
-              mount = "secret";
-              name = "infra/atlantis-vendor-ssh";
-              data_json = "\${jsonencode({ PRIVATE_KEY = tls_private_key.atlantis_vendor.private_key_openssh })}";
-            };
-
-            resource.forgejo_repository_webhook = lib.genAttrs repos (repo: {
-              repository_id = "\${data.forgejo_repository.${repo}.id}";
-              type = "forgejo";
-              config = {
-                url = "https://atlantis.scottylabs.org/events";
-                content_type = "json";
-                secret = "\${random_password.atlantis_webhook_secret.result}";
-              };
-              active = true;
-              events = [
-                "pull_request"
-                "pull_request_assign"
-                "pull_request_label"
-                "pull_request_milestone"
-                "pull_request_comment"
-                "pull_request_review_approved"
-                "pull_request_review_rejected"
-                "pull_request_review_comment"
-                "pull_request_sync"
-                "pull_request_review_request"
-              ];
-            });
-          }
-        ];
-      };
+    terraform.required_providers.forgejo = {
+      source = "svalabs/forgejo";
+      version = "~> 1.0";
     };
+    terraform.required_providers.tls.source = "hashicorp/tls";
+    provider.forgejo = {
+      host = "\${var.forgejo_url}";
+      api_token = "\${var.forgejo_token}";
+    };
+    variable.forgejo_url = {
+      type = "string";
+      default = "https://${git.FQDN}";
+    };
+    variable.forgejo_token.sensitive = true;
+
+    resource.random_password.atlantis_webhook_secret = {
+      length = 64;
+      special = false;
+    };
+
+    resource.vault_kv_secret_v2.atlantis_webhook = {
+      mount = "secret";
+      name = "infra/atlantis";
+      data_json = "\${jsonencode({ GITEA_WEBHOOK_SECRET = random_password.atlantis_webhook_secret.result })}";
+    };
+
+    data.forgejo_repository =
+      lib.genAttrs repos (name: {
+        owner = "ScottyLabs";
+        inherit name;
+      })
+      // {
+        vendor = {
+          owner = "ScottyLabs";
+          name = "infrastructure-vendor";
+        };
+      };
+
+    resource.tls_private_key.atlantis_vendor.algorithm = "ED25519";
+
+    resource.forgejo_deploy_key.atlantis_vendor = {
+      repository_id = "\${data.forgejo_repository.vendor.id}";
+      title = "atlantis";
+      key = "\${trimspace(tls_private_key.atlantis_vendor.public_key_openssh)}";
+      read_only = true;
+    };
+
+    resource.vault_kv_secret_v2.atlantis_vendor_ssh = {
+      mount = "secret";
+      name = "infra/atlantis-vendor-ssh";
+      data_json = "\${jsonencode({ PRIVATE_KEY = tls_private_key.atlantis_vendor.private_key_openssh })}";
+    };
+
+    resource.forgejo_repository_webhook = lib.genAttrs repos (repo: {
+      repository_id = "\${data.forgejo_repository.${repo}.id}";
+      type = "forgejo";
+      config = {
+        url = "https://atlantis.scottylabs.org/events";
+        content_type = "json";
+        secret = "\${random_password.atlantis_webhook_secret.result}";
+      };
+      active = true;
+      events = [
+        "pull_request"
+        "pull_request_assign"
+        "pull_request_label"
+        "pull_request_milestone"
+        "pull_request_comment"
+        "pull_request_review_approved"
+        "pull_request_review_rejected"
+        "pull_request_review_comment"
+        "pull_request_sync"
+        "pull_request_review_request"
+      ];
+    });
+  };
 }

@@ -1,15 +1,13 @@
 {
-  flake.modules.nixos.scottylabs-signage-01-firefox =
-    { pkgs, lib, ... }:
+  flake.modules.nixos.scottylabs-signage-01 =
+    { pkgs, ... }:
 
     {
       # Lord Linus Torvalds, please forgive me
-      nixpkgs.config.allowUnfreePredicate =
-        pkg:
-        builtins.elem (lib.getName pkg) [
-          "firefox-bin"
-          "firefox-bin-unwrapped"
-        ];
+      nixpkgs.config.allowUnfreePackages = [
+        "firefox-bin"
+        "firefox-bin-unwrapped"
+      ];
 
       # Force wayland
       environment.sessionVariables = {

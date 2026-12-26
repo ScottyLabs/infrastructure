@@ -1,6 +1,17 @@
-{ config, data, ... }:
+{ config, ... }:
+let
+  inherit (config.flake.dns.dev.cmu) knot ssh;
+in
 {
-  flake.modules.nixos.scottylabs-infra-01-snot =
+  flake.dns.dev.cmu.knot = {
+    HOST = "scottylabs-infra-01";
+    PROXY.port = 5555;
+    STATE = "snot";
+    COMMENT = "snot knot";
+    SECRETS.snot-webhook-secret.restartUnits = [ "snot.service" ];
+  };
+
+  flake.modules.nixos.scottylabs-infra-01 =
     {
       config,
       lib,
@@ -15,18 +26,16 @@
         enable = true;
         environmentFiles = [ config.sops.secrets.snot-webhook-secret.path ];
         settings = {
-          hostname = "knot.cmu.dev";
-          listen_addr = "127.0.0.1:${toString data.ports.snot}";
+          hostname = knot.FQDN;
+          listen_addr = knot.PROXY.address;
           owner_did = "did:plc:fvrytycduivujsvng7t4ihgk";
           plc_url = "https://plc.directory";
-          push_remote = "git@ssh.cmu.dev";
+          push_remote = "git@${ssh.FQDN}";
           users."did:plc:fvrytycduivujsvng7t4ihgk" = "scottylabs";
         };
       };
 
       scottylabs.backup.sqlite.snot = "/var/lib/snot/snot.db";
-
-      sops.secrets.snot-webhook-secret.restartUnits = [ "snot.service" ];
 
       # Read-only DB access, snot connects as its DynamicUser over the socket
       services.postgresql.ensureUsers = [ { name = "snot"; } ];
@@ -38,31 +47,5 @@
           ALTER DEFAULT PRIVILEGES FOR ROLE forgejo IN SCHEMA public GRANT SELECT ON TABLES TO snot;
         "
       '';
-
-      services.caddy.virtualHosts."knot.cmu.dev".extraConfig = ''
-        reverse_proxy 127.0.0.1:${toString data.ports.snot}
-      '';
-    };
-
-  perSystem =
-    { pkgs, ... }:
-    {
-      terranix.terranixConfigurations.snot = {
-        terraformWrapper.package = pkgs.opentofu;
-        modules = [
-          config.flake.modules.terranix.base
-          config.flake.modules.terranix.s3-state
-          {
-            terraform.backend.s3.key = "services/snot.tfstate";
-
-            dns.knot = {
-              name = "knot";
-              zone = "cmu.dev";
-              tunnel = "scottylabs-infra-01";
-              comment = "snot knot";
-            };
-          }
-        ];
-      };
     };
 }

@@ -1,5 +1,32 @@
 {
-  flake.modules.nixos.tailnet-client =
+  config,
+  lib,
+  tailnet,
+  ...
+}:
+let
+  inherit (config.flake.dns.org.scottylabs) headscale;
+  loginServer = "https://${headscale.FQDN}";
+in
+{
+  _module.args.tailnet.domain = "tail.scottylabs.org";
+
+  dns.node =
+    { config, ... }:
+    {
+      options.TAILNET = lib.mkOption {
+        type = lib.types.str;
+        readOnly = true;
+        default = "${config.SYSTEM.name}.${tailnet.domain}";
+        description = "MagicDNS name of the host";
+      };
+
+      config.SECRETS.headscale-authkey = lib.mkIf (config.SYSTEM != null && config.SYSTEM.isDarwin) {
+        file = "macs";
+      };
+    };
+
+  flake.modules.nixos.global =
     {
       config,
       pkgs,
@@ -12,7 +39,7 @@
         openFirewall = true;
         authKeyFile = "/run/credentials/tailscaled.service/HEADSCALE_AUTHKEY";
         extraUpFlags = [
-          "--login-server=https://headscale.scottylabs.org"
+          "--login-server=${loginServer}"
           "--hostname=${config.networking.hostName}"
         ];
       };
@@ -43,17 +70,15 @@
       };
     };
 
-  flake.modules.darwin.tailnet-client =
+  flake.modules.darwin.global =
     { config, ... }:
 
     {
-      sops.secrets.headscale-authkey.sopsFile = ../../secrets/macs.yaml;
-
       services.tailscale = {
         enable = true;
         authKeyFile = config.sops.secrets.headscale-authkey.path;
         extraUpFlags = [
-          "--login-server=https://headscale.scottylabs.org"
+          "--login-server=${loginServer}"
           "--hostname=${config.networking.hostName}"
         ];
       };

@@ -1,32 +1,51 @@
-{ config, data, ... }:
+{ config, ... }:
+let
+  inherit (config.flake.dns.edu.cmu.andrew) vault;
+  tenant = "e36ee38f-91b8-4dca-9b13-caa5360c9714";
+  clientId = "9a2a4503-9444-44c6-be68-92f1638286b7";
+in
 {
-  flake.modules.nixos.studentactivities-git-01-vaultwarden =
-    { config, ... }:
-
-    let
-      tenant = "e36ee38f-91b8-4dca-9b13-caa5360c9714";
-      clientId = "9a2a4503-9444-44c6-be68-92f1638286b7";
-    in
-    {
-      sops.secrets.vaultwarden-oidc.restartUnits = [
+  flake.dns.edu.cmu.andrew.vault = {
+    HOST = "studentactivities-git-01";
+    PROXY.port = 8222;
+    PROBE.path = "/alive";
+    SECRETS = {
+      vaultwarden-oidc.restartUnits = [
         "vaultwarden.service"
         "caddy.service"
       ];
-      sops.secrets.vaultwarden-sso-jwt.restartUnits = [ "caddy.service" ];
+      vaultwarden-sso-jwt.restartUnits = [ "caddy.service" ];
+    };
+    SSO = {
+      id = "vaultwarden";
+      protectedPaths = [ "/admin*" ];
+      group = "Admins.Vaultwarden.Apps";
+      provider = {
+        metadataUrl = "https://login.microsoftonline.com/${tenant}/v2.0/.well-known/openid-configuration";
+        inherit clientId;
+        clientSecret = "vaultwarden-oidc";
+        sessionKey = "vaultwarden-sso-jwt";
+      };
+    };
+  };
 
+  flake.modules.nixos.studentactivities-git-01 =
+    { config, ... }:
+
+    {
       services.vaultwarden = {
         enable = true;
         dbBackend = "postgresql";
 
         config = {
-          DOMAIN = "https://vault.andrew.cmu.edu";
+          DOMAIN = "https://${vault.FQDN}";
           SIGNUPS_ALLOWED = false;
           INVITATIONS_ALLOWED = true;
           SHOW_PASSWORD_HINT = false;
           LOG_LEVEL = "info";
           EXTENDED_LOGGING = true;
           ROCKET_ADDRESS = "127.0.0.1";
-          ROCKET_PORT = data.ports.vaultwarden;
+          ROCKET_PORT = vault.PROXY.port;
           IP_HEADER = "X-Forwarded-For";
 
           # CMU login through Entra
@@ -67,52 +86,21 @@
         serviceConfig.LoadCredential = [ "oidc:${config.sops.secrets.vaultwarden-oidc.path}" ];
       };
 
-      scottylabs.caddy.sso.sites.vaultwarden = {
-        domain = "vault.andrew.cmu.edu";
-        protectedPaths = [ "/admin*" ];
-        metadataUrl = "https://login.microsoftonline.com/${tenant}/v2.0/.well-known/openid-configuration";
-        inherit clientId;
-        group = "Admins.Vaultwarden.Apps";
-        secretFiles = {
-          oidc = config.sops.secrets.vaultwarden-oidc.path;
-          jwt = config.sops.secrets.vaultwarden-sso-jwt.path;
-        };
-      };
-
-      services.caddy = {
-        enable = true;
-        virtualHosts."vault.andrew.cmu.edu".extraConfig = ''
-          reverse_proxy 127.0.0.1:${toString data.ports.vaultwarden}
-        '';
-      };
-
       scottylabs.postgresql.databases = [ "vaultwarden" ];
     };
 
-  perSystem =
-    { pkgs, ... }:
-    {
-      terranix.terranixConfigurations.studentactivities-vaultwarden = {
-        terraformWrapper.package = pkgs.opentofu;
-        modules = [
-          config.flake.modules.terranix.base
-          config.flake.modules.terranix.s3-state
-          config.flake.modules.terranix.grouper
-          {
-            terraform.backend.s3.key = "services/studentactivities-vaultwarden.tfstate";
+  tofu.studentactivities-vaultwarden = {
+    imports = [ config.flake.modules.terranix.grouper ];
 
-            # Grants access to vault.andrew.cmu.edu's admin panel through Entra's groups claim
-            resource.grouper_group.admins.name = "Apps:Vaultwarden:Admins";
+    # Grants access to vault.andrew.cmu.edu's admin panel through Entra's groups claim
+    resource.grouper_group.admins.name = "Apps:Vaultwarden:Admins";
 
-            resource.grouper_group_members.admins = {
-              group = "\${grouper_group.admins.id}";
-              subjects.ldap = [
-                "apallati"
-                "meribyte"
-              ];
-            };
-          }
-        ];
-      };
+    resource.grouper_group_members.admins = {
+      group = "\${grouper_group.admins.id}";
+      subjects.ldap = [
+        "apallati"
+        "meribyte"
+      ];
     };
+  };
 }

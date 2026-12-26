@@ -1,6 +1,25 @@
-{ config, data, ... }:
+{ config, ... }:
+let
+  inherit (config.flake.dns.org.scottylabs) collar-broker;
+in
 {
-  flake.modules.nixos.scottylabs-infra-01-collar-broker =
+  flake.dns.org.scottylabs.collar-broker = {
+    HOST = "scottylabs-infra-01";
+    PROXY = {
+      port = 8094;
+      extraConfig = ''
+        transport http {
+          dial_timeout 5s
+          response_header_timeout 40s
+        }
+      '';
+    };
+    STATE = "collar-broker";
+    COMMENT = "Collar Forgejo token broker";
+    PROBE.status = 400;
+  };
+
+  flake.modules.nixos.scottylabs-infra-01 =
     {
       inputs,
       pkgs,
@@ -30,7 +49,7 @@
         serviceConfig = {
           ExecStart = "${
             inputs.collar.packages.${pkgs.stdenv.hostPlatform.system}.collar
-          }/bin/collar-broker --listen 127.0.0.1:${toString data.ports.collarBroker} --client-secret-file /run/credentials/collar-broker.service/client-secret";
+          }/bin/collar-broker --listen ${collar-broker.PROXY.address} --client-secret-file /run/credentials/collar-broker.service/client-secret";
           DynamicUser = true;
           NoNewPrivileges = true;
           PrivateTmp = true;
@@ -40,58 +59,31 @@
           RestartSec = 5;
         };
       };
-
-      services.caddy.virtualHosts."collar-broker.scottylabs.org".extraConfig = ''
-        reverse_proxy 127.0.0.1:${toString data.ports.collarBroker} {
-          transport http {
-            dial_timeout 5s
-            response_header_timeout 40s
-          }
-        }
-      '';
     };
 
-  perSystem =
-    { pkgs, ... }:
-    {
-      terranix.terranixConfigurations.collar-broker = {
-        terraformWrapper.package = pkgs.opentofu;
-        modules = [
-          config.flake.modules.terranix.base
-          config.flake.modules.terranix.s3-state
-          config.flake.modules.terranix.keycloak
-          {
-            terraform.backend.s3.key = "services/collar-broker.tfstate";
+  tofu.collar-broker = {
+    imports = [ config.flake.modules.terranix.keycloak ];
 
-            dns.collar-broker = {
-              name = "collar-broker";
-              tunnel = "scottylabs-infra-01";
-              comment = "Collar Forgejo token broker";
-            };
-
-            resource.keycloak_openid_client.collar_broker = {
-              realm_id = "\${data.keycloak_realm.scottylabs.id}";
-              client_id = "collar-broker";
-              name = "Collar Forgejo token broker";
-              access_type = "CONFIDENTIAL";
-              standard_flow_enabled = false;
-              direct_access_grants_enabled = false;
-              service_accounts_enabled = false;
-              valid_redirect_uris = [ ];
-              web_origins = [ ];
-              extra_config = {
-                "external.token.enabled" = "true";
-                "external.token.idp" = "cmu-dev";
-              };
-            };
-
-            resource.vault_kv_secret_v2.collar_broker = {
-              mount = "secret";
-              name = "infra/collar-broker";
-              data_json = "\${jsonencode({ CLIENT_SECRET = keycloak_openid_client.collar_broker.client_secret })}";
-            };
-          }
-        ];
+    resource.keycloak_openid_client.collar_broker = {
+      realm_id = "\${data.keycloak_realm.scottylabs.id}";
+      client_id = "collar-broker";
+      name = "Collar Forgejo token broker";
+      access_type = "CONFIDENTIAL";
+      standard_flow_enabled = false;
+      direct_access_grants_enabled = false;
+      service_accounts_enabled = false;
+      valid_redirect_uris = [ ];
+      web_origins = [ ];
+      extra_config = {
+        "external.token.enabled" = "true";
+        "external.token.idp" = "cmu-dev";
       };
     };
+
+    resource.vault_kv_secret_v2.collar_broker = {
+      mount = "secret";
+      name = "infra/collar-broker";
+      data_json = "\${jsonencode({ CLIENT_SECRET = keycloak_openid_client.collar_broker.client_secret })}";
+    };
+  };
 }

@@ -1,39 +1,40 @@
-{ data, grafana, ... }:
+{ config, grafana, ... }:
+let
+  inherit (config.flake.dns.org.scottylabs) uptime;
+in
 {
-  flake.modules.nixos.scottylabs-infra-01-uptime-kuma =
-    {
-      config,
-      lib,
-      ...
-    }:
+  flake.dns.org.scottylabs.uptime = {
+    HOST = "scottylabs-infra-01";
+    PROXY = {
+      port = 3001;
+      anubis = true;
+    };
+    STATE = "observability";
+    COMMENT = "Uptime Kuma public status page";
+    PROBE.status = 302;
+    METRICS.uptime-kuma.basic_auth = {
+      username = "prometheus";
+      password_file = "/run/credentials/prometheus.service/uptimekuma";
+    };
+  };
 
-    let
-      cfg = config.scottylabs.uptime-kuma;
-    in
-    {
-      options.scottylabs.uptime-kuma = {
-        enable = lib.mkEnableOption "Uptime Kuma uptime monitor and status page";
+  flake.modules.nixos.scottylabs-infra-01 =
+    { config, ... }:
 
-        domain = lib.mkOption {
-          type = lib.types.str;
-          default = "uptime.scottylabs.org";
-          description = "Public domain for the Uptime Kuma web UI and status pages.";
+    {
+      services.uptime-kuma = {
+        enable = true;
+        settings = {
+          HOST = "127.0.0.1";
+          PORT = toString uptime.PROXY.port;
         };
       };
 
-      config = lib.mkIf cfg.enable {
-        services.uptime-kuma = {
-          enable = true;
-          settings = {
-            HOST = "127.0.0.1";
-            PORT = toString data.ports.uptimeKuma;
-          };
-        };
+      scottylabs.backup.sqlite.uptime-kuma = "${config.services.uptime-kuma.settings.DATA_DIR}kuma.db";
 
-        scottylabs.backup.sqlite.uptime-kuma = "${config.services.uptime-kuma.settings.DATA_DIR}kuma.db";
-
-        services.caddy.virtualHosts.${cfg.domain}.anubis.upstream =
-          "http://127.0.0.1:${toString data.ports.uptimeKuma}";
+      systemd.services.prometheus.vault.infraSecrets.uptimekuma = {
+        path = "uptime-kuma-metrics";
+        key = "API_KEY";
       };
     };
 

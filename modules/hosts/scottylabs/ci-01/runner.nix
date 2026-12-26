@@ -1,6 +1,13 @@
-{ data, ... }:
+{ config, ... }:
+let
+  inherit (config.flake.dns.dev.cmu) git;
+in
 {
-  flake.modules.nixos.scottylabs-ci-01-runner =
+  flake.dns.org.scottylabs.ci-01.SECRETS.forgejo-runner-token = {
+    restartUnits = [ "forgejo-runner-scottylabs.service" ];
+  };
+
+  flake.modules.nixos.scottylabs-ci-01 =
     {
       config,
       lib,
@@ -9,12 +16,6 @@
     }:
 
     {
-      sops.secrets.forgejo-runner-token = {
-        restartUnits = [ "forgejo-runner-scottylabs.service" ];
-        mode = "0400";
-        owner = "root";
-      };
-
       nix.settings = {
         # leave RAM for 16 concurrent ci jobs
         max-jobs = 8;
@@ -44,10 +45,10 @@
           };
           cache = {
             enabled = true;
-            port = data.ports.runnerCache;
+            port = 8088;
           };
           server.connections.default = {
-            url = "https://git.cmu.dev/";
+            url = "https://${git.FQDN}/";
             uuid = "dc946ee1-89f4-423f-a713-5c50a91fa9ad";
           };
         };

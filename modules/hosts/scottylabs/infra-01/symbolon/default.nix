@@ -1,10 +1,20 @@
 { config, grafana, ... }:
 let
-  terrierRealm = "https://idp.scottylabs.org/realms/terrier";
+  inherit (config.flake.dns.build.terrier) auth;
+  inherit (config.flake.dns.org.scottylabs) idp;
+  terrierRealm = "https://${idp.FQDN}/realms/terrier";
 in
 {
-  flake.modules.nixos.scottylabs-infra-01-symbolon =
-    { config, inputs, ... }:
+  flake.dns.build.terrier.auth = {
+    HOST = "scottylabs-infra-01";
+    PROXY.port = 8443;
+    STATE = "symbolon";
+    COMMENT = "Symbolon SAML gateway";
+    PROBE.path = "/saml/metadata";
+  };
+
+  flake.modules.nixos.scottylabs-infra-01 =
+    { inputs, ... }:
 
     {
       imports = [
@@ -13,8 +23,9 @@ in
 
       services.symbolon = {
         enable = true;
-        baseUrl = "https://auth.terrier.build";
-        entityId = "https://auth.terrier.build/saml/idp";
+        inherit (auth.PROXY) port;
+        baseUrl = "https://${auth.FQDN}";
+        entityId = "https://${auth.FQDN}/saml/idp";
         idpCertFile = ./idp.pem;
         mdqBaseUrl = "https://mdq.incommon.org";
         federationCertFile = ./inc-md-cert-mdq.pem;
@@ -32,10 +43,6 @@ in
         path = "symbolon";
         key = "IDP_KEY";
       };
-
-      services.caddy.virtualHosts."auth.terrier.build".extraConfig = ''
-        reverse_proxy 127.0.0.1:${toString config.services.symbolon.port}
-      '';
     };
 
   scottylabs.observability.alerts.rules = [
@@ -76,25 +83,4 @@ in
       };
     }
   ];
-
-  perSystem =
-    { pkgs, ... }:
-    {
-      terranix.terranixConfigurations.symbolon = {
-        terraformWrapper.package = pkgs.opentofu;
-        modules = [
-          config.flake.modules.terranix.base
-          config.flake.modules.terranix.s3-state
-          {
-            terraform.backend.s3.key = "services/symbolon.tfstate";
-            dns.auth = {
-              zone = "terrier.build";
-              name = "auth";
-              tunnel = "scottylabs-infra-01";
-              comment = "Symbolon SAML gateway";
-            };
-          }
-        ];
-      };
-    };
 }

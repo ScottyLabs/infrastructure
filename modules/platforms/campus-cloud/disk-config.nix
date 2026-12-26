@@ -1,5 +1,5 @@
 {
-  flake.modules.nixos.campus-cloud-disk =
+  flake.modules.nixos.campus-cloud =
     { lib, ... }:
     {
       disko.devices = {

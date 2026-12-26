@@ -1,5 +1,5 @@
 {
-  data,
+  config,
   inputs,
   lib,
   ...
@@ -7,6 +7,7 @@
 let
   sshUser = "nix-builder";
   clientKey = lib.fileContents ./nix-builder.pub;
+  inherit (config.dns) hosts;
 in
 {
   # A Mac that builds aarch64-darwin for infra-01 (nixbot)
@@ -38,18 +39,13 @@ in
     { config, lib, ... }:
 
     let
-      builders = lib.filterAttrs (
-        _: host: host.config.users.users ? ${sshUser}
-      ) inputs.self.darwinConfigurations;
-      fqdn = host: "${host.config.networking.hostName}.${host.config.scottylabs.domain}";
+      builders = lib.mapAttrs (id: _: hosts.${id}) (
+        lib.filterAttrs (_: system: system.config.users.users ? ${sshUser}) inputs.self.darwinConfigurations
+      );
     in
     {
-      sops.secrets.darwin-builder-ssh-key = {
-        mode = "0400";
-      };
-
       nix.buildMachines = lib.mapAttrsToList (_: host: {
-        hostName = fqdn host;
+        hostName = host.FQDN;
         inherit sshUser;
         protocol = "ssh-ng";
         system = "aarch64-darwin";
@@ -62,12 +58,11 @@ in
 
       programs.ssh = {
         knownHosts = lib.mapAttrs (_: host: {
-          hostNames = [ (fqdn host) ];
-          publicKeyFile =
-            data.hosts.${host.config.scottylabs.organization}.${host.config.networking.hostName}.ssh;
+          hostNames = [ host.FQDN ];
+          publicKeyFile = host.SSH;
         }) builders;
         extraConfig = lib.concatMapStrings (host: ''
-          Host ${fqdn host}
+          Host ${host.FQDN}
             # Don't hold a build slot waiting on a darwin builder
             ConnectTimeout 5
             IdentityFile ${config.sops.secrets.darwin-builder-ssh-key.path}

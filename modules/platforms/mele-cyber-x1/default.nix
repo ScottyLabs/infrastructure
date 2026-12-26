@@ -3,10 +3,7 @@
   flake.modules.nixos.mele-cyber-x1 =
     { ... }:
     {
-      imports = [
-        config.flake.modules.nixos.mele-cyber-x1-disk
-        config.flake.modules.nixos.zram-swap
-      ];
+      imports = [ config.flake.modules.nixos.zram-swap ];
 
       # Use grub instead of systemd-boot default
       boot.loader.grub = {

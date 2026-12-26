@@ -1,5 +1,5 @@
 {
-  flake.modules.nixos.scottylabs-signage-01-reboot = {
+  flake.modules.nixos.scottylabs-signage-01 = {
     systemd.services.daily-reboot = {
       description = "Daily scheduled reboot";
       serviceConfig = {

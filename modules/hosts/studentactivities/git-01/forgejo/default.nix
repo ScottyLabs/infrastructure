@@ -1,6 +1,28 @@
-{ config, data, ... }:
+{ config, ... }:
+let
+  inherit (config.flake.dns.edu.cmu.andrew) git;
+  inherit (config.flake.dns.org.scottylabs) s3;
+in
 {
-  flake.modules.nixos.studentactivities-git-01-forgejo =
+  flake.dns.edu.cmu.andrew.git = {
+    HOST = "studentactivities-git-01";
+    PROXY = {
+      port = 3002;
+      anubis = true;
+    };
+    PROBE.path = "/api/healthz";
+    METRICS.forgejo = { };
+    SECRETS = {
+      forgejo-signing-key = {
+        path = "/var/lib/forgejo/.ssh/signing";
+        owner = "forgejo";
+        group = "forgejo";
+      };
+      forgejo-oidc.restartUnits = [ "forgejo.service" ];
+    };
+  };
+
+  flake.modules.nixos.studentactivities-git-01 =
     {
       config,
       inputs,
@@ -11,8 +33,7 @@
 
     let
       inherit (config.services.forgejo) stateDir;
-      signingKeyPriv = "${stateDir}/.ssh/signing";
-      signingKeyPub = "${signingKeyPriv}.pub";
+      signingKeyPub = "${config.sops.secrets.forgejo-signing-key.path}.pub";
       indexDir = "${stateDir}/data/indexers";
       forgejo = lib.getExe config.services.forgejo.package;
       tenant = "e36ee38f-91b8-4dca-9b13-caa5360c9714";
@@ -30,7 +51,7 @@
           interval = "*-*-* 04,16:31:00";
           # Not compressed, so restic can deduplicate and compress dumps itself
           type = "tar";
-          age = data.retention.forgejoDumps.h;
+          age = "12h";
           # Garage data has its own backup
           extraArgs = [
             "--skip-lfs-data"
@@ -51,14 +72,14 @@
           DEFAULT.APP_NAME = "CMU Git";
 
           server = {
-            DOMAIN = "git.andrew.cmu.edu";
-            ROOT_URL = "https://git.andrew.cmu.edu/";
+            DOMAIN = git.FQDN;
+            ROOT_URL = "https://${git.FQDN}/";
             # Metrics for infra-01's Prometheus over the tailnet
             HTTP_ADDR = "0.0.0.0";
-            HTTP_PORT = data.ports.forgejo.http;
+            HTTP_PORT = git.PROXY.port;
             # git SSH over the host sshd on port 22
             SSH_PORT = 22;
-            SSH_DOMAIN = "git.andrew.cmu.edu";
+            SSH_DOMAIN = git.FQDN;
           };
 
           repository = {
@@ -141,7 +162,7 @@
           # blob storage on ScottyLabs' Garage over S3
           storage = {
             STORAGE_TYPE = "minio";
-            MINIO_ENDPOINT = "s3.scottylabs.org";
+            MINIO_ENDPOINT = s3.FQDN;
             MINIO_USE_SSL = true;
             MINIO_BUCKET = "studentactivities-forgejo";
             MINIO_BUCKET_LOOKUP = "path";
@@ -155,16 +176,6 @@
           metrics.ENABLED = true;
         };
       };
-
-      # Instance signing key private half
-      sops.secrets.forgejo-signing-key = {
-        path = signingKeyPriv;
-        owner = "forgejo";
-        group = "forgejo";
-        mode = "0400";
-      };
-
-      sops.secrets.forgejo-oidc.restartUnits = [ "forgejo.service" ];
 
       systemd.tmpfiles.rules = [
         "d ${stateDir}/.ssh 0700 forgejo forgejo -"
@@ -257,77 +268,61 @@
         '';
       };
 
-      services.caddy = {
-        enable = true;
-        virtualHosts."git.andrew.cmu.edu" = {
-          anubis.upstream = "http://127.0.0.1:${toString data.ports.forgejo.http}";
-          extraConfig = ''
-            @metrics path /metrics
-            handle @metrics {
-              respond 404
-            }
+      services.caddy.virtualHosts.${git.FQDN}.extraConfig = ''
+        @metrics path /metrics
+        handle @metrics {
+          respond 404
+        }
 
-            @actions path /api/actions/*
-            handle @actions {
-              reverse_proxy 127.0.0.1:${toString data.ports.forgejo.http}
-            }
-          '';
-        };
-      };
+        @actions path /api/actions/*
+        handle @actions {
+          reverse_proxy ${git.PROXY.address}
+        }
+      '';
 
       scottylabs.postgresql.databases = [ "forgejo" ];
     };
 
   # Backed up by infra-01
-  flake.modules.nixos.scottylabs-infra-01-garage.scottylabs.backup.garage.studentactivities-forgejo.exclude =
+  flake.modules.nixos.scottylabs-infra-01.scottylabs.backup.garage.studentactivities-forgejo.exclude =
     [
       "repo-archive/**"
       "actions_log/**"
     ];
 
-  perSystem =
-    { pkgs, ... }:
-    {
-      terranix.terranixConfigurations.studentactivities-forgejo = {
-        terraformWrapper.package = pkgs.opentofu;
-        modules = [
-          config.flake.modules.terranix.base
-          config.flake.modules.terranix.s3-state
-          config.flake.modules.terranix.garage
-          config.flake.modules.terranix.grouper
-          {
-            terraform.backend.s3.key = "services/studentactivities-forgejo.tfstate";
+  tofu.studentactivities-forgejo = {
+    imports = with config.flake.modules.terranix; [
+      garage
+      grouper
+    ];
 
-            # Grants site admin on git.andrew.cmu.edu through Entra's groups claim
-            resource.grouper_group.admins.name = "Apps:Forgejo:Admins";
+    # Grants site admin on git.andrew.cmu.edu through Entra's groups claim
+    resource.grouper_group.admins.name = "Apps:Forgejo:Admins";
 
-            resource.grouper_group_members.admins = {
-              group = "\${grouper_group.admins.id}";
-              subjects.ldap = [
-                "apallati"
-                "meribyte"
-              ];
-            };
-
-            resource.garage_bucket.storage.global_alias = "studentactivities-forgejo";
-
-            resource.garage_key.storage.name = "studentactivities-forgejo";
-
-            resource.garage_bucket_permission.storage = {
-              access_key_id = "\${garage_key.storage.id}";
-              bucket_id = "\${garage_bucket.storage.id}";
-              read = true;
-              write = true;
-              owner = false;
-            };
-
-            resource.vault_kv_secret_v2.storage = {
-              mount = "secret";
-              name = "infra/studentactivities-forgejo-storage";
-              data_json = "\${jsonencode({ MINIO_ACCESS_KEY_ID = garage_key.storage.id, MINIO_SECRET_ACCESS_KEY = garage_key.storage.secret_access_key })}";
-            };
-          }
-        ];
-      };
+    resource.grouper_group_members.admins = {
+      group = "\${grouper_group.admins.id}";
+      subjects.ldap = [
+        "apallati"
+        "meribyte"
+      ];
     };
+
+    resource.garage_bucket.storage.global_alias = "studentactivities-forgejo";
+
+    resource.garage_key.storage.name = "studentactivities-forgejo";
+
+    resource.garage_bucket_permission.storage = {
+      access_key_id = "\${garage_key.storage.id}";
+      bucket_id = "\${garage_bucket.storage.id}";
+      read = true;
+      write = true;
+      owner = false;
+    };
+
+    resource.vault_kv_secret_v2.storage = {
+      mount = "secret";
+      name = "infra/studentactivities-forgejo-storage";
+      data_json = "\${jsonencode({ MINIO_ACCESS_KEY_ID = garage_key.storage.id, MINIO_SECRET_ACCESS_KEY = garage_key.storage.secret_access_key })}";
+    };
+  };
 }

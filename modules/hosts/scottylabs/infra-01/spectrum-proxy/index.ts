@@ -1,6 +1,6 @@
 interface Env {
   INFRA_01: Fetcher;
-  // spectrumProxy.apps.<name>.target, a PROXY protocol listener on infra-01
+  // SPECTRUM.target of the served name, a PROXY protocol listener on infra-01
   TARGET: string;
 }
 

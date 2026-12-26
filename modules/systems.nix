@@ -1,6 +1,5 @@
 {
   config,
-  data,
   inputs,
   lib,
   ...
@@ -8,31 +7,17 @@
 let
   nixos = config.flake.modules.nixos;
   darwin = config.flake.modules.darwin;
+  inherit (config.dns) hosts;
 
-  allHosts = lib.concatMapAttrs (
-    org:
-    lib.mapAttrs' (
-      name: host:
-      lib.nameValuePair "${org}-${name}" (
-        host
-        // {
-          inherit org name;
-          fqdn = "${name}.${host.domain}";
-        }
-      )
-    )
-  ) data.hosts;
-
-  isDarwin = host: lib.hasSuffix "-darwin" host.system;
-  nixosHosts = lib.filterAttrs (_: host: !isDarwin host) allHosts;
-  darwinHosts = lib.filterAttrs (_: isDarwin) allHosts;
+  isDarwin = host: host.SYSTEM.isDarwin;
+  nixosHosts = lib.filterAttrs (_: host: !isDarwin host) hosts;
+  darwinHosts = lib.filterAttrs (_: isDarwin) hosts;
 
   specialArgs = { inherit inputs; };
 
   identity = host: {
-    networking.hostName = host.name;
-    scottylabs.organization = host.org;
-    scottylabs.domain = host.domain;
+    networking.hostName = host.SYSTEM.name;
+    _module.args = { inherit host; };
   };
 
   modulesFor = id: host: [
@@ -50,10 +35,10 @@ let
   sshUser = "deploy";
 
   sshOptionsFor =
-    config:
-    lib.optionals (config.scottylabs.bastion != null) [
+    host:
+    lib.optionals (host.SYSTEM.bastion != null) [
       "-J"
-      "${sshUser}@${config.scottylabs.bastion}"
+      "${sshUser}@${hosts.${host.SYSTEM.bastion}.FQDN}"
     ];
 
   configurationFor =
@@ -67,7 +52,7 @@ let
   effectPkgs = inputs.nixpkgs.legacyPackages.x86_64-linux;
   effects = inputs.nixbot.lib.effects { pkgs = effectPkgs; };
   knownHosts = effectPkgs.writeText "known_hosts" (
-    lib.concatLines (lib.mapAttrsToList (_: host: "${host.fqdn} ${lib.fileContents host.ssh}") allHosts)
+    lib.concatLines (lib.mapAttrsToList (_: host: "${host.FQDN} ${lib.fileContents host.SSH}") hosts)
   );
 
   # copies a host's system to it and switches to it
@@ -77,8 +62,8 @@ let
       inherit (configurationFor id host) config;
       inherit (config.system.build) toplevel;
       ssh = {
-        destination = "${sshUser}@${host.fqdn}";
-        sshOptions = lib.concatStringsSep " " (sshOptionsFor config);
+        destination = "${sshUser}@${host.FQDN}";
+        sshOptions = lib.concatStringsSep " " (sshOptionsFor host);
       };
       common = {
         name = "deploy-${id}";
@@ -89,7 +74,7 @@ let
           map (other: [
             "default"
             other
-          ]) (lib.attrNames (removeAttrs allHosts [ id ]))
+          ]) (lib.attrNames (removeAttrs hosts [ id ]))
         );
         secretsMap.ssh = "deploy-ssh";
         userSetupScript = ''
@@ -119,7 +104,7 @@ in
   flake.nixosConfigurations = lib.mapAttrs (
     id: host:
     inputs.nixpkgs.lib.nixosSystem {
-      inherit (host) system;
+      system = host.SYSTEM.platform;
       inherit specialArgs;
       modules = modulesFor id host;
     }
@@ -141,27 +126,27 @@ in
       id: host:
       let
         configuration = configurationFor id host;
-        inherit (inputs.deploy-rs.lib.${host.system}) activate;
+        inherit (inputs.deploy-rs.lib.${host.SYSTEM.platform}) activate;
       in
       {
-        hostname = host.fqdn;
-        sshOpts = sshOptionsFor configuration.config;
+        hostname = host.FQDN;
+        sshOpts = sshOptionsFor host;
         remoteBuild = isDarwin host;
         profiles.system.path =
           if isDarwin host then activate.darwin configuration else activate.nixos configuration;
       }
-    ) allHosts;
+    ) hosts;
   };
 
   # auto-deployed by nixbot
   flake.herculesCI = _: {
-    onPush.default.outputs.effects = lib.mapAttrs deployEffect allHosts;
+    onPush.default.outputs.effects = lib.mapAttrs deployEffect hosts;
   };
 
   # makes PRs build every host before merging
   flake.checks = lib.zipAttrsWith (_: lib.mergeAttrsList) (
     lib.mapAttrsToList (id: host: {
-      ${host.system}.${id} = (configurationFor id host).config.system.build.toplevel;
-    }) allHosts
+      ${host.SYSTEM.platform}.${id} = (configurationFor id host).config.system.build.toplevel;
+    }) hosts
   );
 }

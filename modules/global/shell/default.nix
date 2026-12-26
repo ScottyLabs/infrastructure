@@ -1,4 +1,9 @@
-{ config, data, ... }:
+{
+  config,
+  data,
+  inputs,
+  ...
+}:
 let
   hm = config.flake.modules.homeManager.shell;
 
@@ -6,10 +11,12 @@ let
   nixbotKey = ./nixbot-deploy.pub;
 in
 {
-  flake.modules.nixos.shell =
+  flake.modules.nixos.global =
     { lib, ... }:
 
     {
+      imports = [ inputs.home-manager.nixosModules.home-manager ];
+
       users.users =
         (builtins.mapAttrs (_: user: {
           isNormalUser = true;
@@ -48,9 +55,11 @@ in
       home-manager.users = lib.genAttrs (builtins.attrNames data.users) (_: hm);
     };
 
-  flake.modules.darwin.shell =
+  flake.modules.darwin.global =
     { config, ... }:
     {
+      imports = [ inputs.home-manager.darwinModules.home-manager ];
+
       # deploy account deploy-rs and nixbot connect as
       users.knownUsers = [ "deploy" ];
       users.users.deploy = {

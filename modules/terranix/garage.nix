@@ -1,4 +1,7 @@
-{ data, ... }:
+{ config, ... }:
+let
+  inherit (config.flake.dns.org.scottylabs) garage;
+in
 {
   flake.modules.terranix.garage = {
     terraform.required_providers.garage = {
@@ -9,7 +12,7 @@
     variable.garage_admin_token.sensitive = true;
 
     provider.garage = {
-      endpoint = "http://127.0.0.1:${toString data.ports.garage.admin}";
+      endpoint = "http://${garage.PROXY.address}";
       token = "\${var.garage_admin_token}";
     };
   };

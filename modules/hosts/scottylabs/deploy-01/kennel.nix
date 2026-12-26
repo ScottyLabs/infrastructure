@@ -1,38 +1,57 @@
 {
   config,
-  data,
   grafana,
   ...
 }:
+let
+  inherit (config.dns) zones;
+  inherit (config.flake.dns.org.scottylabs) kennel secrets;
+in
 {
-  flake.modules.nixos.scottylabs-deploy-01-kennel =
-    { config, inputs, ... }:
+  flake.dns.org.scottylabs.kennel = {
+    HOST = "scottylabs-deploy-01";
+    STATE = "kennel";
+    COMMENT = "Kennel deployment platform";
+    PROBE.path = "/metrics";
+    METRICS.kennel.scheme = "https";
+    SECRETS = {
+      kennel = {
+        owner = "kennel";
+        group = "kennel";
+        mode = "0440";
+        restartUnits = [ "kennel.service" ];
+      };
+      kennel-webhook-secret = {
+        owner = "kennel";
+        group = "kennel";
+        restartUnits = [ "kennel.service" ];
+      };
+      kennel-forgejo-token = {
+        owner = "kennel";
+        group = "kennel";
+        restartUnits = [ "kennel.service" ];
+      };
+    };
+  };
+
+  flake.dns.net.scottylabs."*" = {
+    HOST = "scottylabs-deploy-01";
+    STATE = "kennel";
+    COMMENT = "Kennel deployment platform wildcard";
+  };
+
+  flake.modules.nixos.scottylabs-deploy-01 =
+    {
+      config,
+      host,
+      inputs,
+      ...
+    }:
 
     {
       imports = [
         inputs.kennel.nixosModules.default
       ];
-
-      sops.secrets.kennel = {
-        restartUnits = [ "kennel.service" ];
-        owner = "kennel";
-        group = "kennel";
-        mode = "0440";
-      };
-
-      sops.secrets.kennel-webhook-secret = {
-        restartUnits = [ "kennel.service" ];
-        owner = "kennel";
-        group = "kennel";
-        mode = "0400";
-      };
-
-      sops.secrets.kennel-forgejo-token = {
-        restartUnits = [ "kennel.service" ];
-        owner = "kennel";
-        group = "kennel";
-        mode = "0400";
-      };
 
       scottylabs.backup = {
         sqlite.kennel = "/var/lib/kennel/kennel.db";
@@ -46,7 +65,7 @@
         webhookSecretFile = config.sops.secrets.kennel-webhook-secret.path;
         nixbotTokenFile = "/run/credentials/kennel.service/nixbot-token";
         environmentFile = config.sops.secrets.kennel.path;
-        api.port = data.ports.kennel;
+        api.port = 3001;
 
         # Published for ricochet's return_to allowlist (services.ricochet.allowedHostsFile)
         customDomainsFile = "/run/kennel/custom-domains";
@@ -54,8 +73,8 @@
         domains = {
           ephemeral = "scottylabs.net";
           cloudflare = {
-            tunnelId = "1ce95b80-2f68-4136-b3ac-b7e2eab6b4ef";
-            inherit (data) zones;
+            tunnelId = host.TUNNEL.id;
+            inherit zones;
           };
         };
 
@@ -65,12 +84,12 @@
         resources.garage = {
           enable = true;
           # Public S3 endpoint clients presign against
-          s3Endpoint = "https://s3.kennel.scottylabs.org";
+          s3Endpoint = "https://${kennel.s3.FQDN}";
         };
 
         secrets = {
           enable = true;
-          vaultEndpoint = "openbao://secrets.scottylabs.org/secret?auth=approle";
+          vaultEndpoint = "openbao://${secrets.FQDN}/secret?auth=approle";
         };
 
         forgejo.apiTokenFile = config.sops.secrets.kennel-forgejo-token.path;
@@ -165,7 +184,7 @@
               };
               targets = [
                 (grafana.target {
-                  expr = "count(systemd_unit_state{name=~\"kennel-.*\\\\.service\",state=\"failed\"} == 1) or vector(0)";
+                  expr = "count(node_systemd_unit_state{name=~\"kennel-.*\\\\.service\",state=\"failed\"} == 1) or vector(0)";
                 })
               ];
               defaults = {
@@ -244,7 +263,7 @@
               };
               targets = [
                 (grafana.target {
-                  expr = "topk(20, systemd_unit_start_time_seconds{name=~\"kennel-.*\\\\.service\"})";
+                  expr = "topk(20, node_systemd_unit_start_time_seconds{name=~\"kennel-.*\\\\.service\"})";
                   format = "table";
                   instant = true;
                 })
@@ -288,7 +307,7 @@
               };
               targets = [
                 (grafana.target {
-                  expr = "topk(10, systemd_service_restart_total{name=~\"kennel-.*\\\\.service\"})";
+                  expr = "topk(10, node_systemd_service_restart_total{name=~\"kennel-.*\\\\.service\"})";
                   legend = "{{name}}";
                 })
               ];
@@ -307,7 +326,7 @@
               };
               targets = [
                 (grafana.target {
-                  expr = "systemd_unit_state{name=~\"kennel-.*\\\\.service\",state=\"failed\"} == 1";
+                  expr = "node_systemd_unit_state{name=~\"kennel-.*\\\\.service\",state=\"failed\"} == 1";
                   format = "table";
                   instant = true;
                 })
@@ -378,7 +397,7 @@
               };
               targets = [
                 (grafana.target {
-                  expr = "systemd_unit_tasks_current{name=~\"kennel-.*\\\\.service\"}";
+                  expr = "node_systemd_unit_tasks_current{name=~\"kennel-.*\\\\.service\"}";
                   legend = "{{name}}";
                 })
               ];
@@ -397,7 +416,7 @@
           name = "kennel";
           uid = "infra-kennel-deploy-failed";
           title = "Kennel deployment failed";
-          expr = "systemd_unit_state{name=~\"kennel-.*\\\\.service\",state=\"failed\"} == bool 1";
+          expr = "node_systemd_unit_state{name=~\"kennel-.*\\\\.service\",state=\"failed\"} == bool 1";
           severity = "critical";
           summary = "{{ $labels.name }} on {{ $labels.instance }} is in failed state";
           duration = "5m";
@@ -417,68 +436,38 @@
     ];
   };
 
-  perSystem =
-    { pkgs, ... }:
-    {
-      terranix.terranixConfigurations.kennel = {
-        terraformWrapper.package = pkgs.opentofu;
-        modules = [
-          config.flake.modules.terranix.base
-          config.flake.modules.terranix.s3-state
-          {
-            terraform.backend.s3.key = "services/kennel.tfstate";
-            dns = {
-              kennel = {
-                name = "kennel";
-                tunnel = "scottylabs-deploy-01";
-                comment = "Kennel deployment platform";
-              };
-              "s3.kennel" = {
-                name = "s3.kennel";
-                tunnel = "scottylabs-deploy-01";
-                comment = "Kennel per-deployment garage S3 API";
-              };
-              "*" = {
-                name = "*";
-                zone = "scottylabs.net";
-                tunnel = "scottylabs-deploy-01";
-                comment = "Kennel deployment platform wildcard";
-              };
-            };
-            resource.vault_policy.kennel = {
-              name = "kennel";
-              policy = ''
-                path "secret/data/secretspec/+/+/*" {
-                  capabilities = ["read"]
-                }
+  tofu.kennel = {
+    resource.vault_policy.kennel = {
+      name = "kennel";
+      policy = ''
+        path "secret/data/secretspec/+/+/*" {
+          capabilities = ["read"]
+        }
 
-                path "secret/metadata/secretspec/+/+/*" {
-                  capabilities = ["list", "read"]
-                }
+        path "secret/metadata/secretspec/+/+/*" {
+          capabilities = ["list", "read"]
+        }
 
-                # Project specs reach shared cache credentials by ref
-                path "secret/data/shared/*" {
-                  capabilities = ["read"]
-                }
+        # Project specs reach shared cache credentials by ref
+        path "secret/data/shared/*" {
+          capabilities = ["read"]
+        }
 
-                path "secret/metadata/shared/*" {
-                  capabilities = ["list", "read"]
-                }
-              '';
-            };
-
-            resource.vault_approle_auth_backend_role.kennel = {
-              backend = "approle";
-              role_name = "kennel";
-              token_policies = [ "\${vault_policy.kennel.name}" ];
-              token_ttl = 3600;
-              token_max_ttl = 86400;
-              secret_id_ttl = 0;
-            };
-
-            output.kennel_approle_role_id.value = "\${vault_approle_auth_backend_role.kennel.role_id}";
-          }
-        ];
-      };
+        path "secret/metadata/shared/*" {
+          capabilities = ["list", "read"]
+        }
+      '';
     };
+
+    resource.vault_approle_auth_backend_role.kennel = {
+      backend = "approle";
+      role_name = "kennel";
+      token_policies = [ "\${vault_policy.kennel.name}" ];
+      token_ttl = 3600;
+      token_max_ttl = 86400;
+      secret_id_ttl = 0;
+    };
+
+    output.kennel_approle_role_id.value = "\${vault_approle_auth_backend_role.kennel.role_id}";
+  };
 }

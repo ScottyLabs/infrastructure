@@ -1,5 +1,5 @@
 {
-  flake.modules.nixos.raspberry-pi-3-disk =
+  flake.modules.nixos.raspberry-pi-3 =
     { lib, ... }:
     {
       disko.devices = {
