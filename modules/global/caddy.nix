@@ -8,8 +8,8 @@ let
   inherit (config.dns) zones;
   sites = lib.filter (node: node.PROXY != null) config.dns.nodes;
 
-  # Caddy's own endpoint also serves its admin API
-  metricsPort = 2020;
+  # Kennel uses Caddy's first server, sorted by address
+  metricsPort = 9180;
   anubisMetricsPort = PROXY: PROXY.port + 10000;
 in
 {
@@ -178,6 +178,7 @@ in
           # Only allowed over Tailscale
           extraConfig = ''
             http://:${toString metricsPort} {
+              # Caddy's own endpoint also serves its admin API
               metrics /metrics
             }
           '';
@@ -186,24 +187,17 @@ in
               metrics {
                 per_host
               }
-
-              servers :${toString metricsPort} {
-                name metrics
-              }
-
-              servers :443 {
-                # Kennel adds its routes to srv0
-                name srv0
-                ${lib.optionalString (host.TUNNEL != null) ''
-                  # Real client IP for requests tunneled through Cloudflare
-                  trusted_proxies static 127.0.0.1/32 ::1/128
-                  client_ip_headers Cf-Connecting-Ip
-                ''}
-              }
             ''
             # Certificates for domains outside Cloudflare use the default HTTP-01 and TLS-ALPN challenges
             (lib.mkIf config.scottylabs.caddy.dnsChallenge ''
               acme_dns cloudflare {env.CF_DNS_API_TOKEN}
+            '')
+            # Real client IP for requests tunneled through Cloudflare
+            (lib.mkIf (host.TUNNEL != null) ''
+              servers {
+                trusted_proxies static 127.0.0.1/32 ::1/128
+                client_ip_headers Cf-Connecting-Ip
+              }
             '')
           ];
         };

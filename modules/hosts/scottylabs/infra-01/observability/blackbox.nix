@@ -11,7 +11,7 @@ let
 
   port = 9115;
   # Serves Kennel's custom domains to Prometheus
-  domainsPort = 2021;
+  domainsPort = 9181;
   sites = lib.filter (node: node.PROBE != null) config.dns.nodes;
 
   target =
@@ -139,12 +139,6 @@ in
       file = config.services.kennel.customDomainsFile;
     in
     {
-      services.caddy.globalConfig = ''
-        servers :${toString domainsPort} {
-          name custom-domains
-        }
-      '';
-
       # Only allowed over Tailscale
       services.caddy.extraConfig = ''
         http://:${toString domainsPort} {
