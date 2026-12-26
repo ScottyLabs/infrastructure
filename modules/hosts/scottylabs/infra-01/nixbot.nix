@@ -340,12 +340,12 @@ in
             };
             targets = [
               (grafana.target {
-                expr = "nixbot_upload_queue_depth";
-                legend = "{{uploader}}";
+                expr = "sum(nixbot_upload_queue_depth) or vector(0)";
+                legend = "waiting";
               })
               (grafana.target {
-                expr = "nixbot_upload_queue_retrying";
-                legend = "{{uploader}} retrying";
+                expr = "sum(nixbot_upload_queue_retrying) or vector(0)";
+                legend = "retrying";
               })
             ];
             defaults.unit = "short";
