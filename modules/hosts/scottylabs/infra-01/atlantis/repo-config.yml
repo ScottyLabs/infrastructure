@@ -149,6 +149,9 @@ workflows:
         - run: tofu init -input=false
         - run: tofu state rm $(printf '%s' $COMMENT_ARGS | sed 's/,/ /g' | tr -d '\\')
 
+team_authz:
+  command: atlantis-permissions
+
 metrics:
   prometheus:
     endpoint: /metrics

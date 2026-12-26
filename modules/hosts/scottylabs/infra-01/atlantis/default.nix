@@ -1,5 +1,6 @@
 {
   config,
+  data,
   grafana,
   inputs,
   lib,
@@ -68,6 +69,8 @@ in
 
       plugins = import ./_providers.nix { inherit pkgs forgejoProvider; };
 
+      registeredUsers = lib.mapAttrsToList (_: user: user.forgejo) data.users;
+
       cmuvpn = pkgs.callPackage "${inputs.cmuvpn}/nix/package.nix" { };
 
       googlegroupsSession = pkgs.writeShellApplication {
@@ -100,10 +103,26 @@ in
         enable = true;
         # TODO: https://github.com/runatlantis/atlantis/pull/6715
         package = pkgs.atlantis.overrideAttrs (old: {
-          patches = (old.patches or [ ]) ++ [ ./comment-namespace.patch ];
+          patches = (old.patches or [ ]) ++ [
+            ./comment-namespace.patch
+            ./gitea-permissions.patch
+          ];
         });
         environmentFile = config.sops.secrets.atlantis.path;
         extraPackages = [
+          (pkgs.writeShellApplication {
+            name = "atlantis-permissions";
+            text = ''
+              case "$1" in
+                plan | unlock | version | cancel) echo pass ;;
+                *)
+                  case "$USER_NAME" in
+                    ${lib.concatStringsSep " | " registeredUsers}) echo pass ;;
+                  esac
+                  ;;
+              esac
+            '';
+          })
           (pkgs.writeShellApplication {
             name = "configure-atlantis-autoplan";
             runtimeInputs = [

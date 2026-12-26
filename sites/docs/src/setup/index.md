@@ -14,12 +14,13 @@ You need:
 
 Run the commands in these guides from the repository root, inside `nix develop`. The dev shell provides an OpenSSH that can generate `mldsa44-ed25519` keys, along with `age` and `sops` for secrets, `bao` for OpenBao, and the repository's `update-sops-config`.
 
-If you don't have a user entry yet, add one to [data/users.nix](https://git.cmu.dev/ScottyLabs/infrastructure/src/branch/main/data/users.nix) with your Andrew ID, pointing at your SSH public key and your age recipient:
+If you don't have a user entry yet, add one to [data/users.nix](https://git.cmu.dev/ScottyLabs/infrastructure/src/branch/main/data/users.nix) with your Andrew ID, your SSH public key, your age recipient, and your [git.cmu.dev](https://git.cmu.dev) username:
 
 ```nix
 andrewid = {
   ssh = ./user-keys/andrewid.mldsa44-ed25519.pub;
   age = ./user-keys/andrewid.age.pub;
+  forgejo = "username";
 };
 ```
 

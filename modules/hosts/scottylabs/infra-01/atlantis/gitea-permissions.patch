@@ -1,0 +1,26 @@
+--- a/server/controllers/events/events_controller.go
++++ b/server/controllers/events/events_controller.go
+@@ -394,6 +394,11 @@
+ 	}
+ 	e.Logger.Debug("Successfully unmarshaled Gitea comment event")
+ 
++	if event.Action != "created" {
++		e.respond(w, logging.Debug, http.StatusOK, "Ignoring comment event since action was not created %s=%s", giteaRequestIDHeader, reqID)
++		return
++	}
++
+ 	baseRepo, user, pullNum, _ := e.Parser.ParseGiteaIssueCommentEvent(event)
+ 	// Since we're lacking headRepo and maybePull details, we'll pass nil
+ 	// This follows the same approach as the GitHub client for handling comment events without full PR details
+--- a/server/events/vcs/gitea/client.go
++++ b/server/events/vcs/gitea/client.go
+@@ -562,8 +562,7 @@
+ 
+ // GetTeamNamesForUser returns the names of the teams or groups that the user belongs to (in the organization the repository belongs to).
+ func (c *Client) GetTeamNamesForUser(_ logging.SimpleLogging, _ models.Repo, _ models.User) ([]string, error) {
+-	// TODO: implement
+-	return nil, errors.New("GetTeamNamesForUser not (yet) implemented for Gitea client")
++	return nil, nil
+ }
+ 
+ // GetFileContent a repository file content from VCS (which support fetch a single file from repository)
