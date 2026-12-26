@@ -1,17 +1,12 @@
 [workspace]
 resolver = "2"
-members = [
-  "crates/governance-cli",
-  "crates/governance-core",
-  "crates/governance-schema",
-  "crates/governance-tfgen",
-]
+members = ["crates/*"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
-repository = "https://git.cmu.dev/ScottyLabs/governance"
+repository = "https://git.cmu.dev/ScottyLabs/infrastructure"
 
 [workspace.dependencies]
 governance-schema = { path = "crates/governance-schema" }
