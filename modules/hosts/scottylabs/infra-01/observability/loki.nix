@@ -1,102 +1,82 @@
-{ data, ... }:
+{ config, telemetry, ... }:
+let
+  inherit (config.flake.dns.org.scottylabs) s3;
+  bucket = "loki-chunks";
+  retention = "${toString (telemetry.logRetentionDays * 24)}h";
+in
 {
-  flake.modules.nixos.scottylabs-infra-01-loki =
-    {
-      config,
-      lib,
-      ...
-    }:
+  flake.dns.org.scottylabs.infra-01.METRICS.loki.port = telemetry.lokiPort;
 
-    let
-      cfg = config.scottylabs.loki;
-      retention = data.retention.logs.h;
-    in
-    {
-      options.scottylabs.loki = {
-        enable = lib.mkEnableOption "Loki log aggregator";
+  flake.modules.nixos.scottylabs-infra-01 = {
+    scottylabs.backup.garage.${bucket}.enable = false;
 
-        bucket = lib.mkOption {
-          type = lib.types.str;
-          default = "loki-chunks";
+    services.loki = {
+      enable = true;
+      configuration = {
+        auth_enabled = false;
+
+        server = {
+          http_listen_port = telemetry.lokiPort;
+          grpc_listen_port = 9095;
         };
 
-        s3Endpoint = lib.mkOption {
-          type = lib.types.str;
-          default = "http://127.0.0.1:${toString data.ports.garage.s3}";
+        common = {
+          instance_addr = "127.0.0.1";
+          path_prefix = "/var/lib/loki";
+          replication_factor = 1;
+          ring.kvstore.store = "inmemory";
         };
-      };
 
-      config = lib.mkIf cfg.enable {
-        scottylabs.backup.garage.${cfg.bucket}.enable = false;
-
-        services.loki = {
-          enable = true;
-          configuration = {
-            auth_enabled = false;
-
-            server = {
-              http_listen_port = data.ports.loki.http;
-              grpc_listen_port = data.ports.loki.grpc;
+        schema_config.configs = [
+          {
+            from = "2026-01-01";
+            store = "tsdb";
+            object_store = "s3";
+            schema = "v13";
+            index = {
+              prefix = "index_";
+              period = "24h";
             };
+          }
+        ];
 
-            common = {
-              instance_addr = "127.0.0.1";
-              path_prefix = "/var/lib/loki";
-              replication_factor = 1;
-              ring.kvstore.store = "inmemory";
-            };
-
-            schema_config.configs = [
-              {
-                from = "2026-01-01";
-                store = "tsdb";
-                object_store = "s3";
-                schema = "v13";
-                index = {
-                  prefix = "index_";
-                  period = "24h";
-                };
-              }
-            ];
-
-            storage_config = {
-              tsdb_shipper = {
-                active_index_directory = "/var/lib/loki/tsdb-active";
-                cache_location = "/var/lib/loki/tsdb-cache";
-              };
-              aws = {
-                endpoint = cfg.s3Endpoint;
-                bucketnames = cfg.bucket;
-                region = "us-east-1";
-                access_key_id = "\${LOKI_S3_ACCESS_KEY_ID}";
-                secret_access_key = "\${LOKI_S3_SECRET_ACCESS_KEY}";
-                s3forcepathstyle = true;
-                insecure = lib.hasPrefix "http://" cfg.s3Endpoint;
-              };
-            };
-
-            compactor = {
-              working_directory = "/var/lib/loki/compactor";
-              retention_enabled = true;
-              retention_delete_delay = "2h";
-              delete_request_store = "s3";
-            };
-
-            limits_config = {
-              retention_period = retention;
-              max_query_length = retention;
-              reject_old_samples = true;
-              reject_old_samples_max_age = data.retention.logIngestion.h;
-              ingestion_rate_mb = 16;
-              ingestion_burst_size_mb = 32;
-              allow_structured_metadata = true;
-            };
-
-            analytics.reporting_enabled = false;
+        storage_config = {
+          tsdb_shipper = {
+            active_index_directory = "/var/lib/loki/tsdb-active";
+            cache_location = "/var/lib/loki/tsdb-cache";
           };
-
-          extraFlags = [ "-config.expand-env=true" ];
+          aws = {
+            endpoint = "http://${s3.PROXY.address}";
+            bucketnames = bucket;
+            region = "us-east-1";
+            access_key_id = "\${LOKI_S3_ACCESS_KEY_ID}";
+            secret_access_key = "\${LOKI_S3_SECRET_ACCESS_KEY}";
+            s3forcepathstyle = true;
+            insecure = true;
+          };
         };
+
+        compactor = {
+          working_directory = "/var/lib/loki/compactor";
+          retention_enabled = true;
+          retention_delete_delay = "2h";
+          delete_request_store = "s3";
+        };
+
+        limits_config = {
+          retention_period = retention;
+          max_query_length = retention;
+          reject_old_samples = true;
+          reject_old_samples_max_age = telemetry.logMaxAge;
+          ingestion_rate_mb = 16;
+          ingestion_burst_size_mb = 32;
+          allow_structured_metadata = true;
+        };
+
+        analytics.reporting_enabled = false;
       };
+
+      extraFlags = [ "-config.expand-env=true" ];
     };
+  };
 }

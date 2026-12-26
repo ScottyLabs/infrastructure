@@ -1,21 +1,25 @@
-{ data, ... }:
+{ lib, telemetry, ... }:
+let
+  metricsPort = 8888;
+in
 {
-  flake.modules.nixos.otel-collector =
+  dns.node =
+    { config, ... }:
     {
-      config,
-      lib,
-      pkgs,
-      ...
-    }:
+      config.METRICS = lib.mkIf (config.SYSTEM != null && !config.SYSTEM.isDarwin) {
+        otel-collector.port = metricsPort;
+      };
+    };
+
+  flake.modules.nixos.global =
+    { pkgs, ... }:
 
     let
-      cfg = config.scottylabs.otelCollector;
-
       collectorConfig = pkgs.writeText "otel-collector.yaml" (
         builtins.toJSON {
           receivers.otlp.protocols = {
-            grpc.endpoint = "127.0.0.1:${toString data.ports.otelCollector.otlpGrpc}";
-            http.endpoint = "127.0.0.1:${toString data.ports.otelCollector.otlpHttp}";
+            grpc.endpoint = "127.0.0.1:4317";
+            http.endpoint = "127.0.0.1:4318";
           };
 
           processors = {
@@ -29,14 +33,27 @@
 
           exporters = {
             "otlphttp/tempo" = {
-              endpoint = "http://${cfg.upstreamHost}:${toString data.ports.tempo.otlpHttp}";
+              endpoint = "http://${telemetry.host}:${toString telemetry.otlpPort}";
               tls.insecure = true;
             };
             "otlphttp/loki" = {
-              endpoint = "http://${cfg.upstreamHost}:${toString data.ports.loki.http}/otlp";
+              endpoint = "http://${telemetry.host}:${toString telemetry.lokiPort}/otlp";
               tls.insecure = true;
             };
           };
+
+          service.telemetry.metrics.readers = [
+            {
+              pull.exporter.prometheus = {
+                # Only allowed over Tailscale
+                host = "0.0.0.0";
+                port = metricsPort;
+                without_scope_info = true;
+                without_type_suffix = true;
+                without_units = true;
+              };
+            }
+          ];
 
           service.pipelines = {
             traces = {
@@ -60,21 +77,9 @@
       );
     in
     {
-      options.scottylabs.otelCollector = {
-        enable = lib.mkEnableOption "Per-host OpenTelemetry Collector";
-
-        upstreamHost = lib.mkOption {
-          type = lib.types.str;
-          default = "infra-01";
-          description = "Host running Tempo and Loki, resolved over tailscale MagicDNS.";
-        };
-      };
-
-      config = lib.mkIf cfg.enable {
-        services.opentelemetry-collector = {
-          enable = true;
-          configFile = collectorConfig;
-        };
+      services.opentelemetry-collector = {
+        enable = true;
+        configFile = collectorConfig;
       };
     };
 }

@@ -1,16 +1,20 @@
-{ data, ... }:
+{ lib, telemetry, ... }:
+let
+  port = 12345;
+in
 {
-  flake.modules.nixos.alloy =
+  dns.node =
+    { config, ... }:
     {
-      config,
-      lib,
-      pkgs,
-      ...
-    }:
+      config.METRICS = lib.mkIf (config.SYSTEM != null && !config.SYSTEM.isDarwin) {
+        alloy = { inherit port; };
+      };
+    };
+
+  flake.modules.nixos.global =
+    { config, pkgs, ... }:
 
     let
-      cfg = config.scottylabs.alloy;
-
       configText = pkgs.writeText "scottylabs.alloy.in" ''
         loki.relabel "journal" {
           forward_to = []
@@ -59,7 +63,7 @@
 
         loki.source.journal "default" {
           forward_to    = [loki.process.journal.receiver]
-          max_age       = "${data.retention.journalCatchUp.h}"
+          max_age       = "${telemetry.journalMaxAge}"
           relabel_rules = loki.relabel.journal.rules
           labels        = {
             job  = "systemd-journal",
@@ -92,7 +96,7 @@
 
         loki.write "default" {
           endpoint {
-            url = "${cfg.lokiUrl}"
+            url = "http://${telemetry.host}:${toString telemetry.lokiPort}/loki/api/v1/push"
           }
         }
       '';
@@ -105,20 +109,11 @@
           '';
     in
     {
-      options.scottylabs.alloy = {
-        enable = lib.mkEnableOption "Grafana Alloy journald log shipper";
-
-        lokiUrl = lib.mkOption {
-          type = lib.types.str;
-          default = "http://infra-01:${toString data.ports.loki.http}/loki/api/v1/push";
-        };
-      };
-
-      config = lib.mkIf cfg.enable {
-        services.alloy = {
-          enable = true;
-          configPath = alloyConfig;
-        };
+      services.alloy = {
+        enable = true;
+        configPath = alloyConfig;
+        # Only allowed over Tailscale
+        extraFlags = [ "--server.http.listen-addr=0.0.0.0:${toString port}" ];
       };
     };
 }

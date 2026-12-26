@@ -55,11 +55,16 @@ let
         defaults ? null,
         options ? null,
         transformations ? null,
+        datasource ? ds,
       }:
       {
-        inherit type title targets;
+        inherit
+          type
+          title
+          targets
+          datasource
+          ;
         gridPos = pos;
-        datasource = ds;
       }
       // lib.optionalAttrs (defaults != null) { fieldConfig = { inherit defaults; }; }
       // lib.optionalAttrs (options != null) { inherit options; }
@@ -307,5 +312,21 @@ in
       policies = namedItems;
     };
   };
-  config._module.args.grafana = grafana;
+  config._module.args = {
+    inherit grafana;
+
+    telemetry = {
+      # Runs Loki and Tempo
+      host = "infra-01";
+      lokiPort = 3101;
+      # Tempo's OTLP receiver
+      otlpPort = 4328;
+      # Loki logs, Keycloak audit and admin events
+      logRetentionDays = 180;
+      # Loki rejects older log lines
+      logMaxAge = "168h";
+      # Must stay within logMaxAge
+      journalMaxAge = "12h";
+    };
+  };
 }

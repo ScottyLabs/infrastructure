@@ -1,103 +1,87 @@
-{ data, ... }:
+{ config, telemetry, ... }:
+let
+  inherit (config.flake.dns.org.scottylabs) s3;
+  port = 3200;
+  bucket = "tempo-traces";
+in
 {
-  flake.modules.nixos.scottylabs-infra-01-tempo =
-    {
-      config,
-      lib,
-      ...
-    }:
+  flake.dns.org.scottylabs.infra-01.METRICS.tempo = { inherit port; };
 
-    let
-      cfg = config.scottylabs.tempo;
-    in
-    {
-      options.scottylabs.tempo = {
-        enable = lib.mkEnableOption "Tempo distributed tracing backend";
+  flake.modules.nixos.scottylabs-infra-01 =
+    { lib, ... }:
 
-        bucket = lib.mkOption {
-          type = lib.types.str;
-          default = "tempo-traces";
+    {
+      scottylabs.backup.garage.${bucket}.enable = false;
+
+      services.tempo = {
+        enable = true;
+        settings = {
+          server = {
+            http_listen_port = port;
+            grpc_listen_port = 9096;
+          };
+
+          distributor.receivers.otlp.protocols = {
+            grpc.endpoint = "0.0.0.0:4327";
+            http.endpoint = "0.0.0.0:${toString telemetry.otlpPort}";
+          };
+
+          storage.trace = {
+            backend = "s3";
+            s3 = {
+              endpoint = s3.PROXY.address;
+              inherit bucket;
+              forcepathstyle = true;
+              insecure = true;
+              access_key = "\${TEMPO_S3_ACCESS_KEY}";
+              secret_key = "\${TEMPO_S3_SECRET_KEY}";
+            };
+            wal.path = "/var/lib/tempo/wal";
+            local.path = "/var/lib/tempo/blocks";
+          };
+
+          live_store = {
+            wal.path = "/var/lib/tempo/live-store/traces";
+            shutdown_marker_dir = "/var/lib/tempo/live-store/shutdown-marker";
+          };
+
+          backend_scheduler.local_work_path = "/var/lib/tempo/backend-scheduler";
+
+          overrides.defaults.compaction.block_retention = "336h";
+
+          usage_report.reporting_enabled = false;
         };
 
-        s3Endpoint = lib.mkOption {
-          type = lib.types.str;
-          default = "http://127.0.0.1:${toString data.ports.garage.s3}";
-        };
+        extraFlags = [ "-config.expand-env=true" ];
       };
 
-      config = lib.mkIf cfg.enable {
-        scottylabs.backup.garage.${cfg.bucket}.enable = false;
+      users.users.tempo = {
+        isSystemUser = true;
+        group = "tempo";
+      };
+      users.groups.tempo = { };
 
-        services.tempo = {
-          enable = true;
-          settings = {
-            server = {
-              http_listen_port = data.ports.tempo.http;
-              grpc_listen_port = data.ports.tempo.grpc;
-            };
+      systemd.services.tempo = {
+        after = [
+          "network-online.target"
+          "caddy.service"
+          "garage.service"
+        ];
+        wants = [
+          "network-online.target"
+          "caddy.service"
+          "garage.service"
+        ];
 
-            distributor.receivers.otlp.protocols = {
-              grpc.endpoint = "0.0.0.0:${toString data.ports.tempo.otlpGrpc}";
-              http.endpoint = "0.0.0.0:${toString data.ports.tempo.otlpHttp}";
-            };
+        # Keep retrying if the S3 backend is not reachable yet at boot
+        startLimitIntervalSec = 0;
 
-            storage.trace = {
-              backend = "s3";
-              s3 = {
-                endpoint = lib.last (lib.splitString "://" cfg.s3Endpoint);
-                inherit (cfg) bucket;
-                forcepathstyle = true;
-                insecure = lib.hasPrefix "http://" cfg.s3Endpoint;
-                access_key = "\${TEMPO_S3_ACCESS_KEY}";
-                secret_key = "\${TEMPO_S3_SECRET_KEY}";
-              };
-              wal.path = "/var/lib/tempo/wal";
-              local.path = "/var/lib/tempo/blocks";
-            };
-
-            live_store = {
-              wal.path = "/var/lib/tempo/live-store/traces";
-              shutdown_marker_dir = "/var/lib/tempo/live-store/shutdown-marker";
-            };
-
-            backend_scheduler.local_work_path = "/var/lib/tempo/backend-scheduler";
-
-            overrides.defaults.compaction.block_retention = data.retention.traces.h;
-
-            usage_report.reporting_enabled = false;
-          };
-
-          extraFlags = [ "-config.expand-env=true" ];
-        };
-
-        users.users.tempo = {
-          isSystemUser = true;
-          group = "tempo";
-        };
-        users.groups.tempo = { };
-
-        systemd.services.tempo = {
-          after = [
-            "network-online.target"
-            "caddy.service"
-            "garage.service"
-          ];
-          wants = [
-            "network-online.target"
-            "caddy.service"
-            "garage.service"
-          ];
-
-          # Keep retrying if the S3 backend is not reachable yet at boot
-          startLimitIntervalSec = 0;
-
-          serviceConfig = {
-            DynamicUser = lib.mkForce false;
-            User = lib.mkForce "tempo";
-            Group = lib.mkForce "tempo";
-            Restart = lib.mkForce "always";
-            RestartSec = "10s";
-          };
+        serviceConfig = {
+          DynamicUser = lib.mkForce false;
+          User = lib.mkForce "tempo";
+          Group = lib.mkForce "tempo";
+          Restart = lib.mkForce "always";
+          RestartSec = "10s";
         };
       };
     };
