@@ -111,7 +111,7 @@ in
         name = "garage";
         uid = "infra-garage-unhealthy";
         title = "Garage unhealthy";
-        expr = "garage_cluster_healthy == bool 0";
+        expr = "cluster_healthy == bool 0";
         severity = "critical";
         summary = "Garage on {{ $labels.instance }} reports its cluster as unhealthy";
         duration = "5m";
@@ -135,7 +135,7 @@ in
             };
             targets = [
               (grafana.target {
-                expr = "garage_cluster_healthy";
+                expr = "cluster_healthy";
                 legend = "{{instance}}";
               })
             ];
