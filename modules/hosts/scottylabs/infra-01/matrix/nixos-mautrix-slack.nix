@@ -1,5 +1,5 @@
 {
-  flake.modules.nixos.scottylabs-infra-01-nixos-mautrix-slack =
+  flake.modules.nixos.scottylabs-infra-01 =
     {
       lib,
       config,
@@ -8,18 +8,22 @@
     }:
     let
       cfg = config.services.mautrix-slack;
-      inherit (cfg) dataDir;
+      dataDir = "/var/lib/mautrix-slack";
       format = pkgs.formats.yaml { };
 
       registrationFile = "${dataDir}/slack-registration.yaml";
       settingsFile = "${dataDir}/config.yaml";
       settingsFileUnformatted = format.generate "slack-config-unsubstituted.yaml" cfg.settings;
       default_token = "This value is generated when generating the registration";
+
+      dependencies = [
+        "network-online.target"
+        "mautrix-slack-registration.service"
+        config.services.matrix-synapse.serviceUnit
+      ];
     in
     {
       options.services.mautrix-slack = {
-        enable = lib.mkEnableOption "Mautrix-Slack, a Matrix-Slack puppeting bridge";
-
         package = lib.mkPackageOption pkgs "mautrix-slack" { };
 
         settings = lib.mkOption {
@@ -31,50 +35,14 @@
           '';
         };
 
-        registerToSynapse = lib.mkOption {
-          type = lib.types.bool;
-          default = config.services.matrix-synapse.enable;
-          defaultText = lib.literalExpression "config.services.matrix-synapse.enable";
-          description = "Register the bridge appservice with Synapse.";
-        };
-
-        dataDir = lib.mkOption {
-          type = lib.types.path;
-          default = "/var/lib/mautrix-slack";
-          defaultText = "/var/lib/mautrix-slack";
-          description = "Directory for bridge config and database.";
-        };
-
         environmentFile = lib.mkOption {
           type = lib.types.nullOr lib.types.path;
           default = null;
           description = "Environment file for secrets substituted into config via envsubst.";
         };
-
-        serviceUnit = lib.mkOption {
-          type = lib.types.str;
-          readOnly = true;
-          default = "mautrix-slack.service";
-        };
-
-        registrationServiceUnit = lib.mkOption {
-          type = lib.types.str;
-          readOnly = true;
-          default = "mautrix-slack-registration.service";
-        };
-
-        serviceDependencies = lib.mkOption {
-          type = lib.types.listOf lib.types.str;
-          default = [
-            cfg.registrationServiceUnit
-          ]
-          ++ lib.optional config.services.matrix-synapse.enable config.services.matrix-synapse.serviceUnit
-          ++ lib.optional config.services.matrix-conduit.enable "matrix-conduit.service"
-          ++ lib.optional config.services.dendrite.enable "dendrite.service";
-        };
       };
 
-      config = lib.mkIf cfg.enable {
+      config = {
         assertions = [
           {
             assertion =
@@ -100,26 +68,24 @@
           members = lib.optional config.services.matrix-synapse.enable "matrix-synapse";
         };
 
-        services.matrix-synapse = lib.mkIf cfg.registerToSynapse {
-          settings.app_service_config_files = [ registrationFile ];
-        };
+        services.matrix-synapse.settings.app_service_config_files = [ registrationFile ];
 
         # o+x so synapse reaches the registration file via its group
         systemd.tmpfiles.rules = [
-          "d ${cfg.dataDir} 771 mautrix-slack mautrix-slack -"
+          "d ${dataDir} 771 mautrix-slack mautrix-slack -"
         ];
 
         systemd.services = {
-          matrix-synapse = lib.mkIf cfg.registerToSynapse {
+          matrix-synapse = {
             serviceConfig.SupplementaryGroups = [ "mautrix-slack-registration" ];
-            wants = [ cfg.registrationServiceUnit ];
-            after = [ cfg.registrationServiceUnit ];
+            wants = [ "mautrix-slack-registration.service" ];
+            after = [ "mautrix-slack-registration.service" ];
           };
 
           mautrix-slack-registration = {
             description = "Mautrix-Slack registration generation service";
-            wantedBy = lib.mkIf cfg.registerToSynapse [ "multi-user.target" ];
-            before = lib.mkIf cfg.registerToSynapse [ "matrix-synapse.service" ];
+            wantedBy = [ "multi-user.target" ];
+            before = [ "matrix-synapse.service" ];
 
             path = [
               pkgs.yq
@@ -197,8 +163,8 @@
           mautrix-slack = {
             description = "Mautrix-Slack, a Matrix-Slack puppeting bridge";
             wantedBy = [ "multi-user.target" ];
-            wants = [ "network-online.target" ] ++ cfg.serviceDependencies;
-            after = [ "network-online.target" ] ++ cfg.serviceDependencies;
+            wants = dependencies;
+            after = dependencies;
 
             serviceConfig = {
               Type = "simple";
@@ -226,7 +192,7 @@
               SystemCallArchitectures = "native";
               SystemCallErrorNumber = "EPERM";
               SystemCallFilter = "@system-service";
-              ReadWritePaths = [ cfg.dataDir ];
+              ReadWritePaths = [ dataDir ];
             };
 
             restartTriggers = [ settingsFileUnformatted ];

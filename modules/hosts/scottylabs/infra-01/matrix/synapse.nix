@@ -1,110 +1,92 @@
-{ data, grafana, ... }:
+{ config, grafana, ... }:
+let
+  inherit (config.flake.dns.org) doggylabs;
+  inherit (doggylabs) matrix;
+  metricsPort = 9008;
+in
 {
-  flake.modules.nixos.scottylabs-infra-01-synapse =
+  flake.dns.org.doggylabs.matrix.METRICS.synapse = {
+    port = metricsPort;
+    path = "/_synapse/metrics";
+  };
+
+  flake.modules.nixos.scottylabs-infra-01 =
+    { config, pkgs, ... }:
+
     {
-      config,
-      lib,
-      pkgs,
-      ...
-    }:
+      scottylabs.backup.paths.synapse.paths = [
+        config.services.matrix-synapse.settings.signing_key_path
+      ];
 
-    let
-      cfg = config.scottylabs.matrix;
-    in
-    {
-      options.scottylabs.matrix.synapse = {
-        registrationSecretFile = lib.mkOption {
-          type = lib.types.path;
-          description = "Path to a file containing the registration shared secret.";
-        };
+      nixpkgs.config.permittedInsecurePackages = [
+        "olm-3.2.16"
+      ];
 
-        extraConfigFile = lib.mkOption {
-          type = lib.types.path;
-          description = "Path to an extra YAML config file merged into synapse (e.g. double-puppet bridge secret).";
-        };
+      services.matrix-synapse = {
+        enable = true;
+        plugins = [ pkgs.matrix-synapse-plugins.matrix-synapse-shared-secret-auth ];
+        extraConfigFiles = [ config.sops.secrets.double-puppet.path ];
+        settings = {
+          server_name = doggylabs.FQDN;
+          public_baseurl = "https://${matrix.FQDN}";
 
-        maxUploadSize = lib.mkOption {
-          type = lib.types.str;
-          default = "100M";
-        };
-      };
-
-      config = lib.mkIf cfg.enable {
-        scottylabs.backup.paths.synapse.paths = [
-          config.services.matrix-synapse.settings.signing_key_path
-        ];
-
-        nixpkgs.config.permittedInsecurePackages = [
-          "olm-3.2.16"
-        ];
-
-        services.matrix-synapse = {
-          enable = true;
-          plugins = [ pkgs.matrix-synapse-plugins.matrix-synapse-shared-secret-auth ];
-          extraConfigFiles = [ cfg.synapse.extraConfigFile ];
-          settings = {
-            server_name = cfg.domain;
-            public_baseurl = "https://${cfg.matrixDomain}";
-
-            rc_joins.local = {
-              per_second = 50;
-              burst_count = 200;
-            };
-
-            listeners = [
-              {
-                port = data.ports.synapse.http;
-                bind_addresses = [ "127.0.0.1" ];
-                type = "http";
-                tls = false;
-                x_forwarded = true;
-                resources = [
-                  {
-                    names = [ "client" ];
-                    compress = true;
-                  }
-                ];
-              }
-              {
-                port = data.ports.synapse.metrics;
-                bind_addresses = [ "127.0.0.1" ];
-                type = "metrics";
-                tls = false;
-              }
-            ];
-
-            database = {
-              name = "psycopg2";
-              allow_unsafe_locale = true;
-              args = {
-                host = "/run/postgresql";
-                database = "matrix-synapse";
-                user = "matrix-synapse";
-              };
-            };
-
-            max_upload_size = cfg.synapse.maxUploadSize;
-            url_preview_enabled = false;
-            enable_registration = true;
-            enable_registration_without_verification = true;
-            enable_metrics = true;
-            registration_shared_secret_path = cfg.synapse.registrationSecretFile;
-
-            federation_domain_whitelist = [ ];
-            trusted_key_servers = [ ];
-            media_retention.local_media_lifetime = data.retention.matrixMedia.d;
+          rc_joins.local = {
+            per_second = 50;
+            burst_count = 200;
           };
+
+          listeners = [
+            {
+              inherit (matrix.PROXY) port;
+              bind_addresses = [ "127.0.0.1" ];
+              type = "http";
+              tls = false;
+              x_forwarded = true;
+              resources = [
+                {
+                  names = [ "client" ];
+                  compress = true;
+                }
+              ];
+            }
+            {
+              port = metricsPort;
+              bind_addresses = [ "127.0.0.1" ];
+              type = "metrics";
+              tls = false;
+            }
+          ];
+
+          database = {
+            name = "psycopg2";
+            allow_unsafe_locale = true;
+            args = {
+              host = "/run/postgresql";
+              database = "matrix-synapse";
+              user = "matrix-synapse";
+            };
+          };
+
+          max_upload_size = "100M";
+          url_preview_enabled = false;
+          enable_registration = true;
+          enable_registration_without_verification = true;
+          enable_metrics = true;
+          registration_shared_secret_path = config.sops.secrets.matrix-registration.path;
+
+          federation_domain_whitelist = [ ];
+          trusted_key_servers = [ ];
+          media_retention.local_media_lifetime = "1d";
         };
-
-        services.caddy.virtualHosts.${cfg.matrixDomain}.extraConfig = ''
-          request_body {
-            max_size 100MB
-          }
-          reverse_proxy 127.0.0.1:${toString data.ports.synapse.http}
-        '';
-
-        scottylabs.postgresql.databases = [ "matrix-synapse" ];
       };
+
+      services.caddy.virtualHosts.${matrix.FQDN}.extraConfig = ''
+        request_body {
+          max_size 100MB
+        }
+      '';
+
+      scottylabs.postgresql.databases = [ "matrix-synapse" ];
     };
 
   scottylabs.observability.dashboards = [

@@ -1,6 +1,6 @@
 { inputs, ... }:
 {
-  flake.modules.nixos.scottylabs-infra-01-matrix-bridge-identity =
+  flake.modules.nixos.scottylabs-infra-01 =
     {
       config,
       lib,
@@ -8,53 +8,20 @@
     }:
 
     let
-      cfg = config.scottylabs.matrix;
-      identityCfg = cfg.bridgeIdentity;
+      # Resolves Discord and Slack identity links from Keycloak for mentions
+      serviceConfig = {
+        EnvironmentFile = lib.mkAfter [ config.sops.secrets.bridge-identity.path ];
+        Environment = lib.mkAfter [
+          "BRIDGE_IDENTITY_REFRESH_INTERVAL=60s"
+          "GOVERNANCE_DATA_PATH=${inputs.governance}/data"
+          "GOVERNANCE_DATA_REFRESH_INTERVAL=60s"
+        ];
+      };
     in
     {
-      options.scottylabs.matrix.bridgeIdentity = {
-        enable = lib.mkEnableOption "Discord/Slack identity link resolution from Keycloak for bridge mentions";
-
-        environmentFile = lib.mkOption {
-          type = lib.types.nullOr lib.types.path;
-          default = null;
-          description = ''
-            Environment file with KEYCLOAK_CLIENT_ID and KEYCLOAK_CLIENT_SECRET (governance service account).
-          '';
-        };
-
-        refreshInterval = lib.mkOption {
-          type = lib.types.str;
-          default = "60s";
-          description = "How long bridge identity lookups are cached before re-fetching from Keycloak.";
-        };
-      };
-
-      config = lib.mkIf (cfg.enable && identityCfg.enable) {
-        assertions = [
-          {
-            assertion = identityCfg.environmentFile != null;
-            message = "scottylabs.matrix.bridgeIdentity.environmentFile must be set when bridge identity is enabled.";
-          }
-        ];
-
-        systemd.services.mautrix-slack.serviceConfig.EnvironmentFile = lib.mkAfter [
-          identityCfg.environmentFile
-        ];
-        systemd.services.mautrix-slack.serviceConfig.Environment = lib.mkAfter [
-          "BRIDGE_IDENTITY_REFRESH_INTERVAL=${identityCfg.refreshInterval}"
-          "GOVERNANCE_DATA_PATH=${inputs.governance}/data"
-          "GOVERNANCE_DATA_REFRESH_INTERVAL=${identityCfg.refreshInterval}"
-        ];
-
-        systemd.services.mautrix-discord.serviceConfig.EnvironmentFile = lib.mkAfter [
-          identityCfg.environmentFile
-        ];
-        systemd.services.mautrix-discord.serviceConfig.Environment = lib.mkAfter [
-          "BRIDGE_IDENTITY_REFRESH_INTERVAL=${identityCfg.refreshInterval}"
-          "GOVERNANCE_DATA_PATH=${inputs.governance}/data"
-          "GOVERNANCE_DATA_REFRESH_INTERVAL=${identityCfg.refreshInterval}"
-        ];
+      systemd.services = {
+        mautrix-slack = { inherit serviceConfig; };
+        mautrix-discord = { inherit serviceConfig; };
       };
     };
 }
