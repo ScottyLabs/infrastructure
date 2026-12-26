@@ -1,9 +1,9 @@
 diff --git a/bridge/slack/joins.go b/bridge/slack/joins.go
 new file mode 100644
-index 0000000..7775b44
+index 0000000..d9508d0
 --- /dev/null
 +++ b/bridge/slack/joins.go
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,71 @@
 +package bslack
 +
 +import (
@@ -49,7 +49,7 @@ index 0000000..7775b44
 +
 +			found = true
 +
-+			_, _, err = b.admin.DeleteMessage(channelID, message.Timestamp)
++			err = b.deleteAsAdmin(channelID, message.Timestamp)
 +			if err != nil {
 +				b.Log.Errorf("Could not delete a join message from channel %s: %s", channelID, err)
 +			}
@@ -60,6 +60,19 @@ index 0000000..7775b44
 +		}
 +
 +		time.Sleep(time.Second)
++	}
++}
++
++func (b *Bslack) deleteAsAdmin(channelID, messageID string) error {
++	for {
++		_, _, err := b.admin.DeleteMessage(channelID, messageID)
++		if err == nil {
++			return nil
++		}
++
++		if err = handleRateLimit(b.Log, err); err != nil {
++			return err
++		}
 +	}
 +}
 diff --git a/bridge/slack/slack.go b/bridge/slack/slack.go
