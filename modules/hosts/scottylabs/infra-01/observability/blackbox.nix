@@ -139,6 +139,12 @@ in
       file = config.services.kennel.customDomainsFile;
     in
     {
+      services.caddy.globalConfig = ''
+        servers :${toString domainsPort} {
+          name custom-domains
+        }
+      '';
+
       # Only allowed over Tailscale
       services.caddy.extraConfig = ''
         http://:${toString domainsPort} {
