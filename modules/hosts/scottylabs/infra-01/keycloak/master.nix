@@ -20,6 +20,14 @@ let
     "service_account"
     "web-origins"
   ];
+
+  # Clients that hold each realm's admin roles
+  realmAdmins = [
+    "labrador-realm"
+    "master-realm"
+    "scottylabs-realm"
+    "terrier-realm"
+  ];
 in
 {
   tofu.keycloak = {
@@ -69,9 +77,8 @@ in
       default_scopes = adminScopes;
     };
 
-    # Clients that hold each realm's admin roles
     data.keycloak_openid_client.realm_admin = {
-      for_each = lib.genAttrs [ "master-realm" "scottylabs-realm" ] (client: client);
+      for_each = lib.genAttrs realmAdmins (client: client);
       realm_id = master;
       client_id = "\${each.key}";
     };
@@ -81,13 +88,11 @@ in
         lib.mapCartesianProduct
           ({ client, role }: lib.nameValuePair "${client}/${role}" { inherit client role; })
           {
-            client = [
-              "master-realm"
-              "scottylabs-realm"
-            ];
+            client = realmAdmins;
             role = [
               "view-authorization"
               "view-clients"
+              "view-events"
               "view-identity-providers"
               "view-realm"
               "view-users"
