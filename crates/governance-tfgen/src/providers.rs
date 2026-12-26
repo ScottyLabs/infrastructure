@@ -337,6 +337,6 @@ pub const GROUPER: Provider = Provider {
     }),
     vars: &[
         Var::default("grouper_url", services::GROUPER.base_url),
-        Var::default("grouper_username", cmu::SERVICE_ACCOUNT),
+        Var::default("grouper_username", cmu::GROUPER_ACCOUNT),
     ],
 };

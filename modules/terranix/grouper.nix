@@ -6,12 +6,11 @@
     };
 
     # TODO: use a read-only account for plans
-    credentials.grouper_password.path = "infra/grouper";
+    credentials.grouper_password.path = "infra/studentactivities-grouper";
 
     provider.grouper = {
       url = "https://grouper.andrew.cmu.edu/grouper-ws/servicesRest/v2_6_000";
-      # TODO: switch to sit-grouper-svc and remove scottylabs-svc admin privilege
-      username = "scottylabs-svc";
+      username = "sit-grouper-svc";
       password = "\${ephemeral.vault_kv_secret_v2.grouper_password.data[\"PASSWORD\"]}";
     };
   };

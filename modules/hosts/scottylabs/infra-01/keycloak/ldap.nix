@@ -34,9 +34,9 @@ in
       connection_url = "ldaps://ldap.cmu.edu";
       use_truststore_spi = "ALWAYS";
       connection_pooling = true;
-      bind_dn = "uid=scottylabs-svc,ou=andrewperson,dc=andrew,dc=cmu,dc=edu";
+      bind_dn = "uid=sl-ldap-svc,ou=andrewperson,dc=andrew,dc=cmu,dc=edu";
       bind_credential_wo = "\${ephemeral.vault_kv_secret_v2.keycloak_ldap.data[\"BIND_CREDENTIAL\"]}";
-      bind_credential_wo_version = 1;
+      bind_credential_wo_version = 2;
       users_dn = "ou=andrewperson,dc=andrew,dc=cmu,dc=edu";
       user_object_classes = [
         "cmuAccountPerson"

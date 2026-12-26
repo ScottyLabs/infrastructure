@@ -389,9 +389,9 @@ impl Grouper {
         group
     }
 
-    /// Owners, managers, and members of a Google Group, with the service account as an owner and manager
+    /// Sets the owners, managers, and members of a Google Group
     fn google_group(&mut self, name: &str, members: &str, managers: Vec<String>, admins: &str) {
-        let svc = json!({ "ldap": [cmu::SERVICE_ACCOUNT] });
+        let svc = json!({ "ldap": [cmu::GOOGLE_GROUPS_ACCOUNT] });
         let owners = json!({ "groups": [admins], "subjects": svc });
         let managers = json!({ "groups": managers, "subjects": svc });
 

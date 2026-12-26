@@ -76,7 +76,8 @@ pub mod endpoints {
 pub mod cmu {
     pub const GOOGLE_DOMAIN: &str = "andrew.cmu.edu";
     pub const GROUPER_GOOGLE_GROUPS: &str = "Apps:GoogleApps:andrew.cmu.edu:Groups";
-    pub const SERVICE_ACCOUNT: &str = "scottylabs-svc";
+    pub const GOOGLE_GROUPS_ACCOUNT: &str = "scottylabs-svc";
+    pub const GROUPER_ACCOUNT: &str = "sl-grouper-svc";
 
     pub fn address(local: &str) -> String {
         format!("{local}@{GOOGLE_DOMAIN}")
