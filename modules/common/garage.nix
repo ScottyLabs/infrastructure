@@ -1,6 +1,9 @@
-{ data, ... }:
+{ config, ... }:
+let
+  inherit (config.flake.dns.org.scottylabs) assets garage s3;
+in
 {
-  flake.modules.nixos.server =
+  flake.modules.nixos.garage =
     {
       config,
       lib,
@@ -12,51 +15,38 @@
       cfg = config.scottylabs.garage;
     in
     {
-      options.scottylabs.garage = {
-        enable = lib.mkEnableOption "Garage S3-compatible object storage";
-
-        environmentFile = lib.mkOption {
-          type = lib.types.path;
-          description = ''
-            Path to environment file containing:
-            - GARAGE_RPC_SECRET=<32-byte hex string>
-            - GARAGE_ADMIN_TOKEN=<admin bearer token>
-          '';
-        };
-
-        domain = lib.mkOption {
-          type = lib.types.str;
-          default = "s3.scottylabs.org";
-          description = "Domain name for the S3 API endpoint";
-        };
+      options.scottylabs.garage.domain = lib.mkOption {
+        type = lib.types.str;
+        description = "Domain name for the S3 API endpoint";
       };
 
-      config = lib.mkIf cfg.enable {
+      config = {
         services.garage = {
           enable = true;
           package = pkgs.garage_3;
 
-          inherit (cfg) environmentFile;
+          # GARAGE_RPC_SECRET and GARAGE_ADMIN_TOKEN
+          environmentFile = config.sops.secrets.garage.path;
 
           settings = {
             replication_factor = 1;
 
-            rpc_bind_addr = "[::]:${toString data.ports.garage.rpc}";
+            rpc_bind_addr = "[::]:3901";
 
             s3_api = {
               s3_region = "us-east-1";
-              api_bind_addr = "[::]:${toString data.ports.garage.s3}";
+              api_bind_addr = "[::]:${toString s3.PROXY.port}";
             };
 
             # Public reads for PutBucketWebsite buckets
             s3_web = {
-              bind_addr = "[::]:${toString data.ports.garage.web}";
+              bind_addr = "[::]:${toString assets.PROXY.port}";
               # Empty root_domain matches buckets by full Host header against their globalAlias
               root_domain = "";
             };
 
             admin = {
-              api_bind_addr = "[::]:${toString data.ports.garage.admin}";
+              api_bind_addr = "[::]:${toString garage.PROXY.port}";
             };
           };
         };
@@ -70,15 +60,11 @@
           ];
         };
 
-        services.caddy = {
-          enable = true;
-          virtualHosts.${cfg.domain}.extraConfig = ''
-            request_body {
-              max_size 100MB
-            }
-            reverse_proxy localhost:${toString data.ports.garage.s3}
-          '';
-        };
+        services.caddy.virtualHosts.${cfg.domain}.extraConfig = ''
+          request_body {
+            max_size 100MB
+          }
+        '';
       };
     };
 }

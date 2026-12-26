@@ -1,85 +1,123 @@
+{ config, grafana, ... }:
+let
+  inherit (config.flake.dns.org.scottylabs)
+    cdn
+    docs
+    s3
+    ;
+
+  # Serves the bucket whose global alias is the Host header
+  web = bucket: {
+    port = 3902;
+    extraConfig = "header_up Host ${bucket}";
+  };
+in
 {
-  config,
-  data,
-  grafana,
-  ...
-}:
-{
-  flake.modules.nixos.scottylabs-infra-01-garage =
-    { config, ... }:
-
-    {
-      scottylabs.garage = {
-        enable = true;
-        environmentFile = config.sops.secrets.garage.path;
-      };
-
-      scottylabs.caddy.sso.sites.garage-webadmin.domain = "garage.scottylabs.org";
-      services.caddy.virtualHosts."garage.scottylabs.org".extraConfig = ''
-        reverse_proxy 127.0.0.1:${toString data.ports.garage.admin}
-      '';
-
-      sops.secrets.garage = {
-        restartUnits = [ "garage.service" ];
-        mode = "0400";
-      };
-
-      scottylabs.backup.garage = {
-        scottylabs-docs.enable = false;
-        sccache.enable = false;
-      };
-
-      # Public read-only vhost for the scottylabs-assets bucket, Host rewritten to its globalAlias
-      services.caddy.virtualHosts."assets.scottylabs.org".extraConfig = ''
-        reverse_proxy localhost:${toString data.ports.garage.web} {
-          header_up Host scottylabs-assets
-        }
-      '';
-
-      # Public read-only CDN for per-project buckets, /<repo>/<key> serves <key> from cdn-<repo>
-      services.caddy.virtualHosts."cdn.scottylabs.org".extraConfig = ''
-        @cdn path_regexp seg ^/([^/]+)/(.*)$
-        rewrite @cdn /{re.seg.2}
-        reverse_proxy localhost:${toString data.ports.garage.web} {
-          header_up Host cdn-{re.seg.1}
-        }
-      '';
-
-      # Documentation hub static site served from Garage
-      # Accept text/markdown negotiation serves pre-built .md files
-      services.caddy.virtualHosts."docs.scottylabs.org".extraConfig = ''
-        # Accept Markdown: https://acceptmarkdown.com/recipes/caddy
-        @markdown header Accept *text/markdown*
-
-        @markdownHtml {
-          header Accept *text/markdown*
-          path_regexp html ^(?P<stem>.+)\.html$
-        }
-        rewrite @markdownHtml /{re.html.stem}.md
-
-        @markdownIndex {
-          header Accept *text/markdown*
-          path_regexp /$
-          not path_regexp \.md$
-        }
-        rewrite @markdownIndex {path}index.md
-
-        @markdownNoSlash {
-          header Accept *text/markdown*
-          not path_regexp \.md$
-          not path_regexp \.html$
-          not path_regexp /$
-        }
-        rewrite @markdownNoSlash {path}/index.md
-
-        header @markdown >Content-Type "text/markdown; charset=utf-8"
-        header Vary "Accept"
-
-        reverse_proxy localhost:${toString data.ports.garage.web} {
-          header_up Host scottylabs-docs
-        }
-      '';
+  flake.dns.org.scottylabs = {
+    s3 = {
+      HOST = "scottylabs-infra-01";
+      PROXY.port = 3900;
+      STATE = "garage";
+      COMMENT = "Garage S3-compatible object storage";
+      PROBE.status = 403;
+      SECRETS.garage.restartUnits = [ "garage.service" ];
     };
+
+    assets = {
+      HOST = "scottylabs-infra-01";
+      PROXY = web "scottylabs-assets";
+      STATE = "garage";
+      COMMENT = "Garage public-read website endpoint for the scottylabs-assets bucket";
+      PROBE.status = 404;
+    };
+
+    # Per-project buckets, /<repo>/<key> serves <key> from cdn-<repo>
+    cdn = {
+      HOST = "scottylabs-infra-01";
+      PROXY = web "cdn-{re.seg.1}";
+      STATE = "garage";
+      COMMENT = "Garage public-read CDN";
+      PROBE.status = 400;
+    };
+
+    docs = {
+      HOST = "scottylabs-infra-01";
+      PROXY = web "scottylabs-docs";
+      STATE = "garage";
+      COMMENT = "ScottyLabs documentation hub (Garage scottylabs-docs bucket)";
+      PROBE.status = 307;
+    };
+
+    garage = {
+      HOST = "scottylabs-infra-01";
+      PROXY.port = 3903;
+      STATE = "garage-webadmin";
+      COMMENT = "Garage web admin UI fronted by caddy with Keycloak OIDC";
+      SSO.id = "garage-webadmin";
+      OIDC.name = "Garage Web Admin";
+      METRICS.garage = { };
+    };
+  };
+
+  flake.modules.nixos.scottylabs-infra-01 = {
+    scottylabs.garage.domain = s3.FQDN;
+
+    scottylabs.backup.garage = {
+      scottylabs-docs.enable = false;
+      sccache.enable = false;
+    };
+
+    services.caddy.virtualHosts.${cdn.FQDN}.extraConfig = ''
+      @cdn path_regexp seg ^/([^/]+)/(.*)$
+      rewrite @cdn /{re.seg.2}
+    '';
+
+    # Documentation hub static site served from Garage
+    # Accept text/markdown negotiation serves pre-built .md files
+    services.caddy.virtualHosts.${docs.FQDN}.extraConfig = ''
+      # Accept Markdown: https://acceptmarkdown.com/recipes/caddy
+      @markdown header Accept *text/markdown*
+
+      @markdownHtml {
+        header Accept *text/markdown*
+        path_regexp html ^(?P<stem>.+)\.html$
+      }
+      rewrite @markdownHtml /{re.html.stem}.md
+
+      @markdownIndex {
+        header Accept *text/markdown*
+        path_regexp /$
+        not path_regexp \.md$
+      }
+      rewrite @markdownIndex {path}index.md
+
+      @markdownNoSlash {
+        header Accept *text/markdown*
+        not path_regexp \.md$
+        not path_regexp \.html$
+        not path_regexp /$
+      }
+      rewrite @markdownNoSlash {path}/index.md
+
+      header @markdown >Content-Type "text/markdown; charset=utf-8"
+      header Vary "Accept"
+    '';
+  };
+
+  scottylabs.observability.alerts.rules = [
+    {
+      name = "garage-unhealthy";
+      source = grafana.promAlert {
+        name = "garage";
+        uid = "infra-garage-unhealthy";
+        title = "Garage unhealthy";
+        expr = "garage_cluster_healthy == bool 0";
+        severity = "critical";
+        summary = "Garage on {{ $labels.instance }} reports its cluster as unhealthy";
+        duration = "5m";
+      };
+    }
+  ];
 
   scottylabs.observability.dashboards = [
     {
@@ -88,16 +126,19 @@
       source = grafana.dashboard {
         title = "Garage / S3";
         uid = "infra-garage";
-        panels = [
+        panels = grafana.grid [
           (grafana.stat {
             title = "Cluster healthy";
             pos = {
               h = 6;
               w = 6;
-              x = 0;
-              y = 0;
             };
-            targets = [ (grafana.target { expr = "garage_cluster_healthy"; }) ];
+            targets = [
+              (grafana.target {
+                expr = "garage_cluster_healthy";
+                legend = "{{instance}}";
+              })
+            ];
             defaults.mappings = [
               {
                 type = "value";
@@ -119,10 +160,13 @@
             pos = {
               h = 6;
               w = 6;
-              x = 6;
-              y = 0;
             };
-            targets = [ (grafana.target { expr = "garage_cluster_connected_nodes"; }) ];
+            targets = [
+              (grafana.target {
+                expr = "garage_cluster_connected_nodes";
+                legend = "{{instance}}";
+              })
+            ];
             defaults.unit = "short";
           })
           (grafana.timeseries {
@@ -130,13 +174,11 @@
             pos = {
               h = 8;
               w = 12;
-              x = 12;
-              y = 0;
             };
             targets = [
               (grafana.target {
-                expr = "sum by (api_endpoint) (rate(garage_api_s3_requests_total[5m]))";
-                legend = "{{api_endpoint}}";
+                expr = "sum by (instance, api_endpoint) (rate(garage_api_s3_requests_total[5m]))";
+                legend = "{{api_endpoint}} on {{instance}}";
               })
             ];
             defaults.unit = "ops";
@@ -146,13 +188,11 @@
             pos = {
               h = 8;
               w = 12;
-              x = 0;
-              y = 6;
             };
             targets = [
               (grafana.target {
-                expr = "sum by (api_endpoint) (rate(garage_api_s3_errors_total[5m]))";
-                legend = "{{api_endpoint}}";
+                expr = "sum by (instance, api_endpoint) (rate(garage_api_s3_errors_total[5m]))";
+                legend = "{{api_endpoint}} on {{instance}}";
               })
             ];
             defaults.unit = "ops";
@@ -162,13 +202,11 @@
             pos = {
               h = 8;
               w = 12;
-              x = 12;
-              y = 8;
             };
             targets = [
               (grafana.target {
-                expr = "histogram_quantile(0.95, sum by (le, api_endpoint) (rate(garage_api_s3_request_duration_bucket[5m])))";
-                legend = "{{api_endpoint}}";
+                expr = "histogram_quantile(0.95, sum by (le, instance, api_endpoint) (rate(garage_api_s3_request_duration_bucket[5m])))";
+                legend = "{{api_endpoint}} on {{instance}}";
               })
             ];
             defaults.unit = "s";
@@ -178,17 +216,15 @@
             pos = {
               h = 8;
               w = 12;
-              x = 0;
-              y = 14;
             };
             targets = [
               (grafana.target {
                 expr = "garage_local_disk_total - garage_local_disk_avail";
-                legend = "used";
+                legend = "used on {{instance}}";
               })
               (grafana.target {
                 expr = "garage_local_disk_avail";
-                legend = "available";
+                legend = "available on {{instance}}";
               })
             ];
             defaults.unit = "bytes";
@@ -198,17 +234,15 @@
             pos = {
               h = 8;
               w = 12;
-              x = 12;
-              y = 16;
             };
             targets = [
               (grafana.target {
                 expr = "rate(garage_block_bytes_read_total[5m])";
-                legend = "read";
+                legend = "read on {{instance}}";
               })
               (grafana.target {
                 expr = "rate(garage_block_bytes_written_total[5m])";
-                legend = "write";
+                legend = "write on {{instance}}";
               })
             ];
             defaults.unit = "Bps";
@@ -218,13 +252,11 @@
             pos = {
               h = 8;
               w = 24;
-              x = 0;
-              y = 22;
             };
             targets = [
               (grafana.target {
                 expr = "garage_block_resync_queue_length";
-                legend = "queued";
+                legend = "{{instance}}";
               })
             ];
             defaults.unit = "short";
@@ -234,221 +266,133 @@
     }
   ];
 
-  perSystem =
-    { pkgs, ... }:
-    {
-      terranix.terranixConfigurations.garage = {
-        terraformWrapper.package = pkgs.opentofu;
-        modules = [
-          config.flake.modules.terranix.base
-          config.flake.modules.terranix.garage
-          # Don't use S3 state backend for S3 state itself
-          {
-            dns = {
-              s3 = {
-                name = "s3";
-                tunnel = "scottylabs-infra-01";
-                comment = "Garage S3-compatible object storage";
-              };
-              assets = {
-                name = "assets";
-                tunnel = "scottylabs-infra-01";
-                comment = "Garage public-read website endpoint for the scottylabs-assets bucket";
-              };
-              cdn = {
-                name = "cdn";
-                tunnel = "scottylabs-infra-01";
-                comment = "Garage public-read CDN";
-              };
-              docs = {
-                name = "docs";
-                tunnel = "scottylabs-infra-01";
-                comment = "ScottyLabs documentation hub (Garage scottylabs-docs bucket)";
-              };
-            };
-            resource.garage_bucket = {
-              tofu_state.global_alias = "tofu-state";
-              # Org-wide static assets that outlive any single kennel deployment
-              scottylabs_assets = {
-                global_alias = "scottylabs-assets";
-                website_enabled = true;
-                website_index_document = "index.html";
-              };
-              # Documentation hub, uploaded by documentation CI
-              scottylabs_docs = {
-                global_alias = "scottylabs-docs";
-                website_enabled = true;
-                website_index_document = "index.html";
-              };
-              # Shared sccache compilation cache for Rust builds
-              sccache.global_alias = "sccache";
-            };
+  tofu.garage = {
+    imports = [ config.flake.modules.terranix.garage ];
 
-            resource.garage_key = {
-              governance.name = "governance-tofu";
-              infra_tofu_state.name = "infra-tofu-state";
-              scottylabs_assets_writer.name = "scottylabs-assets-writer";
-              scottylabs_docs_writer.name = "scottylabs-docs-writer";
-              sccache.name = "sccache";
-              sccache_reader.name = "sccache-reader";
-            };
-
-            resource.garage_bucket_permission = {
-              governance_tofu_state = {
-                access_key_id = "\${garage_key.governance.id}";
-                bucket_id = "\${garage_bucket.tofu_state.id}";
-                read = true;
-                write = true;
-                owner = true;
-              };
-              infra_tofu_state = {
-                access_key_id = "\${garage_key.infra_tofu_state.id}";
-                bucket_id = "\${garage_bucket.tofu_state.id}";
-                read = true;
-                write = true;
-                owner = true;
-              };
-              scottylabs_assets_writer = {
-                access_key_id = "\${garage_key.scottylabs_assets_writer.id}";
-                bucket_id = "\${garage_bucket.scottylabs_assets.id}";
-                read = true;
-                write = true;
-                owner = true;
-              };
-              scottylabs_docs_writer = {
-                access_key_id = "\${garage_key.scottylabs_docs_writer.id}";
-                bucket_id = "\${garage_bucket.scottylabs_docs.id}";
-                read = true;
-                write = true;
-                owner = true;
-              };
-              sccache = {
-                access_key_id = "\${garage_key.sccache.id}";
-                bucket_id = "\${garage_bucket.sccache.id}";
-                read = true;
-                write = true;
-                owner = false;
-              };
-              sccache_reader = {
-                access_key_id = "\${garage_key.sccache_reader.id}";
-                bucket_id = "\${garage_bucket.sccache.id}";
-                read = true;
-                write = false;
-                owner = false;
-              };
-            };
-
-            resource.vault_kv_secret_v2.sccache_s3 = {
-              mount = "secret";
-              name = "shared/sccache";
-              data_json = "\${jsonencode({ AWS_ACCESS_KEY_ID = garage_key.sccache.id, AWS_SECRET_ACCESS_KEY = garage_key.sccache.secret_access_key })}";
-            };
-
-            output = {
-              governance_access_key_id = {
-                value = "\${garage_key.governance.id}";
-                sensitive = true;
-              };
-              governance_secret_access_key = {
-                value = "\${garage_key.governance.secret_access_key}";
-                sensitive = true;
-              };
-              infra_tofu_state_access_key_id = {
-                value = "\${garage_key.infra_tofu_state.id}";
-                sensitive = true;
-              };
-              infra_tofu_state_secret_access_key = {
-                value = "\${garage_key.infra_tofu_state.secret_access_key}";
-                sensitive = true;
-              };
-              scottylabs_assets_writer_access_key_id = {
-                value = "\${garage_key.scottylabs_assets_writer.id}";
-                sensitive = true;
-              };
-              scottylabs_assets_writer_secret_access_key = {
-                value = "\${garage_key.scottylabs_assets_writer.secret_access_key}";
-                sensitive = true;
-              };
-              scottylabs_docs_writer_access_key_id = {
-                value = "\${garage_key.scottylabs_docs_writer.id}";
-                sensitive = true;
-              };
-              scottylabs_docs_writer_secret_access_key = {
-                value = "\${garage_key.scottylabs_docs_writer.secret_access_key}";
-                sensitive = true;
-              };
-              sccache_reader_access_key_id = {
-                value = "\${garage_key.sccache_reader.id}";
-                sensitive = true;
-              };
-              sccache_reader_secret_access_key = {
-                value = "\${garage_key.sccache_reader.secret_access_key}";
-                sensitive = true;
-              };
-            };
-          }
-        ];
+    resource.garage_bucket = {
+      tofu_state.global_alias = "tofu-state";
+      # Org-wide static assets that outlive any single kennel deployment
+      scottylabs_assets = {
+        global_alias = "scottylabs-assets";
+        website_enabled = true;
+        website_index_document = "index.html";
       };
+      # Documentation hub, uploaded by documentation CI
+      scottylabs_docs = {
+        global_alias = "scottylabs-docs";
+        website_enabled = true;
+        website_index_document = "index.html";
+      };
+      # Shared sccache compilation cache for Rust builds
+      sccache.global_alias = "sccache";
+    };
 
-      terranix.terranixConfigurations.garage-webadmin = {
-        terraformWrapper.package = pkgs.opentofu;
-        modules = [
-          config.flake.modules.terranix.base
-          config.flake.modules.terranix.s3-state
-          config.flake.modules.terranix.keycloak
-          config.flake.modules.terranix.random
-          {
-            terraform.backend.s3.key = "services/garage-webadmin.tfstate";
-            dns.garage = {
-              name = "garage";
-              tunnel = "scottylabs-infra-01";
-              comment = "Garage web admin UI fronted by caddy with Keycloak OIDC";
-            };
-            resource.keycloak_openid_client.garage_webadmin = {
-              realm_id = "\${data.keycloak_realm.scottylabs.id}";
-              client_id = "garage-webadmin";
-              name = "Garage Web Admin";
-              enabled = true;
-              access_type = "CONFIDENTIAL";
-              standard_flow_enabled = true;
-              direct_access_grants_enabled = false;
-              valid_redirect_uris = [
-                "https://garage.scottylabs.org/auth/oauth2/scottylabs/authorization-code-callback"
-              ];
-            };
+    resource.garage_key = {
+      governance.name = "governance-tofu";
+      infra_tofu_state.name = "infra-tofu-state";
+      scottylabs_assets_writer.name = "scottylabs-assets-writer";
+      scottylabs_docs_writer.name = "scottylabs-docs-writer";
+      sccache.name = "sccache";
+      sccache_reader.name = "sccache-reader";
+    };
 
-            resource.keycloak_openid_group_membership_protocol_mapper.garage_webadmin_groups = {
-              realm_id = "\${data.keycloak_realm.scottylabs.id}";
-              client_id = "\${keycloak_openid_client.garage_webadmin.id}";
-              name = "groups";
-              claim_name = "groups";
-              full_path = true;
-            };
-
-            resource.random_password.garage_webadmin_jwt = {
-              length = 64;
-              special = false;
-            };
-
-            resource.vault_kv_secret_v2 = {
-              garage_webadmin_oidc = {
-                mount = "secret";
-                name = "infra/garage-webadmin-oidc";
-                data_json = "\${jsonencode({ CLIENT_SECRET = keycloak_openid_client.garage_webadmin.client_secret })}";
-              };
-              garage_webadmin_jwt = {
-                mount = "secret";
-                name = "infra/garage-webadmin-jwt";
-                data_json = "\${jsonencode({ SECRET = random_password.garage_webadmin_jwt.result })}";
-              };
-            };
-
-            output.garage_webadmin_client_secret = {
-              value = "\${keycloak_openid_client.garage_webadmin.client_secret}";
-              sensitive = true;
-            };
-          }
-        ];
+    resource.garage_bucket_permission = {
+      governance_tofu_state = {
+        access_key_id = "\${garage_key.governance.id}";
+        bucket_id = "\${garage_bucket.tofu_state.id}";
+        read = true;
+        write = true;
+        owner = true;
+      };
+      infra_tofu_state = {
+        access_key_id = "\${garage_key.infra_tofu_state.id}";
+        bucket_id = "\${garage_bucket.tofu_state.id}";
+        read = true;
+        write = true;
+        owner = true;
+      };
+      scottylabs_assets_writer = {
+        access_key_id = "\${garage_key.scottylabs_assets_writer.id}";
+        bucket_id = "\${garage_bucket.scottylabs_assets.id}";
+        read = true;
+        write = true;
+        owner = true;
+      };
+      scottylabs_docs_writer = {
+        access_key_id = "\${garage_key.scottylabs_docs_writer.id}";
+        bucket_id = "\${garage_bucket.scottylabs_docs.id}";
+        read = true;
+        write = true;
+        owner = true;
+      };
+      sccache = {
+        access_key_id = "\${garage_key.sccache.id}";
+        bucket_id = "\${garage_bucket.sccache.id}";
+        read = true;
+        write = true;
+        owner = false;
+      };
+      sccache_reader = {
+        access_key_id = "\${garage_key.sccache_reader.id}";
+        bucket_id = "\${garage_bucket.sccache.id}";
+        read = true;
+        write = false;
+        owner = false;
       };
     };
+
+    resource.vault_kv_secret_v2.sccache_s3 = {
+      mount = "secret";
+      name = "shared/sccache";
+      data_json = "\${jsonencode({ AWS_ACCESS_KEY_ID = garage_key.sccache.id, AWS_SECRET_ACCESS_KEY = garage_key.sccache.secret_access_key })}";
+    };
+
+    output = {
+      governance_access_key_id = {
+        value = "\${garage_key.governance.id}";
+        sensitive = true;
+      };
+      governance_secret_access_key = {
+        value = "\${garage_key.governance.secret_access_key}";
+        sensitive = true;
+      };
+      infra_tofu_state_access_key_id = {
+        value = "\${garage_key.infra_tofu_state.id}";
+        sensitive = true;
+      };
+      infra_tofu_state_secret_access_key = {
+        value = "\${garage_key.infra_tofu_state.secret_access_key}";
+        sensitive = true;
+      };
+      scottylabs_assets_writer_access_key_id = {
+        value = "\${garage_key.scottylabs_assets_writer.id}";
+        sensitive = true;
+      };
+      scottylabs_assets_writer_secret_access_key = {
+        value = "\${garage_key.scottylabs_assets_writer.secret_access_key}";
+        sensitive = true;
+      };
+      scottylabs_docs_writer_access_key_id = {
+        value = "\${garage_key.scottylabs_docs_writer.id}";
+        sensitive = true;
+      };
+      scottylabs_docs_writer_secret_access_key = {
+        value = "\${garage_key.scottylabs_docs_writer.secret_access_key}";
+        sensitive = true;
+      };
+      sccache_reader_access_key_id = {
+        value = "\${garage_key.sccache_reader.id}";
+        sensitive = true;
+      };
+      sccache_reader_secret_access_key = {
+        value = "\${garage_key.sccache_reader.secret_access_key}";
+        sensitive = true;
+      };
+    };
+  };
+
+  tofu.garage-webadmin.output.garage_webadmin_client_secret = {
+    value = "\${keycloak_openid_client.garage_webadmin.client_secret}";
+    sensitive = true;
+  };
 }
