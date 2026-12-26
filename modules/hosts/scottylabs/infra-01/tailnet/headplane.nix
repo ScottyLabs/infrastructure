@@ -1,6 +1,24 @@
-{ data, ... }:
+{ config, ... }:
+let
+  inherit (config.flake.dns.org.scottylabs) headplane headscale;
+in
 {
-  flake.modules.nixos.scottylabs-infra-01-headplane =
+  flake.dns.org.scottylabs.headplane = {
+    HOST = "scottylabs-infra-01";
+    PROXY = {
+      port = 3100;
+      anubis = true;
+    };
+    STATE = "headscale";
+    COMMENT = "Headplane web UI for Headscale";
+    PROBE.path = "/admin/healthz";
+    OIDC = {
+      name = "Headplane";
+      redirects = [ "/admin/oidc/callback" ];
+    };
+  };
+
+  flake.modules.nixos.scottylabs-infra-01 =
     {
       config,
       lib,
@@ -9,9 +27,6 @@
     }:
 
     let
-      cfg = config.scottylabs.tailnet.headplane;
-      headscaleCfg = config.scottylabs.tailnet.headscale;
-
       headscaleConfigForHeadplane = (pkgs.formats.yaml { }).generate "headscale.yml" (
         lib.recursiveUpdate config.services.headscale.settings {
           tls_cert_path = "";
@@ -20,83 +35,63 @@
       );
     in
     {
-      options.scottylabs.tailnet.headplane = {
-        enable = lib.mkEnableOption "Headplane web UI for Headscale";
+      scottylabs.backup.sqlite.headplane = "${config.services.headplane.settings.server.data_path}/hp_persist.db";
 
-        domain = lib.mkOption {
-          type = lib.types.str;
-          default = "headplane.scottylabs.org";
-        };
+      services.headplane = {
+        enable = true;
+        settings = {
+          server = {
+            host = "127.0.0.1";
+            inherit (headplane.PROXY) port;
+            cookie_secret_path = "/run/credentials/headplane.service/cookie";
+            base_url = "https://${headplane.FQDN}";
+          };
 
-        host = lib.mkOption {
-          type = lib.types.str;
-          default = "127.0.0.1";
-        };
+          headscale = {
+            url = "https://${headscale.FQDN}";
+            config_path = "${headscaleConfigForHeadplane}";
+            config_strict = false;
+            api_key_path = "/run/credentials/headplane.service/apikey";
+          };
 
-        cookieSecretFile = lib.mkOption {
-          type = lib.types.path;
-          description = "Path to a file containing the Headplane cookie secret.";
-        };
+          oidc = {
+            enabled = true;
+            inherit (config.services.headscale.settings.oidc) issuer;
+            client_id = "headplane";
+            client_secret_path = "/run/credentials/headplane.service/oidc";
+            disable_api_key_login = false;
+          };
 
-        oidcClientSecretFile = lib.mkOption {
-          type = lib.types.path;
-          description = "Path to Keycloak OIDC client_secret for headplane.";
-        };
-
-        apiKeyFile = lib.mkOption {
-          type = lib.types.path;
-          description = "Path to a file containing a Headscale API key for headplane.";
-        };
-      };
-
-      config = lib.mkIf cfg.enable {
-        scottylabs.backup.sqlite.headplane = "${config.services.headplane.settings.server.data_path}/hp_persist.db";
-
-        services.headplane = {
-          enable = true;
-          settings = {
-            server = {
-              inherit (cfg) host;
-              port = data.ports.headplane;
-              cookie_secret_path = cfg.cookieSecretFile;
-              base_url = "https://${cfg.domain}";
-            };
-
-            headscale = {
-              url = "https://${headscaleCfg.domain}";
-              config_path = "${headscaleConfigForHeadplane}";
-              config_strict = false;
-              api_key_path = cfg.apiKeyFile;
-            };
-
-            oidc = {
+          integration = {
+            proc.enabled = true;
+            agent = {
               enabled = true;
-              issuer = headscaleCfg.oidcIssuer;
-              client_id = "headplane";
-              client_secret_path = cfg.oidcClientSecretFile;
-              disable_api_key_login = false;
-            };
-
-            integration = {
-              proc.enabled = true;
-              agent = {
-                enabled = true;
-              };
             };
           };
         };
+      };
 
-        systemd.services.headplane = {
-          after = [
-            "headscale.service"
-          ];
-          wants = [
-            "headscale.service"
-          ];
+      systemd.services.headplane = {
+        vault.infraSecrets = {
+          oidc = {
+            path = "headplane-oidc";
+            key = "CLIENT_SECRET";
+          };
+          cookie = {
+            path = "headplane-cookie";
+            key = "SECRET";
+          };
+          apikey = {
+            path = "headplane-api-key";
+            key = "API_KEY";
+          };
         };
-
-        services.caddy.virtualHosts.${cfg.domain}.anubis.upstream =
-          "http://${cfg.host}:${toString data.ports.headplane}";
+        after = [
+          "headscale.service"
+        ];
+        wants = [
+          "headscale.service"
+        ];
       };
     };
 }
