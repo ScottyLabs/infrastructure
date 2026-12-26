@@ -7,6 +7,10 @@
 }:
 let
   inherit (config.flake.dns.org.scottylabs) litellm;
+
+  # Leaves out bots trying invalid API keys
+  failures = "sum(increase(litellm_proxy_failed_requests_metric_total{exception_status!~\"401|403|404\"}[15m]))";
+  requests = "sum(increase(litellm_proxy_total_requests_metric_total{status_code!~\"401|403|404\"}[15m]))";
 in
 {
   flake.dns.org.scottylabs.litellm = {
@@ -251,11 +255,13 @@ in
                 x = 6;
                 y = 0;
               };
-              targets = [ (grafana.target { expr = "sum(rate(litellm_proxy_total_requests_metric[5m]))"; }) ];
+              targets = [
+                (grafana.target { expr = "sum(rate(litellm_proxy_total_requests_metric_total[5m]))"; })
+              ];
               defaults.unit = "reqps";
             })
             (grafana.stat {
-              title = "Error rate (5m)";
+              title = "Error rate (15m)";
               pos = {
                 h = 6;
                 w = 6;
@@ -264,7 +270,7 @@ in
               };
               targets = [
                 (grafana.target {
-                  expr = "sum(rate(litellm_proxy_failed_requests_metric[5m])) / clamp_min(sum(rate(litellm_proxy_total_requests_metric[5m])), 1)";
+                  expr = "${failures} / ${requests}";
                 })
               ];
               defaults = {
@@ -291,14 +297,14 @@ in
               };
             })
             (grafana.stat {
-              title = "Total spend";
+              title = "Spend since restart";
               pos = {
                 h = 6;
                 w = 6;
                 x = 18;
                 y = 0;
               };
-              targets = [ (grafana.target { expr = "sum(litellm_spend_metric)"; }) ];
+              targets = [ (grafana.target { expr = "sum(litellm_spend_metric_total)"; }) ];
               defaults = {
                 unit = "currencyUSD";
                 decimals = 2;
@@ -314,8 +320,8 @@ in
               };
               targets = [
                 (grafana.target {
-                  expr = "sum by (model) (rate(litellm_proxy_total_requests_metric[5m]))";
-                  legend = "{{model}}";
+                  expr = "sum by (requested_model) (rate(litellm_proxy_total_requests_metric_total[5m]))";
+                  legend = "{{requested_model}}";
                 })
               ];
               defaults = {
@@ -377,11 +383,11 @@ in
               };
               targets = [
                 (grafana.target {
-                  expr = "sum(rate(litellm_input_tokens_metric[5m]))";
+                  expr = "sum(rate(litellm_input_tokens_metric_total[5m]))";
                   legend = "input";
                 })
                 (grafana.target {
-                  expr = "sum(rate(litellm_output_tokens_metric[5m]))";
+                  expr = "sum(rate(litellm_output_tokens_metric_total[5m]))";
                   legend = "output";
                 })
               ];
@@ -397,7 +403,7 @@ in
               };
               targets = [
                 (grafana.target {
-                  expr = "sum by (team_alias) (rate(litellm_spend_metric[1h]))";
+                  expr = "sum by (team_alias) (rate(litellm_spend_metric_total[1h]))";
                   legend = "{{team_alias}}";
                 })
               ];
@@ -413,7 +419,7 @@ in
               };
               targets = [
                 (grafana.target {
-                  expr = "sum by (exception_class) (rate(litellm_proxy_failed_requests_metric[5m]))";
+                  expr = "sum by (exception_class) (rate(litellm_proxy_failed_requests_metric_total[5m]))";
                   legend = "{{exception_class}}";
                 })
               ];
@@ -442,10 +448,10 @@ in
           name = "litellm";
           uid = "infra-litellm-high-error-rate";
           title = "LiteLLM error rate above 10%";
-          expr = "sum(rate(litellm_proxy_failed_requests_metric[5m])) / clamp_min(sum(rate(litellm_proxy_total_requests_metric[5m])), 1)";
+          expr = "${failures} / ${requests} and ${failures} >= 5";
           threshold = 0.10;
           severity = "warning";
-          summary = "LiteLLM is returning errors for more than 10% of requests over the last 5 minutes ({{ printf \"%.0f\" (mul $values.A.Value 100.0) }}%)";
+          summary = "LiteLLM is returning errors for more than 10% of requests over the last 15 minutes ({{ printf \"%.0f\" (mul $values.A.Value 100.0) }}%)";
           from = 300;
           noData = "OK";
         };
@@ -456,10 +462,10 @@ in
           name = "litellm";
           uid = "infra-litellm-upstream-failures";
           title = "LiteLLM upstream failing";
-          expr = "sum by (model) (rate(litellm_deployment_failure_responses[5m]))";
-          threshold = 0.1;
+          expr = "sum by (litellm_model_name) (increase(litellm_deployment_failure_responses_total{litellm_model_name!=\"\"}[15m]))";
+          threshold = 5;
           severity = "warning";
-          summary = "LiteLLM is logging sustained upstream failures against {{ $labels.model }}; cli-proxy-api may be unhealthy";
+          summary = "{{ $labels.litellm_model_name }} failed {{ printf \"%.0f\" $values.A.Value }} times in the last 15 minutes; cli-proxy-api may be unhealthy";
           from = 300;
           noData = "OK";
         };
