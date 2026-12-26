@@ -16,10 +16,18 @@ pub mod posthog;
 pub mod sentry;
 pub mod slack;
 
+use std::collections::BTreeSet;
+use std::sync::LazyLock;
+
 use governance_core::loader::GovernanceData;
 use serde_json::json;
 
 use crate::tf_json::TfJsonFile;
+
+static PROJECT_SECRETS: LazyLock<BTreeSet<&str>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../project-secrets.json"))
+        .expect("project-secrets.json is a list of names")
+});
 
 pub fn generate(
     axis: &str,
@@ -94,8 +102,12 @@ pub fn generate(
     })
 }
 
-// New vars must be allowed in infrastructure's `governance_project_secrets`
 fn add_secret(tf: &mut TfJsonFile, key: &str, repo: &str, profile: &str, var: &str, value: &str) {
+    assert!(
+        PROJECT_SECRETS.contains(var),
+        "{var} is missing from project-secrets.json"
+    );
+
     tf.add_resource(
         "vault_kv_secret_v2",
         key,

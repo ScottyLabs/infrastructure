@@ -1,34 +1,11 @@
-{ config, lib, ... }:
+{
+  config,
+  inputs,
+  lib,
+  ...
+}:
 let
-  # Per-project secrets written by the tfgen outputs
-  projectSecrets = [
-    "SENTRY_DSN"
-    "PUBLIC_POSTHOG_KEY"
-    "PUBLIC_POSTHOG_HOST"
-    "POSTHOG_PROJECT_ID"
-    "OIDC_CLIENT_ID"
-    "OIDC_CLIENT_SECRET"
-    "KEYCLOAK_URL"
-    "KEYCLOAK_REALM"
-    "OAUTH_RELAY_URL"
-    "PROJECT_GROUP"
-    "PROJECT_ADMIN_GROUP"
-    "KEYCLOAK_ADMIN_CLIENT_ID"
-    "KEYCLOAK_ADMIN_CLIENT_SECRET"
-    "LITELLM_API_KEY"
-    "LITELLM_BASE_URL"
-    "CDN_S3_ENDPOINT"
-    "CDN_S3_BUCKET"
-    "CDN_ACCESS_KEY_ID"
-    "CDN_SECRET_ACCESS_KEY"
-    "CDN_PUBLIC_URL"
-    "EMAIL_FROM"
-    "EMAIL_INBOX"
-    "SMTP_HOST"
-    "SMTP_PORT"
-    "SMTP_USERNAME"
-    "SMTP_PASSWORD"
-  ];
+  projectSecrets = lib.importJSON "${inputs.self}/crates/governance-tfgen/project-secrets.json";
 in
 {
   tofu.governance-access = {
