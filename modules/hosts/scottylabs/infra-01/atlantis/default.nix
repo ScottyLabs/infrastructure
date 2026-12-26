@@ -113,8 +113,8 @@ in
           (pkgs.writeShellApplication {
             name = "atlantis-permissions";
             text = ''
-              case "$1" in
-                plan | unlock | version | cancel) echo pass ;;
+              case "$2 $1" in
+                *" unlock" | *" version" | *" cancel" | "ScottyLabs/governance plan") echo pass ;;
                 *)
                   case "$USER_NAME" in
                     ${lib.concatStringsSep " | " registeredUsers}) echo pass ;;
