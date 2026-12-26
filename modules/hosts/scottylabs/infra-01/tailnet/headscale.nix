@@ -191,7 +191,7 @@ in
               x = 0;
               y = 0;
             };
-            targets = [ (grafana.target { expr = "headscale_nodestore_nodes_total"; }) ];
+            targets = [ (grafana.target { expr = "headscale_nodestore_nodes"; }) ];
             defaults.unit = "short";
           })
           (grafana.timeseries {
@@ -227,27 +227,11 @@ in
             defaults.unit = "ops";
           })
           (grafana.timeseries {
-            title = "HTTP latency (p95)";
-            pos = {
-              h = 8;
-              w = 12;
-              x = 0;
-              y = 8;
-            };
-            targets = [
-              (grafana.target {
-                expr = "histogram_quantile(0.95, sum by (le, path) (rate(headscale_http_duration_seconds_bucket[5m])))";
-                legend = "{{path}}";
-              })
-            ];
-            defaults.unit = "s";
-          })
-          (grafana.timeseries {
             title = "NodeStore operation duration (p95)";
             pos = {
               h = 8;
-              w = 12;
-              x = 12;
+              w = 24;
+              x = 0;
               y = 8;
             };
             targets = [
