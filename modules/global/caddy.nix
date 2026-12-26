@@ -1,13 +1,95 @@
-{ data, grafana, ... }:
 {
-  flake.modules.nixos.caddy =
+  config,
+  grafana,
+  lib,
+  ...
+}:
+let
+  inherit (config.dns) zones;
+  sites = lib.filter (node: node.PROXY != null) config.dns.nodes;
+
+  # Caddy's own endpoint also serves its admin API
+  metricsPort = 2020;
+  anubisMetricsPort = PROXY: PROXY.port + 10000;
+in
+{
+  dns.node =
+    { config, ... }:
+    {
+      config.METRICS = lib.mkMerge [
+        (lib.mkIf (config.SYSTEM != null && lib.any (site: site.HOST == config.SYSTEM.id) sites) {
+          caddy.port = metricsPort;
+        })
+        (lib.mkIf (config.PROXY != null && config.PROXY.anubis) {
+          anubis = {
+            port = anubisMetricsPort config.PROXY;
+            labels.site = config.FQDN;
+          };
+        })
+      ];
+
+      options.PROXY = lib.mkOption {
+        default = null;
+        description = "Local HTTP service that Caddy serves at this name";
+        type = lib.types.nullOr (
+          lib.types.submodule (
+            { config, ... }:
+            {
+              options = {
+                port = lib.mkOption {
+                  type = lib.types.port;
+                  description = "Loopback port of the service";
+                };
+                anubis = lib.mkOption {
+                  type = lib.types.bool;
+                  default = false;
+                  description = "Whether to serve the site through Anubis";
+                };
+                extraConfig = lib.mkOption {
+                  type = lib.types.lines;
+                  default = "";
+                  description = "Options for the reverse_proxy directive";
+                };
+                address = lib.mkOption {
+                  type = lib.types.str;
+                  readOnly = true;
+                  default = "127.0.0.1:${toString config.port}";
+                  description = "Local address of the service";
+                };
+              };
+            }
+          )
+        );
+      };
+    };
+
+  flake.modules.nixos.global =
     {
       config,
+      host,
       lib,
       pkgs,
       ...
     }:
     let
+      hostSites = lib.filter (site: site.HOST == host.HOST) sites;
+      siteConfig =
+        { PROXY, ... }:
+        if PROXY.anubis then
+          { anubis.upstream = "http://${PROXY.address}"; }
+        else
+          {
+            extraConfig =
+              if PROXY.extraConfig == "" then
+                "reverse_proxy ${PROXY.address}"
+              else
+                ''
+                  reverse_proxy ${PROXY.address} {
+                    ${PROXY.extraConfig}
+                  }
+                '';
+          };
+
       anubisInstance = site: lib.replaceStrings [ "." ] [ "-" ] site;
       anubisSocket = site: config.services.anubis.instances.${anubisInstance site}.settings.BIND;
       anubisSites = lib.filterAttrs (_: site: site.anubis != null) config.services.caddy.virtualHosts;
@@ -17,7 +99,7 @@
         map (site: lib.head (lib.splitString ":" site)) (lib.attrNames config.services.caddy.virtualHosts)
       );
       outsideCloudflare = lib.filter (
-        host: !lib.any (zone: lib.hasSuffix ".${zone}" ".${host}") (lib.attrNames data.zones)
+        vhost: !lib.any (zone: lib.hasSuffix ".${zone}" ".${vhost}") (lib.attrNames zones)
       ) vhosts;
     in
     {
@@ -80,6 +162,10 @@
         ];
 
         services.caddy = {
+          enable = lib.mkIf (hostSites != [ ]) true;
+          virtualHosts = lib.listToAttrs (
+            map (site: lib.nameValuePair site.FQDN (siteConfig site)) hostSites
+          );
           package = pkgs.caddy.withPlugins {
             plugins = [
               # for DNS-01 renewal of proxied vhosts
@@ -89,16 +175,24 @@
             ];
             hash = "sha256-J8DyAZdIEM1aQcdGVYnjYeaTrAdH1WjsU+OXeec1DJI=";
           };
+          # Only allowed over Tailscale
+          extraConfig = ''
+            http://:${toString metricsPort} {
+              metrics /metrics
+            }
+          '';
           globalConfig = lib.mkMerge [
             ''
-              metrics
+              metrics {
+                per_host
+              }
             ''
             # Certificates for domains outside Cloudflare use the default HTTP-01 and TLS-ALPN challenges
             (lib.mkIf config.scottylabs.caddy.dnsChallenge ''
               acme_dns cloudflare {env.CF_DNS_API_TOKEN}
             '')
             # Real client IP for requests tunneled through Cloudflare
-            (lib.mkIf (config.scottylabs.cloudflared.tunnelId != null) ''
+            (lib.mkIf (host.TUNNEL != null) ''
               servers {
                 trusted_proxies static 127.0.0.1/32 ::1/128
                 client_ip_headers Cf-Connecting-Ip
@@ -121,11 +215,25 @@
           allowedUDPPorts = [ 443 ];
         };
 
-        services.anubis.instances = lib.mapAttrs' (
-          site:
-          { anubis, ... }:
-          lib.nameValuePair (anubisInstance site) { settings.TARGET = anubis.upstream; }
-        ) anubisSites;
+        services.anubis.instances = lib.mkMerge [
+          (lib.mapAttrs' (
+            site:
+            { anubis, ... }:
+            lib.nameValuePair (anubisInstance site) { settings.TARGET = anubis.upstream; }
+          ) anubisSites)
+          (lib.listToAttrs (
+            map (
+              { FQDN, PROXY, ... }:
+              lib.nameValuePair (anubisInstance FQDN) {
+                settings = {
+                  METRICS_BIND_NETWORK = "tcp";
+                  # Only allowed over Tailscale
+                  METRICS_BIND = ":${toString (anubisMetricsPort PROXY)}";
+                };
+              }
+            ) (lib.filter (site: site.PROXY.anubis) hostSites)
+          ))
+        ];
 
         # Caddy proxies to Anubis's Unix sockets
         users.users = lib.mkIf (anubisSites != { }) {
@@ -135,6 +243,96 @@
     };
 
   scottylabs.observability.dashboards = [
+    {
+      folder = "infra";
+      name = "anubis";
+      source = grafana.dashboard {
+        title = "Anubis";
+        uid = "infra-anubis";
+        from = "now-24h";
+        panels = grafana.grid [
+          (grafana.timeseries {
+            title = "Challenges passed";
+            pos = {
+              w = 12;
+              h = 8;
+            };
+            targets = [
+              (grafana.target {
+                expr = "100 * sum by (site) (rate(anubis_challenges_validated[1h])) / (sum by (site) (rate(anubis_challenges_issued[1h])) > 0)";
+                legend = "{{site}}";
+              })
+            ];
+            defaults = {
+              unit = "percent";
+              min = 0;
+            };
+          })
+          (grafana.timeseries {
+            title = "Challenges issued";
+            pos = {
+              w = 12;
+              h = 8;
+            };
+            targets = [
+              (grafana.target {
+                expr = "sum by (site) (rate(anubis_challenges_issued[5m]))";
+                legend = "{{site}}";
+              })
+            ];
+            defaults.unit = "reqps";
+          })
+          (grafana.timeseries {
+            title = "Wrong answers";
+            pos = {
+              w = 12;
+              h = 8;
+            };
+            targets = [
+              (grafana.target {
+                expr = "sum by (site) (rate(anubis_failed_validations[5m]))";
+                legend = "{{site}}";
+              })
+            ];
+            defaults.unit = "reqps";
+          })
+          (grafana.timeseries {
+            title = "Requests by decision";
+            pos = {
+              w = 12;
+              h = 8;
+            };
+            targets = [
+              (grafana.target {
+                expr = "sum by (action) (rate(anubis_policy_results[5m]))";
+                legend = "{{action}}";
+              })
+            ];
+            defaults.unit = "reqps";
+          })
+          (grafana.table {
+            title = "Rules matched (24h)";
+            pos = {
+              w = 24;
+              h = 10;
+            };
+            targets = [
+              (grafana.target {
+                expr = "sort_desc(sum by (site, rule, action) (increase(anubis_policy_results[24h])))";
+                format = "table";
+                instant = true;
+              })
+            ];
+            transformations = [
+              {
+                id = "organize";
+                options.excludeByName.Time = true;
+              }
+            ];
+          })
+        ];
+      };
+    }
     {
       folder = "infra";
       name = "caddy";
@@ -209,7 +407,7 @@
             };
           })
           (grafana.timeseries {
-            title = "Request rate by server";
+            title = "Request rate by site";
             pos = {
               h = 8;
               w = 12;
@@ -218,8 +416,8 @@
             };
             targets = [
               (grafana.target {
-                expr = "sum by (server) (rate(caddy_http_requests_total[5m]))";
-                legend = "{{server}}";
+                expr = "sum by (host) (rate(caddy_http_requests_total[5m]))";
+                legend = "{{host}}";
               })
             ];
             defaults.unit = "reqps";
@@ -249,7 +447,7 @@
             defaults.unit = "s";
           })
           (grafana.timeseries {
-            title = "5xx by server";
+            title = "5xx by site";
             pos = {
               h = 8;
               w = 12;
@@ -258,8 +456,8 @@
             };
             targets = [
               (grafana.target {
-                expr = "sum by (server) (rate(caddy_http_requests_total{code=~\"5..\"}[5m]))";
-                legend = "{{server}}";
+                expr = "sum by (host) (rate(caddy_http_requests_total{code=~\"5..\"}[5m]))";
+                legend = "{{host}}";
               })
             ];
             defaults.unit = "reqps";
@@ -274,11 +472,27 @@
             };
             targets = [
               (grafana.target {
-                expr = "sum by (server) (caddy_http_requests_in_flight)";
-                legend = "{{server}}";
+                expr = "sum by (host) (caddy_http_requests_in_flight)";
+                legend = "{{host}}";
               })
             ];
             defaults.unit = "short";
+          })
+          (grafana.timeseries {
+            title = "Response time by site (p95)";
+            pos = {
+              h = 8;
+              w = 24;
+              x = 0;
+              y = 24;
+            };
+            targets = [
+              (grafana.target {
+                expr = "histogram_quantile(0.95, sum by (le, host) (rate(caddy_http_request_duration_seconds_bucket[5m])))";
+                legend = "{{host}}";
+              })
+            ];
+            defaults.unit = "s";
           })
         ];
       };
