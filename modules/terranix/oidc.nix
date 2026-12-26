@@ -1,23 +1,15 @@
 { config, lib, ... }:
 let
   inherit (lib) mkOption types;
-  inherit (config.flake.modules) terranix;
 
   realm_id = "\${data.keycloak_realm.scottylabs.id}";
 
-  project =
-    {
-      FQDN,
-      OIDC,
-      STATE,
-      ...
-    }:
+  client =
+    { FQDN, OIDC, ... }:
     let
       key = lib.replaceStrings [ "-" ] [ "_" ] OIDC.id;
     in
     {
-      imports = [ terranix.keycloak ];
-
       resource = {
         keycloak_openid_client.${key} = {
           inherit realm_id;
@@ -39,9 +31,7 @@ let
           claim_name = "groups";
           full_path = true;
         };
-      }
-      # The openbao project uses its client secret directly
-      // lib.optionalAttrs (STATE != "openbao") {
+
         vault_kv_secret_v2."${key}_oidc" = {
           mount = "secret";
           name = "infra/${OIDC.id}-oidc";
@@ -80,9 +70,5 @@ in
       };
     };
 
-  tofu = lib.mkMerge (
-    map (node: { ${node.STATE} = project node; }) (
-      lib.filter (node: node.OIDC != null) config.dns.nodes
-    )
-  );
+  tofu.keycloak = lib.mkMerge (map client (lib.filter (node: node.OIDC != null) config.dns.nodes));
 }

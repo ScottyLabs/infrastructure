@@ -283,12 +283,18 @@ in
       description = "KV v2 secrets engine";
     };
 
+    ephemeral.vault_kv_secret_v2.openbao_oidc = {
+      mount = "secret";
+      name = "infra/openbao-oidc";
+    };
+
     resource.vault_jwt_auth_backend.oidc = {
       path = "oidc";
       type = "oidc";
       oidc_discovery_url = keycloak.issuer;
       oidc_client_id = "openbao";
-      oidc_client_secret = "\${keycloak_openid_client.openbao.client_secret}";
+      oidc_client_secret_wo = "\${ephemeral.vault_kv_secret_v2.openbao_oidc.data[\"CLIENT_SECRET\"]}";
+      oidc_client_secret_wo_version = 1;
       default_role = "default";
       # Makes OIDC the default option on the login page
       tune = [

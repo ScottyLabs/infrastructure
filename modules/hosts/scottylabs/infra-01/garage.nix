@@ -390,9 +390,4 @@ in
       };
     };
   };
-
-  tofu.garage-webadmin.output.garage_webadmin_client_secret = {
-    value = "\${keycloak_openid_client.garage_webadmin.client_secret}";
-    sensitive = true;
-  };
 }

@@ -261,16 +261,5 @@ in
         data_json = "\${jsonencode({ SECRET = random_password.headplane_cookie.result })}";
       };
     };
-
-    output = {
-      headscale_client_secret = {
-        value = "\${keycloak_openid_client.headscale.client_secret}";
-        sensitive = true;
-      };
-      headplane_client_secret = {
-        value = "\${keycloak_openid_client.headplane.client_secret}";
-        sensitive = true;
-      };
-    };
   };
 }

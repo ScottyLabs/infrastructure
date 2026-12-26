@@ -1,5 +1,4 @@
 {
-  config,
   inputs,
   lib,
   ...
@@ -9,8 +8,6 @@ let
 in
 {
   tofu.governance-access = {
-    imports = [ config.flake.modules.terranix.keycloak ];
-
     # Policy for governance CI to manage project identity resources
     resource.vault_policy.governance = {
       name = "governance";
@@ -37,7 +34,9 @@ in
     };
 
     output.governance_approle_role_id.value = "\${vault_approle_auth_backend_role.governance.role_id}";
+  };
 
+  tofu.keycloak = {
     # Service-account client governance authenticates as to manage OIDC clients
     resource.keycloak_openid_client.governance_cli = {
       realm_id = "\${data.keycloak_realm.scottylabs.id}";

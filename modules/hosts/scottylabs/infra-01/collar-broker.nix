@@ -61,9 +61,7 @@ in
       };
     };
 
-  tofu.collar-broker = {
-    imports = [ config.flake.modules.terranix.keycloak ];
-
+  tofu.keycloak = {
     resource.keycloak_openid_client.collar_broker = {
       realm_id = "\${data.keycloak_realm.scottylabs.id}";
       client_id = "collar-broker";
