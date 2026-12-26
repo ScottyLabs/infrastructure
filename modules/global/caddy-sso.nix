@@ -1,18 +1,140 @@
-{ data, ... }:
+{ config, lib, ... }:
+let
+  inherit (lib) mkOption types;
+  inherit (config.flake.dns.org.scottylabs) idp;
+  inherit (config.flake.modules) terranix;
+
+  realm = "scottylabs";
+  nodes = lib.filter (node: node.SSO != null) config.dns.nodes;
+
+  sessionKey =
+    { SSO, ... }:
+    let
+      key = "${lib.replaceStrings [ "-" ] [ "_" ] SSO.id}_jwt";
+    in
+    {
+      imports = [ terranix.random ];
+
+      resource.random_password.${key} = {
+        length = 64;
+        special = false;
+      };
+
+      resource.vault_kv_secret_v2.${key} = {
+        mount = "secret";
+        name = "infra/${SSO.id}-jwt";
+        data_json = "\${jsonencode({ SECRET = random_password.${key}.result })}";
+      };
+    };
+in
 {
+  dns.node =
+    { config, ... }:
+    {
+      options.SSO = mkOption {
+        default = null;
+        description = "Login that Caddy requires for this name";
+        type = types.nullOr (
+          types.submodule {
+            options = {
+              id = mkOption {
+                type = types.str;
+                default = lib.head (lib.splitString "." config.FQDN);
+                description = "Name of the login and its Keycloak client";
+              };
+              publicPaths = mkOption {
+                type = types.listOf types.str;
+                default = [ ];
+                description = "Caddy path patterns served without login";
+              };
+              protectedPaths = mkOption {
+                type = types.listOf types.str;
+                default = [ ];
+                description = "Caddy path patterns to limit login to";
+              };
+              group = mkOption {
+                type = types.str;
+                default = "/projects/devops";
+                description = "Group required to log in";
+              };
+              provider = mkOption {
+                default = null;
+                description = "OIDC provider to use instead of Keycloak";
+                type = types.nullOr (
+                  types.submodule {
+                    options = {
+                      metadataUrl = mkOption {
+                        type = types.str;
+                        description = "OIDC discovery URL";
+                      };
+                      clientId = mkOption {
+                        type = types.str;
+                        description = "OIDC client ID";
+                      };
+                      clientSecret = mkOption {
+                        type = types.str;
+                        description = "Name in SECRETS of the client secret";
+                      };
+                      sessionKey = mkOption {
+                        type = types.str;
+                        description = "Name in SECRETS of the session key";
+                      };
+                    };
+                  }
+                );
+              };
+            };
+          }
+        );
+      };
+
+      config.OIDC = lib.mkIf (config.SSO != null && config.SSO.provider == null) {
+        inherit (config.SSO) id;
+        redirects = [ "/auth/oauth2/${realm}/authorization-code-callback" ];
+      };
+
+      # Redirects to the login page
+      config.PROBE = lib.mkIf (config.SSO != null && config.SSO.protectedPaths == [ ]) {
+        status = lib.mkDefault 302;
+      };
+    };
+
+  tofu = lib.mkMerge (
+    map (node: { ${node.STATE} = sessionKey node; }) (
+      lib.filter (node: node.SSO.provider == null) nodes
+    )
+  );
+
   # OIDC login for caddy vhosts
-  flake.modules.nixos.caddy-sso =
+  flake.modules.nixos.global =
     {
       config,
+      host,
       lib,
       pkgs,
       ...
     }:
     let
-      cfg = config.scottylabs.caddy.sso;
+      sites = lib.listToAttrs (
+        map (
+          { FQDN, SSO, ... }:
+          lib.nameValuePair SSO.id (
+            {
+              metadataUrl = "http://${idp.PROXY.address}/realms/${realm}/.well-known/openid-configuration";
+              clientId = SSO.id;
+            }
+            // lib.optionalAttrs (SSO.provider != null) SSO.provider
+            // removeAttrs SSO [ "id" ]
+            // {
+              domain = FQDN;
+            }
+          )
+        ) (lib.filter (node: node.HOST == host.HOST) nodes)
+      );
 
-      realm = "scottylabs";
-      group = "/projects/devops";
+      keycloakSites = lib.filterAttrs (_: site: site.provider == null) sites;
+      externalSites = lib.filterAttrs (_: site: site.provider != null) sites;
+
       credentials = "/run/credentials/caddy.service";
       envFile = "/run/caddy/sso.env";
       envVar = name: kind: "SSO_${lib.toUpper (lib.replaceStrings [ "-" ] [ "_" ] name)}_${kind}";
@@ -28,7 +150,7 @@
         lib.mapAttrsToList (name: site: ''
           oauth identity provider ${name}-oidc {
             driver generic
-            realm ${site.realm}
+            realm ${realm}
             client_id ${site.clientId}
             client_secret {env.${envVar name "OIDC"}}
             scopes openid email profile
@@ -62,88 +184,11 @@
             allow roles ${site.group}
             crypto key verify {env.${envVar name "JWT"}}
           }
-        '') cfg.sites
+        '') sites
       );
     in
     {
-      options.scottylabs.caddy.sso.sites = lib.mkOption {
-        type = lib.types.attrsOf (
-          lib.types.submodule (
-            { name, ... }:
-            {
-              options = {
-                domain = lib.mkOption {
-                  type = lib.types.str;
-                  description = "Caddy virtual host gated behind OIDC login";
-                };
-
-                publicPaths = lib.mkOption {
-                  type = lib.types.listOf lib.types.str;
-                  default = [ ];
-                  description = "Caddy path patterns served without login";
-                };
-
-                protectedPaths = lib.mkOption {
-                  type = lib.types.listOf lib.types.str;
-                  default = [ ];
-                  description = "Caddy path patterns to limit login to";
-                };
-
-                realm = lib.mkOption {
-                  type = lib.types.str;
-                  default = realm;
-                  description = "caddy-security realm";
-                };
-
-                metadataUrl = lib.mkOption {
-                  type = lib.types.str;
-                  default = "http://127.0.0.1:${toString data.ports.keycloak.http}/realms/${realm}/.well-known/openid-configuration";
-                  description = "OIDC discovery URL";
-                };
-
-                clientId = lib.mkOption {
-                  type = lib.types.str;
-                  default = name;
-                  defaultText = lib.literalExpression "name";
-                  description = "OIDC client ID";
-                };
-
-                group = lib.mkOption {
-                  type = lib.types.str;
-                  default = group;
-                  description = "Group required to log in";
-                };
-
-                secretFiles = lib.mkOption {
-                  type = lib.types.nullOr (
-                    lib.types.submodule {
-                      options = {
-                        oidc = lib.mkOption {
-                          type = lib.types.path;
-                          description = "File holding the client secret";
-                        };
-                        jwt = lib.mkOption {
-                          type = lib.types.path;
-                          description = "File holding the session key";
-                        };
-                      };
-                    }
-                  );
-                  default = null;
-                  description = ''
-                    Files holding the client secret and session key.
-                    When null, they come from OpenBao at infra/<name>-oidc and infra/<name>-jwt.
-                  '';
-                };
-              };
-            }
-          )
-        );
-        default = { };
-        description = "Virtual hosts gated behind OIDC login";
-      };
-
-      config = lib.mkIf (cfg.sites != { }) {
+      config = lib.mkIf (sites != { }) {
         services.caddy = {
           globalConfig = ''
             order authenticate before respond
@@ -162,40 +207,34 @@
                 @${name}-protected ${protectedMatcher site}
                 authorize @${name}-protected with ${name}-policy
 
-                redir /auth/login https://${site.domain}/auth/oauth2/${site.realm}/ 302
+                redir /auth/login https://${site.domain}/auth/oauth2/${realm}/ 302
 
                 route /auth* {
                   authenticate with ${name}-portal
                 }
               '';
             }
-          ) cfg.sites;
+          ) sites;
         };
 
         systemd.services.caddy = {
-          vault.infraSecrets = lib.concatMapAttrs (
-            name: site:
-            lib.optionalAttrs (site.secretFiles == null) {
-              "${name}-oidc" = {
-                path = "${name}-oidc";
-                key = "CLIENT_SECRET";
-              };
-              "${name}-jwt" = {
-                path = "${name}-jwt";
-                key = "SECRET";
-              };
-            }
-          ) cfg.sites;
+          vault.infraSecrets = lib.concatMapAttrs (name: _: {
+            "${name}-oidc" = {
+              path = "${name}-oidc";
+              key = "CLIENT_SECRET";
+            };
+            "${name}-jwt" = {
+              path = "${name}-jwt";
+              key = "SECRET";
+            };
+          }) keycloakSites;
 
           serviceConfig = {
             LoadCredential = lib.concatLists (
-              lib.mapAttrsToList (
-                name: site:
-                lib.optionals (site.secretFiles != null) [
-                  "${name}-oidc:${site.secretFiles.oidc}"
-                  "${name}-jwt:${site.secretFiles.jwt}"
-                ]
-              ) cfg.sites
+              lib.mapAttrsToList (name: site: [
+                "${name}-oidc:${config.sops.secrets.${site.clientSecret}.path}"
+                "${name}-jwt:${config.sops.secrets.${site.sessionKey}.path}"
+              ]) externalSites
             );
             RuntimeDirectory = "caddy";
             RuntimeDirectoryMode = "0750";
@@ -213,7 +252,7 @@
                         printf '${envVar name "JWT"}=%s\n' "$(cat ${credentials}/${name}-jwt)"
                       } >> ${envFile}
                     fi
-                  '') cfg.sites
+                  '') sites
                 )}
               '')
             ];
