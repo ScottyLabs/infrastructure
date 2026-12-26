@@ -31,7 +31,7 @@ let
   ];
 in
 {
-  tofu.governance = {
+  tofu.governance-access = {
     imports = [ config.flake.modules.terranix.keycloak ];
 
     # Policy for governance CI to manage project identity resources
