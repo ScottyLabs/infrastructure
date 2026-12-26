@@ -3,6 +3,7 @@
 
 # Build
 sites/docs/site/
+target/
 
 # OS
 .DS_Store
