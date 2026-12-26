@@ -1,11 +1,32 @@
 {
-  data,
+  config,
   inputs,
   grafana,
+  keycloak,
   ...
 }:
+let
+  inherit (config.flake.dns.org.scottylabs) litellm;
+in
 {
-  flake.modules.nixos.scottylabs-infra-01-litellm =
+  flake.dns.org.scottylabs.litellm = {
+    HOST = "scottylabs-infra-01";
+    PROXY.port = 4000;
+    STATE = "litellm";
+    COMMENT = "LiteLLM AI gateway fronting cli-proxy-api";
+    PROBE.path = "/health/liveliness";
+    SECRETS.typesafe-api-key.restartUnits = [ "litellm.service" ];
+    OIDC = {
+      name = "LiteLLM";
+      redirects = [ "/sso/callback" ];
+    };
+    METRICS.litellm = {
+      path = "/metrics/";
+      authorization.credentials_file = "/run/credentials/prometheus.service/litellmmetrics";
+    };
+  };
+
+  flake.modules.nixos.scottylabs-infra-01 =
     {
       config,
       lib,
@@ -14,19 +35,37 @@
     }:
 
     let
-      cfg = config.scottylabs.ai-gateway.litellm;
-      keycloakRealmBase = "${cfg.keycloakIssuerBase}/realms/${cfg.keycloakRealm}";
+      cliProxyApi = "http://127.0.0.1:${toString config.services.cliproxyapi.settings.port}";
+
+      model = adapter: apiBase: id: {
+        model_name = id;
+        litellm_params = {
+          model = "${adapter}/${id}";
+          api_base = apiBase;
+          api_key = "os.environ/CLI_PROXY_API_KEY";
+        };
+      };
+      # LiteLLM appends /v1/messages itself
+      anthropic = model "anthropic" cliProxyApi;
+      openai = model "openai" "${cliProxyApi}/v1";
+      xai = model "xai" "${cliProxyApi}/v1";
+
+      credentials = "/run/credentials/litellm.service";
+      oidcEndpoint = "${keycloak.issuer}/protocol/openid-connect";
+      # Members get proxy_admin, everyone else is denied login
+      adminGroup = "/projects/devops/admins";
+      envFile = "/run/litellm/env";
       databaseUrl = "postgresql://litellm@localhost/litellm?host=/run/postgresql";
       composeEnvScript = pkgs.writeShellScript "compose-litellm-env" ''
         set -eu
         umask 0077
         {
-          printf 'LITELLM_MASTER_KEY=%s\n' "$(cat ${cfg.masterKeyFile})"
-          printf 'LITELLM_SALT_KEY=%s\n' "$(cat ${cfg.saltKeyFile})"
-          printf 'GENERIC_CLIENT_SECRET=%s\n' "$(cat ${cfg.oidcClientSecretFile})"
-          printf 'CLI_PROXY_API_KEY=%s\n' "$(cat ${cfg.cliProxyApiKeyFile})"
+          printf 'LITELLM_MASTER_KEY=%s\n' "$(cat ${credentials}/master)"
+          printf 'LITELLM_SALT_KEY=%s\n' "$(cat ${credentials}/salt)"
+          printf 'GENERIC_CLIENT_SECRET=%s\n' "$(cat ${credentials}/oidc)"
+          printf 'CLI_PROXY_API_KEY=%s\n' "$(cat ${credentials}/cliproxy)"
           printf 'TYPESAFE_API_KEY=%s\n' "$(cat "$CREDENTIALS_DIRECTORY/typesafe")"
-        } > ${cfg.runtimeEnvFile}
+        } > ${envFile}
       '';
       expressionPkg = pkgs.python313Packages.buildPythonPackage {
         pname = "expression";
@@ -43,229 +82,130 @@
     {
       imports = [ inputs.llm-pkgs.nixosModules.litellm ];
 
-      options.scottylabs.ai-gateway.litellm = {
-        enable = lib.mkEnableOption "LiteLLM proxy fronting cli-proxy-api";
+      users.users.litellm = {
+        isSystemUser = true;
+        group = "litellm";
+        home = "/var/lib/litellm";
+      };
+      users.groups.litellm = { };
 
-        domain = lib.mkOption {
-          type = lib.types.str;
-          default = "litellm.scottylabs.org";
-          description = "Public hostname Caddy reverse-proxies to LiteLLM.";
+      services.litellm = {
+        enable = true;
+        host = "127.0.0.1";
+        inherit (litellm.PROXY) port;
+        environmentFile = envFile;
+
+        environment = {
+          SCARF_NO_ANALYTICS = "True";
+          DO_NOT_TRACK = "True";
+          ANONYMIZED_TELEMETRY = "False";
+
+          PROXY_BASE_URL = "https://${litellm.FQDN}";
+          DATABASE_URL = databaseUrl;
+
+          GENERIC_CLIENT_ID = "litellm";
+          GENERIC_AUTHORIZATION_ENDPOINT = "${oidcEndpoint}/auth";
+          GENERIC_TOKEN_ENDPOINT = "${oidcEndpoint}/token";
+          GENERIC_USERINFO_ENDPOINT = "${oidcEndpoint}/userinfo";
+          GENERIC_SCOPE = "openid email profile";
+          GENERIC_INCLUDE_CLIENT_CREDENTIALS = "false";
+
+          GENERIC_USER_ID_ATTRIBUTE = "sub";
+          GENERIC_USER_EMAIL_ATTRIBUTE = "email";
+          GENERIC_USER_DISPLAY_NAME_ATTRIBUTE = "name";
+          GENERIC_USER_FIRST_NAME_ATTRIBUTE = "given_name";
+          GENERIC_USER_LAST_NAME_ATTRIBUTE = "family_name";
+
+          GENERIC_ROLE_MAPPINGS_GROUP_CLAIM = "groups";
+          GENERIC_ROLE_MAPPINGS_ROLES = builtins.toJSON {
+            proxy_admin = [ adminGroup ];
+          };
+          GENERIC_ROLE_MAPPINGS_DEFAULT_ROLE = "internal_user";
+
+          # Redirect the login form straight to Keycloak
+          AUTO_REDIRECT_UI_LOGIN_TO_SSO = "true";
+
+          PYTHONPATH = "${expressionPkg}/lib/python3.13/site-packages";
         };
 
-        host = lib.mkOption {
-          type = lib.types.str;
-          default = "127.0.0.1";
-          description = "LiteLLM HTTP listen address.";
-        };
+        settings = {
+          model_list =
+            map anthropic [
+              "claude-fable-5-2"
+              "claude-opus-5-6"
+              "claude-sonnet-5-6"
+              "claude-haiku-5-5"
+            ]
+            ++ map openai [
+              "gpt-6.3-astra"
+              "gpt-6.2-sol"
+              "gpt-6.1-terra"
+              "gpt-6-luna"
+              "codex-auto-review"
+            ]
+            ++ map xai [
+              "grok-4.7"
+              "grok-4.7-build-fast"
+            ];
 
-        keycloakIssuerBase = lib.mkOption {
-          type = lib.types.str;
-          default = "https://idp.scottylabs.org";
-          description = "Keycloak base URL without the realm path.";
-        };
+          general_settings = {
+            database_url = databaseUrl;
+            allow_user_auth = true;
+            ui_access_mode = {
+              type = "restricted_sso_group";
+              restricted_sso_group = adminGroup;
+              sso_group_jwt_field = "groups";
+            };
+          };
 
-        keycloakRealm = lib.mkOption {
-          type = lib.types.str;
-          default = "scottylabs";
-          description = "Keycloak realm hosting the LiteLLM OIDC client.";
-        };
-
-        adminGroupPath = lib.mkOption {
-          type = lib.types.str;
-          default = "/projects/devops/admins";
-          description = ''
-            Full Keycloak group path whose members get the LiteLLM `proxy_admin`
-            role. Users outside this group are denied login (no `internal_user`
-            fallback). Path must match the `full_path = true` group claim shape.
-          '';
-        };
-
-        masterKeyFile = lib.mkOption {
-          type = lib.types.path;
-          description = ''
-            Path to a file (readable by the litellm user) containing the raw
-            LITELLM_MASTER_KEY value. The master key bypasses virtual-key auth
-            and is used by governance tfgen to provision team keys.
-          '';
-        };
-
-        saltKeyFile = lib.mkOption {
-          type = lib.types.path;
-          description = ''
-            Path to a file (readable by the litellm user) containing the raw
-            LITELLM_SALT_KEY value used to hash virtual keys in the database.
-            Rotating this key invalidates every existing virtual key.
-          '';
-        };
-
-        oidcClientSecretFile = lib.mkOption {
-          type = lib.types.path;
-          description = "Path to a file containing the Keycloak OIDC client_secret for LiteLLM.";
-        };
-
-        cliProxyApiKeyFile = lib.mkOption {
-          type = lib.types.path;
-          description = ''
-            Path to a file (readable by the litellm user) containing the
-            bearer token cli-proxy-api expects on inbound model requests.
-            The same secret must be present in
-            `scottylabs.cli-proxy-api.apiKeyFiles` on the backend host.
-          '';
-        };
-
-        runtimeEnvFile = lib.mkOption {
-          type = lib.types.path;
-          default = "/run/litellm/env";
-          description = "Composed KEY=VALUE env file consumed by the litellm service.";
-        };
-
-        cliProxyApiUrl = lib.mkOption {
-          type = lib.types.str;
-          default = "http://127.0.0.1:${toString data.ports.cliProxyApi}";
-          description = "Base URL of the cli-proxy-api backend.";
-        };
-
-        models = lib.mkOption {
-          type = lib.types.listOf (
-            lib.types.submodule {
-              options = {
-                name = lib.mkOption {
-                  type = lib.types.str;
-                  description = "Public model name advertised by LiteLLM.";
-                };
-                upstream = lib.mkOption {
-                  type = lib.types.str;
-                  description = ''
-                    LiteLLM model identifier (e.g. `openai/gpt-4o`,
-                    `anthropic/claude-3-5-sonnet-20241022`). The prefix selects
-                    the chat-completion adapter LiteLLM uses to call the
-                    cli-proxy-api backend.
-                  '';
-                };
-                apiBase = lib.mkOption {
-                  type = lib.types.str;
-                  default = "${cfg.cliProxyApiUrl}/v1";
-                  defaultText = lib.literalExpression ''"''${config.scottylabs.ai-gateway.litellm.cliProxyApiUrl}/v1"'';
-                  description = ''
-                    URL LiteLLM sends this model's requests to. The default is
-                    cli-proxy-api's OpenAI-compatible endpoint. Models using the
-                    `anthropic/` adapter need the base URL instead, because
-                    LiteLLM appends `/v1/messages` itself.
-                  '';
-                };
-              };
-            }
-          );
-          default = [ ];
-          description = ''
-            Model list routed through cli-proxy-api. Empty by default; populate
-            per-host once the backend's model coverage is finalized.
-          '';
-        };
-
-        settings = lib.mkOption {
-          type = lib.types.attrs;
-          default = { };
-          description = ''
-            Extra `services.litellm.settings` merged on top of the derived
-            defaults (model_list, general_settings.database_url, ...).
-          '';
+          litellm_settings = {
+            drop_params = true;
+            callbacks = [ "prometheus" ];
+          };
         };
       };
 
-      config = lib.mkIf cfg.enable {
-        users.users.litellm = {
-          isSystemUser = true;
-          group = "litellm";
-          home = "/var/lib/litellm";
-        };
-        users.groups.litellm = { };
-
-        services.litellm = {
-          enable = true;
-          inherit (cfg) host;
-          port = data.ports.litellm;
-          environmentFile = cfg.runtimeEnvFile;
-
-          environment = {
-            SCARF_NO_ANALYTICS = "True";
-            DO_NOT_TRACK = "True";
-            ANONYMIZED_TELEMETRY = "False";
-
-            PROXY_BASE_URL = "https://${cfg.domain}";
-            DATABASE_URL = databaseUrl;
-
-            GENERIC_CLIENT_ID = "litellm";
-            GENERIC_AUTHORIZATION_ENDPOINT = "${keycloakRealmBase}/protocol/openid-connect/auth";
-            GENERIC_TOKEN_ENDPOINT = "${keycloakRealmBase}/protocol/openid-connect/token";
-            GENERIC_USERINFO_ENDPOINT = "${keycloakRealmBase}/protocol/openid-connect/userinfo";
-            GENERIC_SCOPE = "openid email profile";
-            GENERIC_INCLUDE_CLIENT_CREDENTIALS = "false";
-
-            GENERIC_USER_ID_ATTRIBUTE = "sub";
-            GENERIC_USER_EMAIL_ATTRIBUTE = "email";
-            GENERIC_USER_DISPLAY_NAME_ATTRIBUTE = "name";
-            GENERIC_USER_FIRST_NAME_ATTRIBUTE = "given_name";
-            GENERIC_USER_LAST_NAME_ATTRIBUTE = "family_name";
-
-            GENERIC_ROLE_MAPPINGS_GROUP_CLAIM = "groups";
-            GENERIC_ROLE_MAPPINGS_ROLES = builtins.toJSON {
-              proxy_admin = [ cfg.adminGroupPath ];
-            };
-            GENERIC_ROLE_MAPPINGS_DEFAULT_ROLE = "internal_user";
-
-            # Redirect the login form straight to Keycloak
-            AUTO_REDIRECT_UI_LOGIN_TO_SSO = "true";
-
-            PYTHONPATH = "${expressionPkg}/lib/python3.13/site-packages";
+      systemd.services.litellm = {
+        vault.infraSecrets = {
+          # Also used by governance to create team keys
+          master = {
+            path = "litellm-master-key";
+            key = "MASTER_KEY";
           };
-
-          settings = lib.recursiveUpdate {
-            model_list = map (m: {
-              model_name = m.name;
-              litellm_params = {
-                model = m.upstream;
-                api_base = m.apiBase;
-                api_key = "os.environ/CLI_PROXY_API_KEY";
-              };
-            }) cfg.models;
-
-            general_settings = {
-              database_url = databaseUrl;
-              allow_user_auth = true;
-              ui_access_mode = {
-                type = "restricted_sso_group";
-                restricted_sso_group = cfg.adminGroupPath;
-                sso_group_jwt_field = "groups";
-              };
-            };
-
-            litellm_settings = {
-              drop_params = true;
-              callbacks = [ "prometheus" ];
-            };
-          } cfg.settings;
-        };
-
-        systemd.services.litellm = {
-          after = [ "postgresql.target" ];
-          wants = [ "postgresql.target" ];
-          serviceConfig = {
-            DynamicUser = lib.mkForce false;
-            User = "litellm";
-            Group = "litellm";
-            EnvironmentFile = lib.mkForce [ "-${cfg.runtimeEnvFile}" ];
-            ExecStartPre = lib.mkBefore [ composeEnvScript ];
+          # Rotating it invalidates every virtual key
+          salt = {
+            path = "litellm-salt-key";
+            key = "SALT_KEY";
+          };
+          oidc = {
+            path = "litellm-oidc";
+            key = "CLIENT_SECRET";
+          };
+          cliproxy = {
+            path = "cli-proxy-api-key";
+            key = "API_KEY";
           };
         };
-
-        services.caddy.virtualHosts.${cfg.domain}.extraConfig = ''
-          redir / /ui/
-          reverse_proxy ${cfg.host}:${toString data.ports.litellm}
-        '';
-
-        scottylabs.postgresql.databases = [ "litellm" ];
+        after = [ "postgresql.target" ];
+        wants = [ "postgresql.target" ];
+        serviceConfig = {
+          DynamicUser = lib.mkForce false;
+          User = "litellm";
+          Group = "litellm";
+          LoadCredential = [ "typesafe:${config.sops.secrets.typesafe-api-key.path}" ];
+          EnvironmentFile = lib.mkForce [ "-${envFile}" ];
+          ExecStartPre = lib.mkBefore [ composeEnvScript ];
+        };
       };
+
+      services.caddy.virtualHosts.${litellm.FQDN}.extraConfig = "redir / /ui/";
+
+      systemd.services.prometheus.vault.infraSecrets.litellmmetrics = {
+        path = "litellm-master-key";
+        key = "MASTER_KEY";
+      };
+
+      scottylabs.postgresql.databases = [ "litellm" ];
     };
 
   scottylabs.observability = {
