@@ -65,7 +65,7 @@ in
 
     # Realm-management roles for managing OIDC clients and reading users
     resource.keycloak_openid_client_service_account_role.governance_cli_realm_management = {
-      for_each = ''''${toset(["query-clients", "manage-clients", "view-users"])}'';
+      for_each = ''''${toset(["query-clients", "manage-clients", "view-realm", "view-users"])}'';
       realm_id = "\${data.keycloak_realm.scottylabs.id}";
       service_account_user_id = "\${keycloak_openid_client.governance_cli.service_account_user_id}";
       client_id = "\${data.keycloak_openid_client.realm_management.id}";
