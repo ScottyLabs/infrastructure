@@ -34,6 +34,9 @@ in
       default_signature_algorithm = "RS256";
       admin_permissions_enabled = true;
 
+      # Mapper types governance can add without the manage-realm role
+      attributes.allowedProtocolMapperTypesForClientAdministrators = "oidc-audience-mapper,oidc-group-membership-mapper";
+
       smtp_server = {
         host = "smtp.mx.cloudflare.net";
         port = "465";
