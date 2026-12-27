@@ -6,7 +6,6 @@
   perSystem =
     {
       config,
-      helpers,
       lib,
       pkgs,
       system,
@@ -15,6 +14,10 @@
     {
       scottylabs = {
         project.name = "infrastructure";
+
+        docs.generated."src/governance/schemas" = pkgs.runCommand "governance-schemas" { } ''
+          ${lib.getExe config.packages.governance} schema --output-dir $out
+        '';
 
         node = {
           enable = true;
@@ -28,21 +31,9 @@
           }))
           pkgs.age
           pkgs.sops
-          pkgs.zensical
           # TODO: remove once macOS has OpenSSH 10.6
           pkgs.openssh
         ];
-      };
-
-      sites.docs = {
-        package = helpers.buildZensical {
-          src = pkgs.runCommand "infrastructure-docs-src" { } ''
-            cp -r --no-preserve=mode ${../sites/docs} "$out"
-            ${lib.getExe config.packages.governance} schema --output-dir "$out/src/governance/schemas"
-          '';
-          name = "infrastructure-docs";
-        };
-        customDomain = "docs.infrastructure.scottylabs.org";
       };
 
       treefmt.settings.global.excludes = [

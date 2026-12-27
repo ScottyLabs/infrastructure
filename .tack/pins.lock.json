@@ -16,6 +16,7 @@
     "llm-pkgs": "git+https://codeberg.org/anish/llm-pkgs",
     "ncro": "github:manic-systems/ncro",
     "nix-darwin": "github:ap-1/nix-darwin/scottylabs",
+    "nix-forgejo": "git+https://git.afnix.fr/afnix/nix-forgejo",
     "nix-homebrew": "github:zhaofengli/nix-homebrew",
     "nixbot": "github:ap-1/nixbot/scottylabs",
     "nixos-hardware": "github:NixOS/nixos-hardware",
@@ -34,9 +35,9 @@
     "type": "github",
     "owner": "catppuccin",
     "repo": "nix",
-    "rev": "f487f55be3ef07adbd74b6bb26522a9c16b64b46",
-    "narHash": "sha256-u7rsfuxURadPpvUvrwLwlcmJAs157VMQC1XgPAESSA0=",
-    "lastModified": 1797579497,
+    "rev": "866d2ed4c1f72c0ace53edfbfbc970971c635c70",
+    "narHash": "sha256-jUxMUQjLVcKN42dlJ9asKGbQRe0zuuQEWRxLEMNJtic=",
+    "lastModified": 1798302968,
     "public": true
   },
   "cmuvpn": {
@@ -113,9 +114,9 @@
     "type": "git",
     "url": "https://git.cmu.dev/ScottyLabs/governance",
     "ref": "HEAD",
-    "rev": "27c5e6453d09f712575bd0149adbe5effacdfb4f",
-    "narHash": "sha256-JvLfhkan0fmokjklkfpgktNetHYKMRu524MaZjp1FCM=",
-    "lastModified": 1798325214
+    "rev": "3484925227e5c4ac737eab257317dbdb60c1de40",
+    "narHash": "sha256-llS69IogA8dWLabhPdg2SGOrdOW8F109k7Gr1DaYrL8=",
+    "lastModified": 1798342232
   },
   "home-manager": {
     "type": "github",
@@ -156,9 +157,9 @@
     "type": "git",
     "url": "https://git.cmu.dev/ScottyLabs/kennel",
     "ref": "HEAD",
-    "rev": "c6be13b75c4b57ae1c5e784efddb928d45b7767a",
-    "narHash": "sha256-o/57h7/h5QSZXrtKcYe2L2imef+KIanY34tfrWhvOB8=",
-    "lastModified": 1798335963
+    "rev": "259b38a7dcebc53a6d6cbec2d644ab1950e2c679",
+    "narHash": "sha256-zk+fiZ16gnUs0JBW9r13/zCk51POmw2OaoeEXdwbvBM=",
+    "lastModified": 1798341864
   },
   "llm-pkgs": {
     "type": "git",
@@ -185,6 +186,14 @@
     "narHash": "sha256-oflxThQ1ZEPFLr3B0XDbFbawGYxRAUnzDt2zINgtXcE=",
     "lastModified": 1794956989,
     "public": true
+  },
+  "nix-forgejo": {
+    "type": "git",
+    "url": "https://git.afnix.fr/afnix/nix-forgejo",
+    "ref": "HEAD",
+    "rev": "44f0ee377b5081d7148dcb9c579549d3700eb62c",
+    "narHash": "sha256-zUr3wHT7vUkmhR7842eVnBPvFu5Ly+8J3VyBfOtPe70=",
+    "lastModified": 1789129941
   },
   "nix-homebrew": {
     "type": "github",

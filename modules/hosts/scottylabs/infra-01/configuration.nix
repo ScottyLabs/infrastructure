@@ -31,6 +31,7 @@
     imports = with config.flake.modules.nixos; [
       campus-cloud
       darwin-builder
+      forgejo
       garage
       postgresql
     ];

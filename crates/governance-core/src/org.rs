@@ -64,7 +64,6 @@ pub mod endpoints {
     pub const CDN: &str = "https://cdn.scottylabs.org";
     pub const LITELLM: &str = "https://litellm.scottylabs.org";
     pub const KENNEL_WEBHOOK: &str = "https://kennel.scottylabs.org/webhook";
-    pub const DOCS_WEBHOOK: &str = "https://webhooks.scottylabs.org/hooks/docs-diagrams";
     pub const NIXBOT: &str = "https://nixbot.scottylabs.org";
     pub const POSTHOG_PROXY: &str = "https://v.scottylabs.org";
 }

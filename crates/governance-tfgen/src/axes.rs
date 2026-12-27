@@ -62,7 +62,6 @@ pub const AXES: &[Axis] = &[
         &[&RESTAPI, &RANDOM, &NULL],
         &[
             Var::default("kennel_webhook_url", endpoints::KENNEL_WEBHOOK),
-            Var::default("docs_webhook_url", endpoints::DOCS_WEBHOOK),
             Var::default("nixbot_url", endpoints::NIXBOT),
         ],
         &[],

@@ -70,10 +70,6 @@ pub fn generate(
                 forgejo::generate_kennel_webhooks(data),
             ),
             (
-                "forgejo_docs_webhooks.tf.json",
-                forgejo::generate_docs_webhooks(data),
-            ),
-            (
                 "forgejo_nixbot.tf.json",
                 forgejo::generate_nixbot_projects(data),
             ),

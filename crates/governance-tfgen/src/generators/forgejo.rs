@@ -22,9 +22,23 @@ const TUNABLE_PROTECTION_FIELDS: [&str; 3] = [
     "require_signed_commits",
 ];
 
-/// The governance repo only has YAML, so nixbot has nothing to build
 fn uses_nixbot(repo: &Repo) -> bool {
+    // governance is metadata-only, nothing to build
     repo.name != "governance"
+}
+
+fn topics(repo: &Repo) -> Vec<&str> {
+    let mut topics: Vec<&str> = repo.topics.iter().map(String::as_str).collect();
+
+    if uses_nixbot(repo) {
+        topics.push("nixbot");
+    }
+
+    if repo.features.kennel.is_some() {
+        topics.push("grafana");
+    }
+
+    topics
 }
 
 fn required_status_checks(repo: &Repo) -> String {
@@ -69,6 +83,11 @@ pub fn generate_repos(data: &GovernanceData) -> TfJsonFile {
                     .as_deref()
                     .or(group.public_url.as_deref())
                     .unwrap_or("");
+                let docs = repo.features.kennel.as_ref().map(|_| {
+                    json!({
+                        "external_wiki_url": format!("https://docs.{}.scottylabs.org", repo.name),
+                    })
+                });
 
                 tf.add_resource(
                     "forgejo_repository",
@@ -81,7 +100,11 @@ pub fn generate_repos(data: &GovernanceData) -> TfJsonFile {
                         "auto_init": true,
                         "default_branch": DEFAULT_BRANCH,
                         "private": repo.private,
-                        "topics": repo.topics,
+                        "topics": topics(repo),
+                        "has_releases": false,
+                        "has_packages": false,
+                        "has_wiki": docs.is_some(),
+                        "external_wiki": docs,
                         "allow_merge_commits": false,
                         "allow_rebase_explicit": false,
                         "allow_rebase": true,
@@ -366,47 +389,6 @@ pub fn generate_kennel_webhooks(data: &GovernanceData) -> TfJsonFile {
             tf.add_resource(
                 "restapi_object",
                 &format!("{key}_kennel_webhook"),
-                json!({
-                    "path": format!("/api/v1/repos/{}/{}/hooks", FORGEJO.account, repo.name),
-                    "data": format!("${{jsonencode(local.{local_name})}}"),
-                    "id_attribute": "id",
-                    "update_method": "PATCH",
-                }),
-            );
-        }
-    }
-
-    tf
-}
-
-pub fn generate_docs_webhooks(data: &GovernanceData) -> TfJsonFile {
-    let mut tf = TfJsonFile::default();
-
-    for team in &data.teams {
-        for repo in team.team.repos() {
-            if repo.features.docs.is_none() || repo.name == "documentation" {
-                continue;
-            }
-
-            let key = format!("{}_{}", team.team.group.slug, repo.name.replace('-', "_"));
-            let local_name = format!("{key}_docs_webhook_data");
-
-            tf.add_local(
-                &local_name,
-                json!({
-                    "type": "forgejo",
-                    "active": true,
-                    "config": {
-                        "url": "${var.docs_webhook_url}",
-                        "content_type": "json",
-                    },
-                    "events": ["push"],
-                }),
-            );
-
-            tf.add_resource(
-                "restapi_object",
-                &format!("{key}_docs_webhook"),
                 json!({
                     "path": format!("/api/v1/repos/{}/{}/hooks", FORGEJO.account, repo.name),
                     "data": format!("${{jsonencode(local.{local_name})}}"),

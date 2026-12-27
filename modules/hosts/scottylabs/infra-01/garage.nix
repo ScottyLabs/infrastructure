@@ -1,10 +1,6 @@
 { config, grafana, ... }:
 let
-  inherit (config.flake.dns.org.scottylabs)
-    cdn
-    docs
-    s3
-    ;
+  inherit (config.flake.dns.org.scottylabs) cdn s3;
 
   # Serves the bucket whose global alias is the Host header
   web = bucket: {
@@ -40,14 +36,6 @@ in
       PROBE.status = 400;
     };
 
-    docs = {
-      HOST = "scottylabs-infra-01";
-      PROXY = web "scottylabs-docs";
-      STATE = "garage";
-      COMMENT = "ScottyLabs documentation hub (Garage scottylabs-docs bucket)";
-      PROBE.status = 307;
-    };
-
     garage = {
       HOST = "scottylabs-infra-01";
       PROXY.port = 3903;
@@ -62,45 +50,11 @@ in
   flake.modules.nixos.scottylabs-infra-01 = {
     scottylabs.garage.domain = s3.FQDN;
 
-    scottylabs.backup.garage = {
-      scottylabs-docs.enable = false;
-      sccache.enable = false;
-    };
+    scottylabs.backup.garage.sccache.enable = false;
 
     services.caddy.virtualHosts.${cdn.FQDN}.extraConfig = ''
       @cdn path_regexp seg ^/([^/]+)/(.*)$
       rewrite @cdn /{re.seg.2}
-    '';
-
-    # Documentation hub static site served from Garage
-    # Accept text/markdown negotiation serves pre-built .md files
-    services.caddy.virtualHosts.${docs.FQDN}.extraConfig = ''
-      # Accept Markdown: https://acceptmarkdown.com/recipes/caddy
-      @markdown header Accept *text/markdown*
-
-      @markdownHtml {
-        header Accept *text/markdown*
-        path_regexp html ^(?P<stem>.+)\.html$
-      }
-      rewrite @markdownHtml /{re.html.stem}.md
-
-      @markdownIndex {
-        header Accept *text/markdown*
-        path_regexp /$
-        not path_regexp \.md$
-      }
-      rewrite @markdownIndex {path}index.md
-
-      @markdownNoSlash {
-        header Accept *text/markdown*
-        not path_regexp \.md$
-        not path_regexp \.html$
-        not path_regexp /$
-      }
-      rewrite @markdownNoSlash {path}/index.md
-
-      header @markdown >Content-Type "text/markdown; charset=utf-8"
-      header Vary "Accept"
     '';
   };
 
@@ -277,12 +231,6 @@ in
         website_enabled = true;
         website_index_document = "index.html";
       };
-      # Documentation hub, uploaded by documentation CI
-      scottylabs_docs = {
-        global_alias = "scottylabs-docs";
-        website_enabled = true;
-        website_index_document = "index.html";
-      };
       # Shared sccache compilation cache for Rust builds
       sccache.global_alias = "sccache";
     };
@@ -291,7 +239,6 @@ in
       governance.name = "governance-tofu";
       infra_tofu_state.name = "infra-tofu-state";
       scottylabs_assets_writer.name = "scottylabs-assets-writer";
-      scottylabs_docs_writer.name = "scottylabs-docs-writer";
       sccache.name = "sccache";
       sccache_reader.name = "sccache-reader";
     };
@@ -314,13 +261,6 @@ in
       scottylabs_assets_writer = {
         access_key_id = "\${garage_key.scottylabs_assets_writer.id}";
         bucket_id = "\${garage_bucket.scottylabs_assets.id}";
-        read = true;
-        write = true;
-        owner = true;
-      };
-      scottylabs_docs_writer = {
-        access_key_id = "\${garage_key.scottylabs_docs_writer.id}";
-        bucket_id = "\${garage_bucket.scottylabs_docs.id}";
         read = true;
         write = true;
         owner = true;
@@ -370,14 +310,6 @@ in
       };
       scottylabs_assets_writer_secret_access_key = {
         value = "\${garage_key.scottylabs_assets_writer.secret_access_key}";
-        sensitive = true;
-      };
-      scottylabs_docs_writer_access_key_id = {
-        value = "\${garage_key.scottylabs_docs_writer.id}";
-        sensitive = true;
-      };
-      scottylabs_docs_writer_secret_access_key = {
-        value = "\${garage_key.scottylabs_docs_writer.secret_access_key}";
         sensitive = true;
       };
       sccache_reader_access_key_id = {

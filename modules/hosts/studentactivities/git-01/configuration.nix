@@ -21,6 +21,7 @@
   flake.modules.nixos.studentactivities-git-01 = {
     imports = with config.flake.modules.nixos; [
       campus-cloud
+      forgejo
       postgresql
     ];
 

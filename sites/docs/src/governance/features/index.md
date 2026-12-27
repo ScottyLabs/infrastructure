@@ -23,7 +23,6 @@ team:
 - `oidc_client` with `groups` also creates extra Keycloak groups under the project group, left empty for you to manage
 - `oidc_client` with `public: true` provisions public clients that have no secret, so `OIDC_CLIENT_SECRET` is not written
 - [`ai_gateway`](ai-gateway.md) creates budgeted [LiteLLM](https://docs.litellm.ai) API keys under your team and writes `LITELLM_API_KEY` and `LITELLM_BASE_URL` to Vault on every profile
-- [`docs`](docs.md) publishes the repository's `docs/` directory to the [documentation hub](https://docs.scottylabs.org)
 - [`mobile_app`](mobile-apps.md) grants your team access to its Play Console app and, if `app_store` is set, to App Store Connect
 - [`email`](email.md) sends mail from a project domain, forwards replies to the project's `sl-<project>` group, and writes `EMAIL_FROM`, `EMAIL_INBOX`, and SMTP credentials to Vault on the `prod` profile
 - [`lax`](lax.md) stops requiring `nixbot/nix-build` to pass before a pull request can merge

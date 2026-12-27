@@ -7,7 +7,8 @@
 }:
 let
   inherit (config.flake.dns.dev.cmu) git ssh;
-  inherit (config.flake.dns.org.scottylabs) s3;
+  inherit (config.flake.dns.org.scottylabs) nixbot s3;
+  grafanaDomain = config.flake.dns.org.scottylabs.grafana.FQDN;
   # haproxy adds the PROXY header for git on this host
   localSshPort = 2223;
 in
@@ -65,11 +66,29 @@ in
       signingKeyPub = "${config.sops.secrets.forgejo-signing-key.path}.pub";
       indexDir = "${stateDir}/data/indexers";
       signingPubKey = ./signing.pub;
+      extraTabs = pkgs.writeText "extra_tabs.tmpl" ''
+        {{if SliceUtils.Contains .Repository.Topics "nixbot"}}
+          <a class="item" href="https://${nixbot.FQDN}/repos/gitea/{{.Repository.FullName}}" target="_blank" rel="noopener noreferrer">
+            {{svg "nixos"}} Nixbot
+          </a>
+        {{end}}
+        {{if SliceUtils.Contains .Repository.Topics "grafana"}}
+          <a class="item" href="https://${grafanaDomain}/a/grafana-lokiexplore-app/explore/project/{{.Repository.Name}}/logs?patterns=%5B%5D&amp;var-ds=loki&amp;var-filters=project%7C%3D%7C{{.Repository.Name}}" target="_blank" rel="noopener noreferrer">
+            {{svg "grafana"}} Grafana
+          </a>
+        {{end}}
+      '';
+      repoHeader = pkgs.runCommand "header.tmpl" { } ''
+        patch -o $out ${config.services.forgejo.package.src}/templates/repo/header.tmpl ${./header.patch}
+      '';
+      templates = pkgs.linkFarm "forgejo-templates" {
+        "custom/extra_tabs.tmpl" = extraTabs;
+        "repo/header.tmpl" = repoHeader;
+      };
     in
     {
       disabledModules = [ "services/misc/forgejo.nix" ];
       imports = [
-        inputs.catppuccin.nixosModules.catppuccin
         "${inputs.nixpkgs-forgejo-dump}/nixos/modules/services/misc/forgejo.nix"
       ];
 
@@ -130,6 +149,7 @@ in
             DEFAULT_PUSH_CREATE_PRIVATE = false;
             ENABLE_PUSH_CREATE_USER = true;
             ENABLE_PUSH_CREATE_ORG = true;
+            DISABLED_REPO_UNITS = "repo.releases,repo.packages,repo.wiki";
             # Stop crawlers from filling Garage with archives
             DISABLE_DOWNLOAD_SOURCE_ARCHIVES = true;
           };
@@ -170,18 +190,18 @@ in
             FROM = "cmu.dev <noreply@cmu.dev>";
           };
 
+          # Accounts only come from CMU logins
           service = {
             DISABLE_REGISTRATION = false;
-            SHOW_REGISTRATION_BUTTON = true;
-            REGISTER_EMAIL_CONFIRM = true;
+            ALLOW_ONLY_EXTERNAL_REGISTRATION = true;
+            SHOW_REGISTRATION_BUTTON = false;
+            ENABLE_INTERNAL_SIGNIN = false;
             ENABLE_NOTIFY_MAIL = true;
           };
 
           oauth2_client = {
             OPENID_CONNECT_SCOPES = "email profile";
             ENABLE_AUTO_REGISTRATION = true;
-            ACCOUNT_LINKING = "auto";
-            UPDATE_AVATAR = true;
           };
 
           openid = {
@@ -232,43 +252,18 @@ in
         '';
       };
 
-      catppuccin = {
-        enable = true;
-        autoEnable = false;
-        forgejo = {
-          enable = true;
-          flavor = "mocha";
-          accent = "mauve";
-        };
+      scottylabs.forgejo.public = {
+        "assets/img/logo.svg" = ./logo.svg;
+        "assets/img/favicon.svg" = ./logo.svg;
+        "assets/img/svg/nixos.svg" = ./nixos.svg;
+        "assets/img/svg/grafana.svg" = ./grafana.svg;
       };
-
-      # Stock themes plus the two mauve catppuccin variants
-      services.forgejo.settings.ui.THEMES = lib.mkForce (
-        lib.concatStringsSep "," [
-          "forgejo-auto"
-          "forgejo-light"
-          "forgejo-dark"
-          "gitea-auto"
-          "gitea-light"
-          "gitea-dark"
-          "forgejo-auto-deuteranopia-protanopia"
-          "forgejo-light-deuteranopia-protanopia"
-          "forgejo-dark-deuteranopia-protanopia"
-          "forgejo-auto-tritanopia"
-          "forgejo-light-tritanopia"
-          "forgejo-dark-tritanopia"
-          "catppuccin-mocha-mauve"
-          "catppuccin-latte-mauve"
-        ]
-      );
 
       systemd.tmpfiles.rules = [
         "d ${stateDir}/.ssh 0700 forgejo forgejo -"
         "L+ ${signingKeyPub} - - - - ${signingPubKey}"
         "d ${stateDir}/ssh 0700 forgejo forgejo -"
-        "d ${config.services.forgejo.customDir}/public/assets/img 0755 forgejo forgejo -"
-        "L+ ${config.services.forgejo.customDir}/public/assets/img/logo.svg - - - - ${./logo.svg}"
-        "L+ ${config.services.forgejo.customDir}/public/assets/img/favicon.svg - - - - ${./logo.svg}"
+        "L+ ${config.services.forgejo.customDir}/templates - - - - ${templates}"
         "d ${indexDir} 0750 forgejo forgejo -"
 
         # Keep host sshd from accepting Forgejo users' keys
@@ -293,8 +288,11 @@ in
         };
       };
 
-      # Start forgejo only once the index subvolume is mounted
-      systemd.services.forgejo.unitConfig.RequiresMountsFor = [ indexDir ];
+      systemd.services.forgejo = {
+        restartTriggers = [ templates ];
+        # Start forgejo only once the index subvolume is mounted
+        unitConfig.RequiresMountsFor = [ indexDir ];
+      };
 
       systemd.services.forgejo-dump.onSuccess = [ "restic-backups-git.service" ];
 

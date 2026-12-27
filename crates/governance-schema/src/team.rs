@@ -157,7 +157,6 @@ pub struct Features {
     pub cdn: Option<CdnFeature>,
     pub oidc_client: Option<OidcClientFeature>,
     pub ai_gateway: Option<AiGatewayFeature>,
-    pub docs: Option<DocsFeature>,
     pub mobile_app: Option<MobileAppFeature>,
     pub email: Option<EmailFeature>,
     pub lax: Option<LaxFeature>,
@@ -261,10 +260,6 @@ impl Default for AiGatewayFeature {
         }
     }
 }
-
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct DocsFeature {}
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

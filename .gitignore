@@ -3,6 +3,7 @@
 
 # Build
 sites/docs/site/
+sites/docs/src/governance/schemas
 target/
 
 # OS

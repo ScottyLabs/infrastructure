@@ -111,6 +111,10 @@ url = "github:manic-systems/ncro"
 [inputs.nix-darwin]
 url = "github:ap-1/nix-darwin/scottylabs"
 
+[inputs.nix-forgejo]
+url = "git+https://git.afnix.fr/afnix/nix-forgejo"
+type = "fetch"
+
 [inputs.nix-homebrew]
 url = "github:zhaofengli/nix-homebrew"
 
