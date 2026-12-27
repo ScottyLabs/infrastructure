@@ -93,6 +93,18 @@ in
       };
 
       config = {
+        assertions =
+          map
+            (block: {
+              assertion = config.${block} == { };
+              message = "OpenTofu ${block} blocks are not allowed. Carry out stage changes imperatively on infra-01 instead.";
+            })
+            [
+              "import"
+              "moved"
+              "removed"
+            ];
+
         terraform.required_providers = {
           cloudflare = lib.mkIf (config.cloudflare.token != null || config.cloudflare.tokens != { }) {
             source = "cloudflare/cloudflare";
