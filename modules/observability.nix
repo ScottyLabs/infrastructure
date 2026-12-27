@@ -81,8 +81,7 @@ let
         place =
           acc: p:
           let
-            w = p.gridPos.w;
-            h = p.gridPos.h;
+            inherit (p.gridPos) w h;
             wrap = acc.x + w > 24;
             x = if wrap then 0 else acc.x;
             y = if wrap then acc.y + acc.rowH else acc.y;

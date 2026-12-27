@@ -5,8 +5,7 @@
   ...
 }:
 let
-  nixos = config.flake.modules.nixos;
-  darwin = config.flake.modules.darwin;
+  inherit (config.flake.modules) nixos darwin;
   inherit (config.dns) hosts;
 
   isDarwin = host: host.SYSTEM.isDarwin;

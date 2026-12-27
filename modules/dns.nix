@@ -3,6 +3,7 @@ let
   inherit (lib) mkOption types;
 
   node = types.submodule [
+    # nib: ignore[list-application] two separate modules
     config.dns.node
     (
       { _prefix, ... }:

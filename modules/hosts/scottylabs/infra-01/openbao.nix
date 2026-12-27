@@ -46,7 +46,7 @@ in
         ui = true;
         listener.default = {
           type = "tcp";
-          address = secrets.PROXY.address;
+          inherit (secrets.PROXY) address;
           tls_disable = true;
           telemetry.unauthenticated_metrics_access = true;
         };
