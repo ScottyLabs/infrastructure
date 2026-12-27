@@ -55,17 +55,14 @@ in
   flake.modules.nixos.scottylabs-infra-01 =
     {
       config,
-      inputs,
       lib,
       pkgs,
       ...
     }:
 
     let
-      inherit (config.services.forgejo) stateDir;
+      inherit (config.services.forgejo) customDir stateDir;
       signingKeyPub = "${config.sops.secrets.forgejo-signing-key.path}.pub";
-      indexDir = "${stateDir}/data/indexers";
-      signingPubKey = ./signing.pub;
       extraTabs = pkgs.writeText "extra_tabs.tmpl" ''
         {{if SliceUtils.Contains .Repository.Topics "nixbot"}}
           <a class="item" href="https://${nixbot.FQDN}/repos/gitea/{{.Repository.FullName}}" target="_blank" rel="noopener noreferrer">
@@ -87,143 +84,74 @@ in
       };
     in
     {
-      disabledModules = [ "services/misc/forgejo.nix" ];
-      imports = [
-        "${inputs.nixpkgs-forgejo-dump}/nixos/modules/services/misc/forgejo.nix"
-      ];
+      scottylabs.forgejo = {
+        public = {
+          "assets/img/logo.svg" = ./logo.svg;
+          "assets/img/favicon.svg" = ./logo.svg;
+          "assets/img/svg/nixos.svg" = ./nixos.svg;
+          "assets/img/svg/grafana.svg" = ./grafana.svg;
+        };
+      };
 
-      services.forgejo = {
-        enable = true;
-        package = pkgs.forgejo;
-        lfs.enable = true;
-        dump = {
-          enable = true;
-          interval = "*-*-* 04,16:31:00";
-          # Not compressed, so restic can deduplicate and compress dumps itself
-          type = "tar";
-          age = "12h";
-          # Garage data has its own backup
-          extraArgs = [
-            "--skip-lfs-data"
-            "--skip-attachment-data"
-            "--skip-package-data"
-          ];
+      services.forgejo.settings = {
+        DEFAULT.APP_NAME = "cmu.dev";
+
+        server = {
+          DOMAIN = git.FQDN;
+          ROOT_URL = "https://${git.FQDN}/";
+          # Metrics for Prometheus over the tailnet
+          HTTP_ADDR = "0.0.0.0";
+          HTTP_PORT = git.PROXY.port;
+          # Cloudflare Spectrum listens on 22 and forwards to SSH_LISTEN_PORT
+          SSH_PORT = 22;
+          # SSH can't go through git.cmu.dev's Cloudflare Tunnel hostname
+          SSH_DOMAIN = ssh.FQDN;
+          START_SSH_SERVER = true;
+          BUILTIN_SSH_SERVER_USER = "git";
+          SSH_LISTEN_HOST = "127.0.0.1";
+          SSH_LISTEN_PORT = ssh.SPECTRUM.target;
+          SSH_SERVER_HOST_KEYS = config.sops.secrets.forgejo-ssh-host-key.path;
+          SSH_SERVER_USE_PROXY_PROTOCOL = true;
+          # The Worker sends UNKNOWN if Cloudflare doesn't provide the client address
+          PROXY_PROTOCOL_ACCEPT_UNKNOWN = true;
+          # Git SSH only through the built-in server
+          SSH_CREATE_AUTHORIZED_KEYS_FILE = false;
         };
 
-        database = {
-          type = "postgres";
-          createDatabase = false;
-          socket = "/run/postgresql";
-          name = "forgejo";
-          user = "forgejo";
+        repository.DISABLED_REPO_UNITS = "repo.releases,repo.packages,repo.wiki";
+
+        "repository.signing" = {
+          FORMAT = "ssh";
+          SIGNING_KEY = signingKeyPub;
+          SIGNING_NAME = "cmu.dev";
+          SIGNING_EMAIL = "noreply@cmu.dev";
+          INITIAL_COMMIT = "always";
+          CRUD_ACTIONS = "always";
+          WIKI = "always";
+          MERGES = "always";
         };
 
-        settings = {
-          DEFAULT.APP_NAME = "cmu.dev";
+        mailer = {
+          ENABLED = true;
+          PROTOCOL = "smtps";
+          SMTP_ADDR = "smtp.mx.cloudflare.net";
+          SMTP_PORT = 465;
+          USER = "api_token";
+          FROM = "cmu.dev <noreply@cmu.dev>";
+        };
 
-          server = {
-            DOMAIN = git.FQDN;
-            ROOT_URL = "https://${git.FQDN}/";
-            # Metrics for Prometheus over the tailnet
-            HTTP_ADDR = "0.0.0.0";
-            HTTP_PORT = git.PROXY.port;
-            # Cloudflare Spectrum listens on 22 and forwards to SSH_LISTEN_PORT
-            SSH_PORT = 22;
-            # SSH can't go through git.cmu.dev's Cloudflare Tunnel hostname
-            SSH_DOMAIN = ssh.FQDN;
-            START_SSH_SERVER = true;
-            BUILTIN_SSH_SERVER_USER = "git";
-            SSH_LISTEN_HOST = "127.0.0.1";
-            SSH_LISTEN_PORT = ssh.SPECTRUM.target;
-            SSH_SERVER_HOST_KEYS = config.sops.secrets.forgejo-ssh-host-key.path;
-            SSH_SERVER_USE_PROXY_PROTOCOL = true;
-            # The Worker sends UNKNOWN if Cloudflare doesn't provide the client address
-            PROXY_PROTOCOL_ACCEPT_UNKNOWN = true;
-            # Git SSH only through the built-in server
-            SSH_CREATE_AUTHORIZED_KEYS_FILE = false;
-          };
+        oauth2_client = {
+          OPENID_CONNECT_SCOPES = "email profile";
+          ENABLE_AUTO_REGISTRATION = true;
+        };
 
-          repository = {
-            DEFAULT_BRANCH = "main";
-            DEFAULT_PRIVATE = "public";
-            DEFAULT_PUSH_CREATE_PRIVATE = false;
-            ENABLE_PUSH_CREATE_USER = true;
-            ENABLE_PUSH_CREATE_ORG = true;
-            DISABLED_REPO_UNITS = "repo.releases,repo.packages,repo.wiki";
-            # Stop crawlers from filling Garage with archives
-            DISABLE_DOWNLOAD_SOURCE_ARCHIVES = true;
-          };
-
-          # Instance-signed commits Forgejo generates
-          "repository.signing" = {
-            FORMAT = "ssh";
-            SIGNING_KEY = signingKeyPub;
-            SIGNING_NAME = "cmu.dev";
-            SIGNING_EMAIL = "noreply@cmu.dev";
-            INITIAL_COMMIT = "always";
-            CRUD_ACTIONS = "always";
-            WIKI = "always";
-            MERGES = "always";
-          };
-
-          # Code search
-          indexer = {
-            REPO_INDEXER_ENABLED = true;
-            REPO_INDEXER_TYPE = "bleve";
-            REPO_INDEXER_PATH = "${indexDir}/repos.bleve";
-            # Omit (mainly governance) forks
-            REPO_INDEXER_REPO_TYPES = "sources,mirrors,templates";
-            REPO_INDEXER_EXCLUDE = lib.concatStringsSep "," [
-              "**.lock" # cargo, uv, deno, bun, nix flakes, devenv, yarn
-              "**package-lock.json"
-              "**pnpm-lock.yaml"
-              "**pins.lock.json" # tack
-            ];
-          };
-
-          mailer = {
-            ENABLED = true;
-            PROTOCOL = "smtps";
-            SMTP_ADDR = "smtp.mx.cloudflare.net";
-            SMTP_PORT = 465;
-            USER = "api_token";
-            FROM = "cmu.dev <noreply@cmu.dev>";
-          };
-
-          # Accounts only come from CMU logins
-          service = {
-            DISABLE_REGISTRATION = false;
-            ALLOW_ONLY_EXTERNAL_REGISTRATION = true;
-            SHOW_REGISTRATION_BUTTON = false;
-            ENABLE_INTERNAL_SIGNIN = false;
-            ENABLE_NOTIFY_MAIL = true;
-          };
-
-          oauth2_client = {
-            OPENID_CONNECT_SCOPES = "email profile";
-            ENABLE_AUTO_REGISTRATION = true;
-          };
-
-          openid = {
-            ENABLE_OPENID_SIGNIN = false;
-          };
-
-          session.COOKIE_SECURE = true;
-
-          # blob storage on Garage over S3
-          storage = {
-            STORAGE_TYPE = "minio";
-            MINIO_ENDPOINT = s3.PROXY.address;
-            MINIO_USE_SSL = false;
-            MINIO_BUCKET = "forgejo";
-            MINIO_BUCKET_LOOKUP = "path";
-            MINIO_LOCATION = "us-east-1";
-          };
-
-          actions.ENABLED = true;
-          # Queue bursts in Forgejo instead of exhausting the shared Postgres
-          database.MAX_OPEN_CONNS = 50;
-          metrics.ENABLED = true;
+        storage = {
+          STORAGE_TYPE = "minio";
+          MINIO_ENDPOINT = s3.PROXY.address;
+          MINIO_USE_SSL = false;
+          MINIO_BUCKET = "forgejo";
+          MINIO_BUCKET_LOOKUP = "path";
+          MINIO_LOCATION = "us-east-1";
         };
       };
 
@@ -252,63 +180,36 @@ in
         '';
       };
 
-      scottylabs.forgejo.public = {
-        "assets/img/logo.svg" = ./logo.svg;
-        "assets/img/favicon.svg" = ./logo.svg;
-        "assets/img/svg/nixos.svg" = ./nixos.svg;
-        "assets/img/svg/grafana.svg" = ./grafana.svg;
-      };
-
       systemd.tmpfiles.rules = [
         "d ${stateDir}/.ssh 0700 forgejo forgejo -"
-        "L+ ${signingKeyPub} - - - - ${signingPubKey}"
+        "L+ ${signingKeyPub} - - - - ${./signing.pub}"
         "d ${stateDir}/ssh 0700 forgejo forgejo -"
-        "L+ ${config.services.forgejo.customDir}/templates - - - - ${templates}"
-        "d ${indexDir} 0750 forgejo forgejo -"
+        "L+ ${customDir}/templates - - - - ${templates}"
 
         # Keep host sshd from accepting Forgejo users' keys
         "r ${stateDir}/.ssh/authorized_keys"
       ];
 
-      # Keep out of btrbk snapshots
-      disko.devices.disk.main.content.partitions.root.content.subvolumes = {
-        "@forgejo-dump" = {
-          mountpoint = config.services.forgejo.dump.backupDir;
-          mountOptions = [
-            "compress=zstd"
-            "noatime"
-          ];
-        };
-        "@forgejo-indexers" = {
-          mountpoint = indexDir;
-          mountOptions = [
-            "compress=zstd"
-            "noatime"
-          ];
-        };
-      };
+      scottylabs.backup.garage.forgejo.exclude = [
+        "repo-archive/**"
+        "actions_log/**"
+      ];
+
+      services.caddy.virtualHosts.${git.FQDN}.extraConfig = ''
+        @metrics path /metrics
+        handle @metrics {
+          respond 404
+        }
+
+        @actions path /api/actions/*
+        handle @actions {
+          reverse_proxy ${git.PROXY.address}
+        }
+      '';
 
       systemd.services.forgejo = {
         restartTriggers = [ templates ];
-        # Start forgejo only once the index subvolume is mounted
-        unitConfig.RequiresMountsFor = [ indexDir ];
-      };
 
-      systemd.services.forgejo-dump.onSuccess = [ "restic-backups-git.service" ];
-
-      scottylabs.backup = {
-        paths.git = {
-          paths = [ config.services.forgejo.dump.backupDir ];
-          timerConfig = null;
-        };
-        garage.forgejo.exclude = [
-          "repo-archive/**"
-          "actions_log/**"
-        ];
-      };
-
-      # Keycloak OIDC client_secret from OpenBao
-      systemd.services.forgejo = {
         vault.infraSecrets = {
           oidc = {
             path = "forgejo-oidc";
@@ -328,10 +229,6 @@ in
           };
         };
 
-        # ssh-keygen for SSH commit signing
-        path = [ pkgs.openssh ];
-
-        # Garage S3 creds and Cloudflare SMTP token from OpenBao
         environment = {
           "FORGEJO__storage__MINIO_ACCESS_KEY_ID__FILE" = "/run/credentials/forgejo.service/storage_access";
           "FORGEJO__storage__MINIO_SECRET_ACCESS_KEY__FILE" =
@@ -339,15 +236,16 @@ in
           "FORGEJO__mailer__PASSWD__FILE" = "/run/credentials/forgejo.service/smtp";
         };
 
+        # ssh-keygen for SSH commit signing
+        path = [ pkgs.openssh ];
+
         wants = [
           "keycloak.service"
           "caddy.service"
-          "network-online.target"
         ];
         after = [
           "keycloak.service"
           "caddy.service"
-          "network-online.target"
         ];
 
         # Provision the CMU login source once
@@ -369,20 +267,6 @@ in
           fi
         '';
       };
-
-      services.caddy.virtualHosts.${git.FQDN}.extraConfig = ''
-        @metrics path /metrics
-        handle @metrics {
-          respond 404
-        }
-
-        @actions path /api/actions/*
-        handle @actions {
-          reverse_proxy ${git.PROXY.address}
-        }
-      '';
-
-      scottylabs.postgresql.databases = [ "forgejo" ];
     };
 
   scottylabs.observability = {
