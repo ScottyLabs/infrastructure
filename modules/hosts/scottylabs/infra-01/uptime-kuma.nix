@@ -30,6 +30,10 @@ in
         };
       };
 
+      services.caddy.virtualHosts.${uptime.FQDN}.extraConfig = ''
+        redir / /status/scottylabs
+      '';
+
       scottylabs.backup.sqlite.uptime-kuma = "${config.services.uptime-kuma.settings.DATA_DIR}kuma.db";
 
       systemd.services.prometheus.vault.infraSecrets.uptimekuma = {
