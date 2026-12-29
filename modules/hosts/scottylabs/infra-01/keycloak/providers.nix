@@ -246,6 +246,8 @@ in
       hide_on_login_page = true;
       store_token = true;
       sync_mode = "FORCE";
+      first_broker_login_flow_alias = "\${keycloak_authentication_flow.ldap_users_only.alias}";
+      backchannel_supported = false;
       default_scopes = "identify email openid";
       client_id = "1433593352091340881";
       client_secret_wo = "\${ephemeral.vault_kv_secret_v2.keycloak_idp.data[\"DISCORD_CLIENT_SECRET\"]}";
