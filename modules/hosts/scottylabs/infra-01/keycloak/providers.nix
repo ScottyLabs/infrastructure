@@ -26,6 +26,18 @@ let
       identity_provider_mapper = "apple-user-attribute-mapper";
     };
 
+  discordMapper = name: attr: field: {
+    realm = "\${data.keycloak_realm.scottylabs.id}";
+    inherit name;
+    identity_provider_alias = "\${keycloak_oidc_identity_provider.discord.alias}";
+    identity_provider_mapper = "discord-user-attribute-mapper";
+    extra_config = {
+      jsonField = field;
+      userAttribute = attr;
+      syncMode = "INHERIT";
+    };
+  };
+
   oidcIdp =
     args:
     {
@@ -224,7 +236,22 @@ in
       };
     };
 
-    # TODO: discord IdP unavailable without the keycloak-discord server plugin
+    resource.keycloak_oidc_identity_provider.discord = {
+      realm = "\${data.keycloak_realm.scottylabs.id}";
+      provider_id = "discord";
+      alias = "discord";
+      display_name = "Discord";
+      gui_order = "2";
+      link_only = true;
+      hide_on_login_page = true;
+      store_token = true;
+      sync_mode = "FORCE";
+      default_scopes = "identify email openid";
+      client_id = "1433593352091340881";
+      client_secret_wo = "\${ephemeral.vault_kv_secret_v2.keycloak_idp.data[\"DISCORD_CLIENT_SECRET\"]}";
+      client_secret_wo_version = 1;
+      lifecycle.prevent_destroy = true;
+    };
 
     resource.keycloak_custom_identity_provider_mapper = {
       slack_id =
@@ -239,6 +266,10 @@ in
       google_name =
         oidcMapper "\${keycloak_oidc_google_identity_provider.google.alias}" "google_name"
           "name";
+      discord_id = discordMapper "Discord ID" "discord_id" "id";
+      discord_username = discordMapper "Discord Username" "discord_username" "username";
+      discord_email = discordMapper "Discord Email" "discord_email" "email";
+      discord_name = discordMapper "Discord Global Name" "discord_name" "global_name";
       apple_id = appleMapper "apple_id" "sub";
       apple_email = appleMapper "apple_email" "email";
       cmudev_id = {
