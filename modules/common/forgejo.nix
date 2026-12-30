@@ -13,6 +13,15 @@
       inherit (config.services.forgejo) customDir stateDir;
       indexDir = "${stateDir}/data/indexers";
 
+      btrfs = lib.getExe' pkgs.btrfs-progs "btrfs";
+      systemctl = lib.getExe' config.systemd.package "systemctl";
+      backupSnapshot = "/mnt/btrfs-root/.snapshots/forgejo-backup";
+      deleteSnapshot = ''
+        if [ -e ${backupSnapshot} ]; then
+          ${btrfs} subvolume delete ${backupSnapshot}
+        fi
+      '';
+
       public = pkgs.linkFarm "forgejo-public" cfg.public;
 
       lix = "${inputs.nix-forgejo}/blobs/lix-theme";
@@ -56,10 +65,6 @@
       };
     in
     {
-      # TODO: https://github.com/NixOS/nixpkgs/pull/603026
-      disabledModules = [ "services/misc/forgejo.nix" ];
-      imports = [ "${inputs.nixpkgs-forgejo-dump}/nixos/modules/services/misc/forgejo.nix" ];
-
       options.scottylabs.forgejo = {
         public = lib.mkOption {
           type = lib.types.attrsOf lib.types.path;
@@ -73,19 +78,6 @@
           enable = true;
           package = pkgs.forgejo;
           lfs.enable = true;
-          dump = {
-            enable = true;
-            interval = "*-*-* 04,16:31:00";
-            # Not compressed, so restic can deduplicate and compress dumps itself
-            type = "tar";
-            age = "12h";
-            # Garage data has its own backup
-            extraArgs = [
-              "--skip-lfs-data"
-              "--skip-attachment-data"
-              "--skip-package-data"
-            ];
-          };
 
           database = {
             type = "postgres";
@@ -164,13 +156,6 @@
 
         # Keep out of btrbk snapshots
         disko.devices.disk.main.content.partitions.root.content.subvolumes = {
-          "@forgejo-dump" = {
-            mountpoint = config.services.forgejo.dump.backupDir;
-            mountOptions = [
-              "compress=zstd"
-              "noatime"
-            ];
-          };
           "@forgejo-indexers" = {
             mountpoint = indexDir;
             mountOptions = [
@@ -180,16 +165,41 @@
           };
         };
 
-        systemd.services.forgejo-dump.onSuccess = [ "restic-backups-git.service" ];
+        # Let Forgejo finish starting before a missed backup runs at boot
+        systemd.services.restic-backups-git.after = [ "forgejo.service" ];
+
+        services.restic.backups.git = {
+          backupPrepareCommand = ''
+            #!${pkgs.runtimeShell}
+            set -eu
+            ${deleteSnapshot}
+            trap '${systemctl} start --no-block forgejo.service' EXIT
+            ${systemctl} stop forgejo.service
+            ${btrfs} subvolume snapshot -r /mnt/btrfs-root/@ ${backupSnapshot}
+          '';
+          backupCleanupCommand = ''
+            #!${pkgs.runtimeShell}
+            set -eu
+            ${deleteSnapshot}
+          '';
+        };
 
         scottylabs = {
           forgejo.public = lib.mapAttrs' (
             name: theme: lib.nameValuePair "assets/css/theme-${name}.css" "${theme.dir}/theme-${name}.css"
           ) themes;
 
+          # Postgres and Garage are backed up separately
           backup.paths.git = {
-            paths = [ config.services.forgejo.dump.backupDir ];
-            timerConfig = null;
+            paths = [ "${backupSnapshot}${stateDir}" ];
+            exclude = map (dir: "${backupSnapshot}${stateDir}/${dir}") [
+              "data/tmp"
+              "log"
+            ];
+            timerConfig = {
+              OnCalendar = "*-*-* 04,16:31:00";
+              Persistent = true;
+            };
           };
 
           postgresql.databases = [ "forgejo" ];

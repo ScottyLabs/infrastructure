@@ -9,7 +9,7 @@ let
   # Restic snapshots and pgBackRest full backups
   retentionDays = 90;
 
-  jobs = "(restic-backups|pgbackrest|forgejo-dump)";
+  jobs = "(restic-backups|pgbackrest)";
 in
 {
   flake.modules.nixos.global =
@@ -49,7 +49,11 @@ in
           extraOptions = [ "s3.region=auto" ];
           initialize = true;
           timerConfig = daily;
-          pruneOpts = [ "--keep-within ${toString retentionDays}d" ];
+          pruneOpts = [
+            # Expire backups of removed paths too
+            "--group-by host"
+            "--keep-within ${toString retentionDays}d"
+          ];
         }
         // job;
 
@@ -171,9 +175,9 @@ in
                   description = "restic exclude patterns";
                 };
                 timerConfig = lib.mkOption {
-                  type = lib.types.nullOr (lib.types.attrsOf lib.types.unspecified);
+                  type = lib.types.attrsOf lib.types.unspecified;
                   default = daily;
-                  description = "When to back up, or null when another unit starts restic-backups-<name>";
+                  description = "When to back up";
                 };
               };
             }
@@ -410,7 +414,7 @@ in
         name = "backups";
         uid = "infra-backup-late";
         title = "Backup hasn't run";
-        expr = "time() - node_systemd_timer_last_trigger_seconds{name=~\"(restic-backups|forgejo-dump).*\"}";
+        expr = "time() - node_systemd_timer_last_trigger_seconds{name=~\"restic-backups.*\"}";
         threshold = 36 * 60 * 60;
         severity = "critical";
         summary = "{{ $labels.name }} on {{ $labels.instance }} last ran {{ $values.A.Value | humanizeDuration }} ago";
