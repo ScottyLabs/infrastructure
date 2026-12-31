@@ -1,0 +1,173 @@
+diff --git a/bridge/discord/threads.go b/bridge/discord/threads.go
+index 4fbc45e..0e9640f 100644
+--- a/bridge/discord/threads.go
++++ b/bridge/discord/threads.go
+@@ -2,6 +2,7 @@ package bdiscord
+ 
+ import (
+ 	"errors"
++	"regexp"
+ 	"strings"
+ 
+ 	"github.com/bwmarrin/discordgo"
+@@ -15,6 +16,12 @@ const (
+ 	threadNameMaxLength = 100
+ )
+ 
++var (
++	markdownLinkRE = regexp.MustCompile(`\[([^\[\]\n]+)\]\(<?https?://[^)\s]+\)`)
++	linePrefixRE   = regexp.MustCompile(`(?m)^(?:#{1,3}|-#|>{1,3}) +`)
++	markdownRE     = regexp.MustCompile("\\\\([\\\\*_~`|#>-])|\\*+|__|~~|\\|\\||`+")
++)
++
+ func hasErrorCode(err error, code int) bool {
+ 	var restErr *discordgo.RESTError
+ 
+@@ -142,14 +149,31 @@ func (b *Bdiscord) threadName(channelID, messageID string) string {
+ 		return defaultThreadName
+ 	}
+ 
+-	line, _, _ := strings.Cut(strings.TrimSpace(msg.Content), "\n")
++	text := config.ReplaceChannels(b.plainText(msg, b.guildID), b.channelName)
++	for line := range strings.Lines(withoutMarkdown(text)) {
++		name := []rune(strings.TrimSpace(line))
++		if len(name) > 0 {
++			return strings.TrimSpace(string(name[:min(len(name), threadNameMaxLength)]))
++		}
++	}
++
++	return defaultThreadName
++}
+ 
+-	name := []rune(strings.TrimSpace(line))
+-	if len(name) == 0 {
+-		return defaultThreadName
++func (b *Bdiscord) channelName(id string) string {
++	channel, err := b.c.State.Channel(id)
++	if err != nil {
++		return "#private-channel"
+ 	}
+ 
+-	return string(name[:min(len(name), threadNameMaxLength)])
++	return "#" + channel.Name
++}
++
++func withoutMarkdown(text string) string {
++	text = markdownLinkRE.ReplaceAllString(text, "$1")
++	text = linePrefixRE.ReplaceAllString(text, "")
++
++	return markdownRE.ReplaceAllString(text, "$1")
+ }
+ 
+ func (b *Bdiscord) threadDelete(_ *discordgo.Session, t *discordgo.ThreadDelete) {
+diff --git a/bridge/discord/threads_test.go b/bridge/discord/threads_test.go
+new file mode 100644
+index 0000000..b24829a
+--- /dev/null
++++ b/bridge/discord/threads_test.go
+@@ -0,0 +1,105 @@
++package bdiscord
++
++import (
++	"slices"
++	"strings"
++	"testing"
++
++	"github.com/bwmarrin/discordgo"
++	"github.com/matterbridge-org/matterbridge/bridge/config"
++	"github.com/stretchr/testify/assert"
++)
++
++const (
++	getRoot     = "GET /channels/42/messages/7"
++	startThread = "POST /channels/42/messages/7/threads"
++	postReply   = "POST /webhooks/5/secret?thread_id=7&wait=true"
++)
++
++func reply(parentID string) config.Message {
++	msg := slackMessage("a reply", nil)
++	msg.ParentID = parentID
++
++	return msg
++}
++
++func count(requests []string, request string) int {
++	return len(slices.DeleteFunc(slices.Clone(requests), func(r string) bool { return r != request }))
++}
++
++func TestReplyStartsThreadOnce(t *testing.T) {
++	b, api := newAPITestBridge(t, "", map[string]string{
++		getRoot:     `{"id":"7","content":"**Deploy** for <@1>","mentions":[{"id":"1"}]}`,
++		startThread: `{"id":"7"}`, postReply: `{"id":"901"}`,
++	})
++
++	for range 2 {
++		id, err := b.Send(reply("7;8"))
++		assert.NoError(t, err)
++		assert.Equal(t, "7/901", id)
++	}
++
++	assert.Equal(t, 1, count(api.requests, startThread))
++	assert.Equal(t, 2, count(api.requests, postReply))
++
++	start := slices.Index(api.requests, startThread)
++	assert.Contains(t, api.bodies[start], `"name":"Deploy for @Ann"`)
++	assert.Equal(t, "Bot token", api.tokens[start])
++}
++
++func TestReplyInsideThread(t *testing.T) {
++	b, api := newAPITestBridge(t, "", map[string]string{postReply: `{"id":"901"}`})
++
++	id, err := b.Send(reply("7/900"))
++	assert.NoError(t, err)
++	assert.Equal(t, "7/901", id)
++	assert.Zero(t, count(api.requests, startThread))
++}
++
++func TestReplyToExistingThread(t *testing.T) {
++	b, _ := newAPITestBridge(t, "", map[string]string{
++		getRoot: `{"id":"7","content":"root"}`, startThread: `{"code":160004}`, postReply: `{"id":"901"}`,
++	})
++
++	id, err := b.Send(reply("7"))
++	assert.NoError(t, err)
++	assert.Equal(t, "7/901", id)
++}
++
++func TestReplyWithoutThreadPermission(t *testing.T) {
++	const post = "POST /channels/42/messages"
++
++	b, api := newAPITestBridge(t, "", map[string]string{
++		getRoot: `{"id":"7","content":"root"}`, startThread: `{"code":50013}`, post: `{"id":"902"}`,
++	})
++
++	id, err := b.Send(reply("7"))
++	assert.NoError(t, err)
++	assert.Equal(t, "902", id)
++	assert.Contains(t, api.bodies[slices.Index(api.requests, post)], `"message_id":"7"`, "falls back to a reply")
++}
++
++func TestThreadName(t *testing.T) {
++	tests := map[string]struct{ content, name string }{
++		"markdown":        {"## **Bold** *and* ~~old~~ `code` snake_case", "Bold and old code snake_case"},
++		"escaped":         {`2 \* 3 \_x\_`, "2 * 3 _x_"},
++		"link":            {"[the docs](https://example.com/a_b) are up", "the docs are up"},
++		"user and role":   {"<@1> <@&77>", "@Ann @DevOps"},
++		"channel":         {"see <#42>", "see #private-channel"},
++		"emoji":           {"<:party:123> done", ":party: done"},
++		"code block":      {"```\nfmt.Println()\n```", "fmt.Println()"},
++		"leading newline": {"\n\n> quoted\nrest", "quoted"},
++		"empty":           {"", defaultThreadName},
++		"long":            {strings.Repeat("é", 150), strings.Repeat("é", threadNameMaxLength)},
++	}
++
++	for name, tc := range tests {
++		b, _ := newAPITestBridge(t, "", nil)
++		msg := discordgo.Message{ID: "7", Content: tc.content, Mentions: []*discordgo.User{{ID: "1"}}}
++		body, err := discordgo.Marshal(msg)
++		assert.NoError(t, err)
++
++		b, _ = newAPITestBridge(t, "", map[string]string{getRoot: string(body)})
++		assert.Equal(t, tc.name, b.threadName(testChannel, "7"), name)
++	}
++}

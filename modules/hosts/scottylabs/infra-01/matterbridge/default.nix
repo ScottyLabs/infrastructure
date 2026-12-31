@@ -1,4 +1,7 @@
-{ inputs, ... }:
+{ config, inputs, ... }:
+let
+  inherit (config.flake.dns.org.scottylabs) idp;
+in
 {
   flake.dns.org.scottylabs.infra-01.SECRETS.matterbridge.restartUnits = [ "matterbridge.service" ];
 
@@ -19,6 +22,9 @@
           # Discord's limit per file
           MediaDownloadSize = 20 * 1024 * 1024;
           MessageStore = "/var/lib/matterbridge/messages.db";
+          KeycloakURL = "https://${idp.FQDN}";
+          KeycloakRealm = "scottylabs";
+          KeycloakClientID = "matterbridge";
         };
         slack.scottylabs = sync;
         discord.scottylabs = sync // {
@@ -40,18 +46,34 @@
             ];
           }
           ''
+            yq -o json '.' ${inputs.governance}/groups.yaml > groups.json
             yq -o json '.' ${inputs.governance}/channels.yaml ${inputs.governance}/teams/*.yaml |
-              jq -s --slurpfile settings ${settings} '
+              jq -s --slurpfile settings ${settings} --slurpfile groups groups.json '
+                def gateway($role; $members): {
+                  name: .slack,
+                  enable: true,
+                  inout: [
+                    { account: "slack.scottylabs", channel: "ID:\(.slack)" },
+                    {
+                      account: "discord.scottylabs",
+                      channel: "ID:\(.discord)",
+                      options: { MentionRole: $role, MentionMembers: $members }
+                    }
+                  ]
+                };
+
                 $settings[0] + {
                   gateway: [
-                    .. | objects | select(.slack and .discord) | {
-                      name: .slack,
-                      enable: true,
-                      inout: [
-                        { account: "slack.scottylabs", channel: "ID:\(.slack)" },
-                        { account: "discord.scottylabs", channel: "ID:\(.discord)" }
-                      ]
-                    }
+                    .[] | (.team?.name // null) as $team
+                    | ([.. | objects | .leads[]?, .members[]?] | unique) as $members
+                    | .. | objects | select(.slack and .discord)
+                    | if $team then
+                        gateway($team; $members)
+                      elif .slug == "announcements" or .slug == "general" then
+                        gateway("everyone"; [])
+                      else
+                        gateway($groups[0][.members // ""].discord_role // ""; [])
+                      end
                   ]
                 }
               ' > $out
@@ -105,6 +127,8 @@
           ./custom/slack-join-public-channels.patch
           ./custom/slack-delete-own-join-messages.patch
           ./custom/discord-require-channel-access.patch
+          ./custom/sync-mentions.patch
+          ./custom/discord-thread-names.patch
         ];
         vendorHash = "sha256-OGL5HA1U35C6MXBXHDaTOcvr46f4tV/l9srhjPlJblQ=";
         tags = [ "goolm" ];
@@ -118,10 +142,53 @@
       systemd.services.matterbridge = {
         after = [ "network-online.target" ];
         wants = [ "network-online.target" ];
+        vault.environmentTemplate = ''
+          {{ with secret "secret/data/infra/matterbridge-keycloak" }}MATTERBRIDGE_GENERAL_KEYCLOAKCLIENTSECRET={{ .Data.data.CLIENT_SECRET }}{{ end }}
+        '';
         serviceConfig = {
-          EnvironmentFile = config.sops.secrets.matterbridge.path;
+          EnvironmentFile = [ config.sops.secrets.matterbridge.path ];
           StateDirectory = "matterbridge";
         };
       };
     };
+
+  tofu.keycloak = {
+    resource.keycloak_openid_client.matterbridge = {
+      realm_id = "\${data.keycloak_realm.scottylabs.id}";
+      client_id = "matterbridge";
+      name = "Matterbridge";
+      access_type = "CONFIDENTIAL";
+      service_accounts_enabled = true;
+      standard_flow_enabled = false;
+      direct_access_grants_enabled = false;
+    };
+
+    resource.keycloak_openid_client_service_account_role.matterbridge = {
+      realm_id = "\${data.keycloak_realm.scottylabs.id}";
+      service_account_user_id = "\${keycloak_openid_client.matterbridge.service_account_user_id}";
+      client_id = "\${data.keycloak_openid_client.scottylabs_realm_management.id}";
+      role = "view-users";
+    };
+
+    resource.keycloak_openid_client_default_scopes.matterbridge = {
+      realm_id = "\${data.keycloak_realm.scottylabs.id}";
+      client_id = "\${keycloak_openid_client.matterbridge.id}";
+      default_scopes = [
+        "acr"
+        "basic"
+        "email"
+        "kc-admin-api"
+        "profile"
+        "roles"
+        "service_account"
+        "web-origins"
+      ];
+    };
+
+    resource.vault_kv_secret_v2.matterbridge_keycloak = {
+      mount = "secret";
+      name = "infra/matterbridge-keycloak";
+      data_json = "\${jsonencode({ CLIENT_SECRET = keycloak_openid_client.matterbridge.client_secret })}";
+    };
+  };
 }

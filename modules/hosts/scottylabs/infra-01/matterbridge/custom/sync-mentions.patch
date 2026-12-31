@@ -1,0 +1,1182 @@
+diff --git a/bridge/config/config.go b/bridge/config/config.go
+index ee3bcc3..b5f603f 100644
+--- a/bridge/config/config.go
++++ b/bridge/config/config.go
+@@ -46,6 +46,10 @@ const (
+ 	ExtraCatchUp         = "catch_up"
+ 	ExtraChannels        = "channels"
+ 	ExtraEmoji           = "custom_emoji"
++	ExtraMentionTeam     = "mention_team"
++	ExtraMentionUsers    = "mention_users"
++	ExtraTeamMembers     = "team_members"
++	ExtraUserNames       = "user_names"
+ )
+ 
+ func QuoteForward(author, text, link string) string {
+@@ -286,6 +290,9 @@ type ChannelOptions struct {
+ 	Key        string // irc, xmpp
+ 	WebhookURL string // discord
+ 	Topic      string // zulip
++
++	MentionRole    string
++	MentionMembers []string
+ }
+ 
+ type Bridge struct {
+diff --git a/bridge/config/mentions.go b/bridge/config/mentions.go
+new file mode 100644
+index 0000000..3cbd7d8
+--- /dev/null
++++ b/bridge/config/mentions.go
+@@ -0,0 +1,53 @@
++package config
++
++import "regexp"
++
++const RoleEveryone = "everyone"
++
++var userRE = regexp.MustCompile(`<@!?(\w+)>`)
++
++func ReplaceUsers(text string, replace func(id string) string) string {
++	return userRE.ReplaceAllStringFunc(text, func(match string) string {
++		if name := replace(userRE.FindStringSubmatch(match)[1]); name != "" {
++			return name
++		}
++
++		return match
++	})
++}
++
++func (m *Message) SaveUserNames(name func(id string) string) {
++	names := make(map[string]string)
++
++	ReplaceUsers(m.Text, func(id string) string {
++		if known := name(id); known != "" {
++			names[id] = known
++		}
++
++		return ""
++	})
++
++	if len(names) == 0 {
++		return
++	}
++
++	if m.Extra == nil {
++		m.Extra = make(map[string][]any)
++	}
++
++	m.Extra[ExtraUserNames] = []any{names}
++}
++
++func (m *Message) extraIDs(key string) []string {
++	for _, extra := range m.Extra[key] {
++		if ids, ok := extra.([]string); ok {
++			return ids
++		}
++	}
++
++	return nil
++}
++
++func (m *Message) MentionedUsers() []string { return m.extraIDs(ExtraMentionUsers) }
++
++func (m *Message) MentionedTeam() []string { return m.extraIDs(ExtraTeamMembers) }
+diff --git a/bridge/discord/discord.go b/bridge/discord/discord.go
+index d8925f6..c1147f5 100644
+--- a/bridge/discord/discord.go
++++ b/bridge/discord/discord.go
+@@ -4,6 +4,7 @@ import (
+ 	"bytes"
+ 	"errors"
+ 	"fmt"
++	"maps"
+ 	"strings"
+ 	"sync"
+ 	"time"
+@@ -336,6 +337,9 @@ func (b *Bdiscord) Send(msg config.Message) (string, error) {
+ 	}
+ 
+ 	msg.ParentID = ""
++	msg.Extra = maps.Clone(msg.Extra)
++	delete(msg.Extra, config.ExtraMentionEveryone)
++	delete(msg.Extra, config.ExtraMentionUsers)
+ 
+ 	channelCopy, err := b.sendMessage(msg)
+ 	if err != nil || channelCopy == "" {
+@@ -401,6 +405,8 @@ func (b *Bdiscord) sendMessage(msg config.Message) (string, error) {
+ 		msg.ParentID = ""
+ 	}
+ 
++	b.replaceBroadcast(&msg)
++
+ 	var (
+ 		msgID string
+ 		err   error
+@@ -517,7 +523,7 @@ func (b *Bdiscord) handleEventBotUser(msg *config.Message, channelID string) (st
+ 	for _, msgPart := range msgParts {
+ 		m := discordgo.MessageSend{
+ 			Content:         msg.Username + msgPart,
+-			AllowedMentions: b.getAllowedMentions(),
++			AllowedMentions: b.allowedMentions(msg),
+ 		}
+ 
+ 		if msg.ParentValid() {
+@@ -552,7 +558,7 @@ func (b *Bdiscord) handleUploadFile(msg *config.Message, channelID string) (stri
+ 		m := discordgo.MessageSend{
+ 			Content:         msg.Username + fi.Comment,
+ 			Files:           []*discordgo.File{&file},
+-			AllowedMentions: b.getAllowedMentions(),
++			AllowedMentions: b.allowedMentions(msg),
+ 		}
+ 		res, err := b.c.ChannelMessageSendComplex(channelID, &m)
+ 		if err != nil {
+diff --git a/bridge/discord/handlers.go b/bridge/discord/handlers.go
+index 82a5212..5da6ac1 100644
+--- a/bridge/discord/handlers.go
++++ b/bridge/discord/handlers.go
+@@ -199,7 +199,7 @@ func (b *Bdiscord) receiveMessage(s *discordgo.Session, m *discordgo.MessageCrea
+ 
+ 	b.Log.Debugf("== Receiving event %#v", m.Message)
+ 
+-	rmsg.Text = b.plainText(m.Message, m.GuildID)
++	rmsg.Text = b.textWithUserIDs(m.Message, m.GuildID)
+ 
+ 	if m.MentionEveryone {
+ 		rmsg.Extra[config.ExtraMentionEveryone] = []any{true}
+@@ -210,6 +210,10 @@ func (b *Bdiscord) receiveMessage(s *discordgo.Session, m *discordgo.MessageCrea
+ 
+ 	rmsg.Channel, thread = b.resolveChannel(m.ChannelID)
+ 
++	if b.pingsTeam(m.Message, rmsg.Channel) {
++		rmsg.Extra[config.ExtraMentionTeam] = []any{true}
++	}
++
+ 	fromWebhook := m.WebhookID != ""
+ 	if !fromWebhook && !b.GetBool("UseUserName") {
+ 		rmsg.Username = b.getNick(m.Author, m.GuildID)
+@@ -263,6 +267,7 @@ func (b *Bdiscord) receiveMessage(s *discordgo.Session, m *discordgo.MessageCrea
+ 	b.Log.Debugf("<= Message is %#v", rmsg)
+ 
+ 	rmsg.SaveChannelLinks(b.channelLink)
++	rmsg.SaveUserNames(b.userName(m.Message, m.GuildID))
+ 
+ 	return &rmsg
+ }
+diff --git a/bridge/discord/mentions.go b/bridge/discord/mentions.go
+new file mode 100644
+index 0000000..8e8d844
+--- /dev/null
++++ b/bridge/discord/mentions.go
+@@ -0,0 +1,120 @@
++package bdiscord
++
++import (
++	"regexp"
++	"strings"
++
++	"github.com/bwmarrin/discordgo"
++	"github.com/matterbridge-org/matterbridge/bridge/config"
++)
++
++const everyonePing = "@everyone"
++
++var broadcastRE = regexp.MustCompile(`@(?:channel|here|everyone)\b`)
++
++func (b *Bdiscord) mentionRole(channel string) string {
++	b.channelsMutex.RLock()
++	defer b.channelsMutex.RUnlock()
++
++	if info, ok := b.channelInfoMap[channel+b.Account]; ok {
++		return info.Options.MentionRole
++	}
++
++	return ""
++}
++
++func (b *Bdiscord) pingsTeam(m *discordgo.Message, channel string) bool {
++	name := b.mentionRole(channel)
++	if name == "" || name == config.RoleEveryone {
++		return false
++	}
++
++	for _, id := range m.MentionRoles {
++		role, err := b.c.State.Role(b.guildID, id)
++		if err == nil && strings.EqualFold(role.Name, name) {
++			return true
++		}
++	}
++
++	return false
++}
++
++func (b *Bdiscord) mentionedRoleID(channel string) string {
++	name := b.mentionRole(channel)
++
++	guild, err := b.c.State.Guild(b.guildID)
++	if err != nil {
++		b.Log.Errorf("Could not get the server's roles: %s", err)
++		return ""
++	}
++
++	b.c.State.RLock()
++	defer b.c.State.RUnlock()
++
++	for _, role := range guild.Roles {
++		if strings.EqualFold(role.Name, name) {
++			return role.ID
++		}
++	}
++
++	b.Log.Errorf("Could not find role %s", name)
++
++	return ""
++}
++
++func (b *Bdiscord) replaceBroadcast(msg *config.Message) {
++	if msg.Extra[config.ExtraMentionEveryone] == nil {
++		return
++	}
++
++	var ping string
++
++	switch b.mentionRole(msg.Channel) {
++	case "":
++		return
++	case config.RoleEveryone:
++		ping = everyonePing
++	default:
++		id := b.mentionedRoleID(msg.Channel)
++		if id == "" {
++			return
++		}
++
++		ping = "<@&" + id + ">"
++	}
++
++	if broadcastRE.MatchString(msg.Text) {
++		msg.Text = broadcastRE.ReplaceAllLiteralString(msg.Text, ping)
++	} else {
++		msg.Text = strings.TrimSpace(ping + " " + msg.Text)
++	}
++}
++
++func (b *Bdiscord) allowedMentions(msg *config.Message) *discordgo.MessageAllowedMentions {
++	allowed := b.getAllowedMentions()
++	if allowed == nil {
++		return nil
++	}
++
++	allowed.Users = msg.MentionedUsers()
++
++	if msg.Extra[config.ExtraMentionEveryone] == nil {
++		return allowed
++	}
++
++	switch b.mentionRole(msg.Channel) {
++	case "":
++	case config.RoleEveryone:
++		allowed.Parse = append(allowed.Parse, discordgo.AllowedMentionTypeEveryone)
++	default:
++		if id := b.mentionedRoleID(msg.Channel); id != "" {
++			allowed.Roles = []string{id}
++		}
++	}
++
++	return allowed
++}
++
++func hasPings(allowed *discordgo.MessageAllowedMentions) bool {
++	return allowed != nil && len(allowed.Users)+len(allowed.Roles)+len(allowed.Parse) > 0
++}
+diff --git a/bridge/discord/mentions_test.go b/bridge/discord/mentions_test.go
+new file mode 100644
+index 0000000..973c943
+--- /dev/null
++++ b/bridge/discord/mentions_test.go
+@@ -0,0 +1,169 @@
++package bdiscord
++
++import (
++	"io"
++	"net/http"
++	"slices"
++	"strings"
++	"testing"
++
++	"github.com/bwmarrin/discordgo"
++	lru "github.com/hashicorp/golang-lru/v2"
++	"github.com/matterbridge-org/matterbridge/bridge/config"
++	"github.com/matterbridge-org/matterbridge/bridge/discord/transmitter"
++	"github.com/sirupsen/logrus"
++	"github.com/stretchr/testify/assert"
++)
++
++const testRole = "77"
++
++type discordAPI struct {
++	responses map[string]string
++	requests  []string
++	bodies    []string
++	tokens    []string
++}
++
++func (api *discordAPI) RoundTrip(r *http.Request) (*http.Response, error) {
++	request := r.Method + " " + strings.TrimPrefix(r.URL.RequestURI(), "/api/v"+discordgo.APIVersion)
++
++	var body []byte
++	if r.Body != nil {
++		body, _ = io.ReadAll(r.Body)
++	}
++
++	api.requests = append(api.requests, request)
++	api.bodies = append(api.bodies, string(body))
++	api.tokens = append(api.tokens, r.Header.Get("Authorization"))
++
++	status, response := http.StatusOK, api.responses[request]
++	if strings.HasPrefix(response, `{"code"`) {
++		status = http.StatusBadRequest
++	}
++
++	return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(response)), Request: r}, nil
++}
++
++func newAPITestBridge(t *testing.T, role string, responses map[string]string) (*Bdiscord, *discordAPI) {
++	t.Helper()
++
++	b, _ := newReactionTestBridge()
++	b.Config.Bridge.Config = config.NewConfigFromString(logrus.New(), []byte("[discord.test]\nAllowMention=[]\nAutoWebhooks=true\n"))
++	b.useAutoWebhooks = true
++	b.channelInfoMap["ID:"+testChannel+"discord.test"].Options.MentionRole = role
++	b.cache, _ = lru.New[string, string](100)
++	b.userMemberMap = map[string]*discordgo.Member{"1": {Nick: "Ann", User: &discordgo.User{ID: "1"}}}
++
++	api := &discordAPI{responses: map[string]string{
++		"GET /channels/" + testChannel + "/webhooks":  `[]`,
++		"POST /channels/" + testChannel + "/webhooks": `{"id":"5","token":"secret","channel_id":"42"}`,
++		"POST /webhooks/5/secret?wait=true":           `{"id":"900"}`,
++	}}
++	for request, response := range responses {
++		api.responses[request] = response
++	}
++
++	b.c, _ = discordgo.New("Bot token")
++	b.c.Client = &http.Client{Transport: api}
++	assert.NoError(t, b.c.State.GuildAdd(&discordgo.Guild{
++		ID: testGuild, Roles: []*discordgo.Role{{ID: testRole, Name: "DevOps"}, {ID: "78", Name: "Other"}},
++	}))
++	b.transmitter = transmitter.New(b.c, testGuild, "test", true)
++
++	return b, api
++}
++
++func slackMessage(text string, extra map[string][]any) config.Message {
++	return config.Message{Account: "slack.test", Channel: "ID:" + testChannel, Username: "ann", Text: text, Extra: extra}
++}
++
++func TestSendPings(t *testing.T) {
++	broadcast := map[string][]any{config.ExtraMentionEveryone: {true}}
++
++	tests := map[string]struct {
++		role, text string
++		extra      map[string][]any
++		content    string
++		mentions   string
++	}{
++		"user":                 {"", "hi <@1>", map[string][]any{config.ExtraMentionUsers: {[]string{"1"}}}, `hi \u003c@1\u003e`, `{"parse":[],"users":["1"],"replied_user":false}`},
++		"unresolved user":      {"", "hi <@1>", nil, `hi \u003c@1\u003e`, `{"parse":[],"replied_user":false}`},
++		"channel to role":      {"devops", "@channel hi", broadcast, `\u003c@\u002677\u003e hi`, `{"parse":[],"roles":["77"],"replied_user":false}`},
++		"channel to everyone":  {config.RoleEveryone, "@here hi", broadcast, `@everyone hi`, `{"parse":["everyone"],"replied_user":false}`},
++		"typed channel":        {"devops", "@channel hi", nil, `@channel hi`, `{"parse":[],"replied_user":false}`},
++		"unconfigured channel": {"", "@channel hi", broadcast, `@channel hi`, `{"parse":[],"replied_user":false}`},
++		"missing role":         {"gone", "@channel hi", broadcast, `@channel hi`, `{"parse":[],"replied_user":false}`},
++	}
++
++	for name, tc := range tests {
++		b, api := newAPITestBridge(t, tc.role, nil)
++		id, err := b.Send(slackMessage(tc.text, tc.extra))
++
++		assert.NoError(t, err, name)
++		assert.Equal(t, "900", id, name)
++
++		body := api.bodies[len(api.bodies)-1]
++		assert.Contains(t, body, `"content":"`+tc.content+`"`, name)
++		assert.Contains(t, body, `"allowed_mentions":`+tc.mentions, name)
++	}
++}
++
++func TestReceivePings(t *testing.T) {
++	tests := map[string]struct {
++		role  string
++		roles []string
++		team  bool
++	}{
++		"the channel's role": {"DevOps", []string{testRole}, true},
++		"another role":       {"DevOps", []string{"78"}, false},
++		"everyone channel":   {config.RoleEveryone, []string{testRole}, false},
++		"no role":            {"", []string{testRole}, false},
++	}
++
++	for name, tc := range tests {
++		b, _ := newAPITestBridge(t, tc.role, nil)
++		rmsg := b.receiveMessage(b.c, &discordgo.MessageCreate{Message: &discordgo.Message{
++			ID: "8", GuildID: testGuild, ChannelID: testChannel, Author: &discordgo.User{ID: "1", Username: "ann"},
++			Content: "<@&" + tc.roles[0] + "> <@!1> `<@2>`", MentionRoles: tc.roles, Mentions: []*discordgo.User{{ID: "1"}},
++		}})
++
++		assert.Equal(t, tc.team, rmsg.Extra[config.ExtraMentionTeam] != nil, name)
++		assert.Contains(t, rmsg.Text, " <@!1> `<@2>`", name)
++		assert.Equal(t, []any{map[string]string{"1": "@Ann"}}, rmsg.Extra[config.ExtraUserNames], name)
++	}
++}
++
++func TestEachMessagePingsOnce(t *testing.T) {
++	const (
++		post  = "POST /webhooks/5/secret?wait=true"
++		reply = "POST /webhooks/5/secret?thread_id=7&wait=true"
++	)
++
++	pings := map[string][]any{
++		config.ExtraMentionUsers: {[]string{"1"}}, config.ExtraMentionEveryone: {true}, config.ExtraBroadcast: {true},
++	}
++
++	b, api := newAPITestBridge(t, "DevOps", map[string]string{reply: `{"id":"901"}`})
++	msg := slackMessage("@channel <@1>", pings)
++	msg.ParentID = "7/900"
++
++	id, err := b.Send(msg)
++	assert.NoError(t, err)
++	assert.Equal(t, "7/901|900", id)
++	assert.Contains(t, api.bodies[slices.Index(api.requests, reply)], `"roles":["77"],"users":["1"]`)
++	assert.Contains(t, api.bodies[slices.Index(api.requests, post)], `"allowed_mentions":{"parse":[],"replied_user":false}`)
++
++	b, api = newAPITestBridge(t, "DevOps", map[string]string{
++		post: `{"id":"900","author":{"id":"5"}}`, "GET /channels/42/messages/900": `{"id":"900","author":{"id":"5","avatar":"new"}}`,
++	})
++	msg = slackMessage("<@1>", pings)
++	msg.Avatar = "https://example.com/new.png"
++
++	_, err = b.Send(msg)
++	assert.NoError(t, err)
++
++	first := slices.Index(api.requests, post)
++	second := first + 1 + slices.Index(api.requests[first+1:], post)
++	assert.NotContains(t, api.bodies[first], `"flags"`)
++	assert.Contains(t, api.bodies[second], `"flags":4096`)
++}
+diff --git a/bridge/discord/text.go b/bridge/discord/text.go
+index bba7201..0281f89 100644
+--- a/bridge/discord/text.go
++++ b/bridge/discord/text.go
+@@ -18,15 +18,24 @@ var (
+ 	commandRE   = regexp.MustCompile(`</([^:>]+):\d+>`)
+ )
+ 
+-func (b *Bdiscord) plainText(m *discordgo.Message, guildID string) string {
+-	text := m.Content
++func (b *Bdiscord) userName(m *discordgo.Message, guildID string) func(id string) string {
++	return func(id string) string {
++		for _, user := range m.Mentions {
++			if user.ID == id {
++				return "@" + b.getNick(user, guildID)
++			}
++		}
+ 
+-	for _, user := range m.Mentions {
+-		name := "@" + b.getNick(user, guildID)
+-		text = strings.NewReplacer("<@"+user.ID+">", name, "<@!"+user.ID+">", name).Replace(text)
++		return ""
+ 	}
++}
++
++func (b *Bdiscord) plainText(m *discordgo.Message, guildID string) string {
++	return config.ReplaceUsers(b.textWithUserIDs(m, guildID), b.userName(m, guildID))
++}
+ 
+-	text = roleRE.ReplaceAllStringFunc(text, func(match string) string {
++func (b *Bdiscord) textWithUserIDs(m *discordgo.Message, guildID string) string {
++	text := roleRE.ReplaceAllStringFunc(m.Content, func(match string) string {
+ 		role, err := b.c.State.Role(guildID, roleRE.FindStringSubmatch(match)[1])
+ 		if err != nil {
+ 			return "@role"
+diff --git a/bridge/discord/webhook.go b/bridge/discord/webhook.go
+index 3d13cbd..7b44a38 100644
+--- a/bridge/discord/webhook.go
++++ b/bridge/discord/webhook.go
+@@ -122,7 +122,7 @@ func (b *Bdiscord) webhookSend(msg *config.Message, channelID string, threadID s
+ 		params := &discordgo.WebhookParams{
+ 			Username:        msg.Username,
+ 			AvatarURL:       msg.Avatar,
+-			AllowedMentions: b.getAllowedMentions(),
++			AllowedMentions: b.allowedMentions(msg),
+ 		}
+ 
+ 		if len(parts) > 0 {
+@@ -170,6 +170,10 @@ func (b *Bdiscord) sendWithAvatar(channelID, threadID string, params *discordgo.
+ 		}
+ 	}
+ 
++	if hasPings(params.AllowedMentions) {
++		params.Flags |= discordgo.MessageFlagsSuppressNotifications
++	}
++
+ 	second, err := b.transmitter.Send(channelID, threadID, params)
+ 	if err != nil {
+ 		b.Log.Errorf("Could not send message %s again with its avatar: %s", first.ID, err)
+@@ -233,7 +237,7 @@ func (b *Bdiscord) editFiles(msg *config.Message, channelID, threadID string, me
+ 	}
+ 
+ 	for i, message := range messages {
+-		edit := discordgo.WebhookEdit{AllowedMentions: b.getAllowedMentions()}
++		edit := discordgo.WebhookEdit{AllowedMentions: b.allowedMentions(msg)}
+ 		if i == last {
+ 			edit.Files = added
+ 		}
+@@ -328,7 +332,7 @@ func (b *Bdiscord) handleEventWebhook(msg *config.Message, channelID string, thr
+ 			// TODO: Optimize away noop-updates of un-edited messages
+ 			messages[i], editErr = b.transmitter.Edit(channelID, threadID, msgIds[i], &discordgo.WebhookEdit{
+ 				Content:         &msgParts[i],
+-				AllowedMentions: b.getAllowedMentions(),
++				AllowedMentions: b.allowedMentions(msg),
+ 			})
+ 			if editErr != nil {
+ 				break
+diff --git a/bridge/slack/handlers.go b/bridge/slack/handlers.go
+index fbd718f..1c6a3c2 100644
+--- a/bridge/slack/handlers.go
++++ b/bridge/slack/handlers.go
+@@ -448,7 +448,7 @@ func (b *Bslack) handleMessage(msg *slack.Msg, channel string, edited bool) (*co
+ 
+ 	// Handle some message types early.
+ 	if b.handleStatusEvent(msg, rmsg) {
+-		rmsg.Text = b.toMarkdown(rmsg.Text)
++		rmsg.Text = config.ReplaceUsers(b.toMarkdown(rmsg.Text), b.userName)
+ 		rmsg.SaveChannelLinks(b.channelLink)
+ 
+ 		return rmsg, nil
+@@ -464,6 +464,16 @@ func (b *Bslack) handleMessage(msg *slack.Msg, channel string, edited bool) (*co
+ 		rmsg.Text = b.toMarkdown(rmsg.Text)
+ 	}
+ 
++	if rmsg.Event == "" || rmsg.Event == config.EventUserAction {
++		rmsg.SaveUserNames(b.userName)
++
++		if pingTokenRE.MatchString(msg.Text) {
++			rmsg.Extra[config.ExtraMentionEveryone] = []any{true}
++		}
++	} else {
++		rmsg.Text = config.ReplaceUsers(rmsg.Text, b.userName)
++	}
++
+ 	b.handleAttachments(msg, rmsg)
+ 
+ 	if len(msg.Files) > 0 && len(rmsg.Extra["file"]) == 0 && rmsg.Text == "" {
+diff --git a/bridge/slack/mentions_test.go b/bridge/slack/mentions_test.go
+new file mode 100644
+index 0000000..b0d936c
+--- /dev/null
++++ b/bridge/slack/mentions_test.go
+@@ -0,0 +1,66 @@
++package bslack
++
++import (
++	"testing"
++
++	"github.com/matterbridge-org/matterbridge/bridge/config"
++	"github.com/slack-go/slack"
++	"github.com/stretchr/testify/assert"
++)
++
++func sectionText(t *testing.T, block slack.Block) string {
++	t.Helper()
++
++	section, ok := block.(*slack.SectionBlock)
++	if !assert.True(t, ok) {
++		return ""
++	}
++
++	return section.Text.Text
++}
++
++func TestMessageBlocksPings(t *testing.T) {
++	b := newReactionTestBridge(false)
++	b.emoji = map[string]string{}
++
++	text, blocks := b.messageBlocks(&config.Message{
++		Text:  "<@UANN> and <@UBOB>",
++		Extra: map[string][]any{config.ExtraMentionUsers: {[]string{"UANN"}}},
++	})
++	assert.Equal(t, "<@UANN> and <\u2060@UBOB>", text, "only resolved users are pinged")
++	assert.Len(t, blocks, 1)
++
++	text, blocks = b.messageBlocks(&config.Message{
++		Text: "@Team hello",
++		Extra: map[string][]any{
++			config.ExtraMentionTeam: {true}, config.ExtraTeamMembers: {[]string{"UANN", "UBOB"}},
++		},
++	})
++	assert.Equal(t, "@Team hello", text)
++	assert.Equal(t, "<!channel> (<@UANN> <@UBOB>)", sectionText(t, blocks[0]))
++}
++
++func newMentionMessage(subtype, text string) *slack.Msg {
++	return &slack.Msg{User: testUserID, Timestamp: "1700000000.000100", SubType: subtype, Text: text}
++}
++
++func TestHandleMessageMentions(t *testing.T) {
++	b := newReactionTestBridge(false)
++	b.emoji = map[string]string{}
++	b.users = newUserManager(b.Log, nil)
++
++	var ann slack.User
++
++	ann.ID, ann.Name, ann.Profile.DisplayName = testUserID, "ann", "Ann_B"
++	b.users.users[ann.ID] = &ann
++
++	rmsg, err := b.handleMessage(newMentionMessage("", "<!channel> ask <@UANN>"), testChannel, false)
++	assert.NoError(t, err)
++	assert.Equal(t, "@channel ask <@UANN>", rmsg.Text)
++	assert.Equal(t, []any{map[string]string{testUserID: `@Ann\_B`}}, rmsg.Extra[config.ExtraUserNames])
++	assert.NotNil(t, rmsg.Extra[config.ExtraMentionEveryone])
++
++	rmsg, err = b.handleMessage(newMentionMessage("", "typed &lt;!channel&gt; @channel"), testChannel, false)
++	assert.NoError(t, err)
++	assert.Nil(t, rmsg.Extra[config.ExtraMentionEveryone], "typed text is not a ping")
++}
+diff --git a/bridge/slack/richtext.go b/bridge/slack/richtext.go
+index 99fb9e2..40041a0 100644
+--- a/bridge/slack/richtext.go
++++ b/bridge/slack/richtext.go
+@@ -92,7 +92,7 @@ func (b *Bslack) richTextSection(elements []slack.RichTextSectionElement) string
+ 
+ 			text.WriteString(styleText(strings.TrimPrefix(link, "mailto:"), element.Style))
+ 		case *slack.RichTextSectionUserElement:
+-			text.WriteString(styleText(escapeMarkdown(b.replaceToken("@"+element.UserID)), element.Style))
++			text.WriteString(styleText(b.replaceToken("@"+element.UserID), element.Style))
+ 		case *slack.RichTextSectionChannelElement:
+ 			text.WriteString(styleText(b.replaceToken("#"+element.ChannelID), element.Style))
+ 		case *slack.RichTextSectionUserGroupElement:
+diff --git a/bridge/slack/slack.go b/bridge/slack/slack.go
+index dced275..b493105 100644
+--- a/bridge/slack/slack.go
++++ b/bridge/slack/slack.go
+@@ -779,12 +779,30 @@ func (b *Bslack) uploadedFileMessageID(fileID, channelID string) string {
+ }
+ 
+ func (b *Bslack) messageBlocks(msg *config.Message) (string, []slack.Block) {
+-	var blocks []slack.Block
++	var (
++		blocks []slack.Block
++		ping   string
++	)
+ 
+ 	text := b.replaceEmojiNames(escapeTokens(msg.Text))
++	for _, id := range msg.MentionedUsers() {
++		text = strings.ReplaceAll(text, escapeTokens("<@"+id+">"), "<@"+id+">")
++	}
++
+ 	if msg.Extra[config.ExtraMentionEveryone] != nil {
+ 		text = strings.TrimSpace(broadcastRE.ReplaceAllString(text, ""))
+-		mention := slack.NewTextBlockObject(slack.MarkdownType, "<!channel>", false, false)
++		ping = "<!channel>"
++	}
++
++	if msg.Extra[config.ExtraMentionTeam] != nil {
++		ping = "<!channel>"
++		if members := msg.MentionedTeam(); len(members) > 0 {
++			ping += " (<@" + strings.Join(members, "> <@") + ">)"
++		}
++	}
++
++	if ping != "" {
++		mention := slack.NewTextBlockObject(slack.MarkdownType, ping, false, false)
+ 		blocks = append(blocks, slack.NewSectionBlock(mention, nil, nil))
+ 	}
+ 
+diff --git a/bridge/slack/text.go b/bridge/slack/text.go
+index 7c40bbe..7f63fa7 100644
+--- a/bridge/slack/text.go
++++ b/bridge/slack/text.go
+@@ -14,6 +14,7 @@ var (
+ 	tokenRE        = regexp.MustCompile(`<([^<>]+)>`)
+ 	boldRE         = regexp.MustCompile(`(^|[^\w*])\*([^\s*](?:[^*\n]*[^\s*])?)\*`)
+ 	strikeRE       = regexp.MustCompile(`(^|[^\w~])~([^\s~](?:[^~\n]*[^\s~])?)~`)
++	pingTokenRE    = regexp.MustCompile(`<!(?:channel|here|everyone)[>|]`)
+ 	mentionTokenRE = regexp.MustCompile(`<([!@])`)
+ 	broadcastRE    = regexp.MustCompile(`@(?:everyone|here)\s*`)
+ 	slackMessageRE = regexp.MustCompile(`^https://[\w.-]+\.slack\.com/archives/`)
+@@ -48,9 +49,7 @@ func (b *Bslack) replaceToken(token string) string {
+ 	target, label, _ := strings.Cut(token, "|")
+ 
+ 	switch {
+-	case strings.HasPrefix(target, "@"):
+-		return "@" + b.users.getUsername(target[1:])
+-	case strings.HasPrefix(target, "#"):
++	case strings.HasPrefix(target, "@"), strings.HasPrefix(target, "#"):
+ 		return "<" + target + ">"
+ 	case strings.HasPrefix(target, "!subteam^"):
+ 		if label == "" {
+@@ -71,6 +70,10 @@ func (b *Bslack) replaceToken(token string) string {
+ 	}
+ }
+ 
++func (b *Bslack) userName(id string) string {
++	return "@" + escapeMarkdown(b.users.getUsername(id))
++}
++
+ func (b *Bslack) channelLink(id string) string {
+ 	channel, err := b.channels.getChannelByID(id)
+ 	if err != nil {
+@@ -156,7 +159,7 @@ func (b *Bslack) attachmentsText(msg *slack.Msg) string {
+ 		}
+ 	}
+ 
+-	return strings.Join(nonEmpty, "\n")
++	return config.ReplaceUsers(strings.Join(nonEmpty, "\n"), b.userName)
+ }
+ 
+ func (b *Bslack) blockText(block slack.Block) []string {
+diff --git a/gateway/channels.go b/gateway/channels.go
+index 0cec46e..b994995 100644
+--- a/gateway/channels.go
++++ b/gateway/channels.go
+@@ -1,7 +1,6 @@
+ package gateway
+ 
+ import (
+-	"maps"
+ 	"strings"
+ 
+ 	"github.com/matterbridge-org/matterbridge/bridge"
+@@ -45,15 +44,5 @@ func (gw *Gateway) replaceChannels(msg *config.Message, dest *bridge.Bridge) {
+ 		return links[id]
+ 	}
+ 
+-	msg.Text = config.ReplaceChannels(msg.Text, replace)
+-
+-	// msg.Extra is shared between destinations.
+-	files := make([]any, 0, len(msg.Extra["file"]))
+-	for _, fi := range *msg.GetFileInfos(gw.logger) {
+-		fi.Comment = config.ReplaceChannels(fi.Comment, replace)
+-		files = append(files, *fi)
+-	}
+-
+-	msg.Extra = maps.Clone(msg.Extra)
+-	msg.Extra["file"] = files
++	gw.replaceText(msg, func(text string) string { return config.ReplaceChannels(text, replace) })
+ }
+diff --git a/gateway/gateway.go b/gateway/gateway.go
+index 240298e..e887b58 100644
+--- a/gateway/gateway.go
++++ b/gateway/gateway.go
+@@ -241,6 +241,7 @@ func (gw *Gateway) SendMessage( //nolint:gocyclo,funlen
+ 	}
+ 
+ 	gw.replaceChannels(&msg, dest)
++	gw.replaceMentions(&msg, dest)
+ 
+ 	drop, err := gw.modifyOutMessageTengo(rmsg, &msg, dest)
+ 	if err != nil {
+diff --git a/gateway/identities.go b/gateway/identities.go
+new file mode 100644
+index 0000000..17cb466
+--- /dev/null
++++ b/gateway/identities.go
+@@ -0,0 +1,165 @@
++package gateway
++
++import (
++	"context"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"net/http"
++	"net/url"
++	"strings"
++	"sync"
++	"time"
++
++	"github.com/matterbridge-org/matterbridge/bridge/config"
++	"github.com/sirupsen/logrus"
++)
++
++const (
++	identityTimeout  = 5 * time.Second
++	identityLifetime = 10 * time.Minute
++	tokenMargin      = 30 * time.Second
++)
++
++var errKeycloakRequest = errors.New("keycloak request failed")
++
++type linkedAccounts struct {
++	ids     map[string][]string
++	expires time.Time
++}
++
++type identities struct {
++	url, realm, clientID, clientSecret string
++
++	logger *logrus.Entry
++
++	mutex        sync.Mutex
++	token        string
++	tokenExpires time.Time
++	users        map[string]linkedAccounts
++}
++
++func newIdentities(cfg config.Config, logger *logrus.Entry) *identities {
++	setting := func(name string) string {
++		value, _ := cfg.GetString("general." + name)
++		return value
++	}
++
++	return &identities{
++		url: strings.TrimSuffix(setting("KeycloakURL"), "/"), realm: setting("KeycloakRealm"),
++		clientID: setting("KeycloakClientID"), clientSecret: setting("KeycloakClientSecret"),
++		logger: logger, users: make(map[string]linkedAccounts),
++	}
++}
++
++func (i *identities) byAccount(ctx context.Context, protocol, id, dest string) string {
++	return i.lookup(ctx, url.Values{"idpAlias": {protocol}, "idpUserId": {id}}, dest)
++}
++
++func (i *identities) byUsername(ctx context.Context, username, dest string) string {
++	return i.lookup(ctx, url.Values{"username": {username}, "exact": {"true"}}, dest)
++}
++
++func (i *identities) lookup(ctx context.Context, query url.Values, dest string) string {
++	if i.url == "" {
++		return ""
++	}
++
++	i.mutex.Lock()
++	defer i.mutex.Unlock()
++
++	key := query.Encode()
++
++	user, ok := i.users[key]
++	if !ok || time.Now().After(user.expires) {
++		ids, err := i.fetch(ctx, key)
++		if err != nil {
++			i.logger.Errorf("Could not look up a linked account: %s", err)
++			return ""
++		}
++
++		user = linkedAccounts{ids: ids, expires: time.Now().Add(identityLifetime)}
++		i.users[key] = user
++	}
++
++	if linked := user.ids[dest+"_id"]; len(linked) == 1 {
++		return linked[0]
++	}
++
++	return ""
++}
++
++func (i *identities) fetch(ctx context.Context, query string) (map[string][]string, error) {
++	if time.Now().After(i.tokenExpires) {
++		err := i.refreshToken(ctx)
++		if err != nil {
++			return nil, err
++		}
++	}
++
++	req, err := http.NewRequestWithContext(ctx, http.MethodGet, i.url+"/admin/realms/"+i.realm+"/users?"+query, nil)
++	if err != nil {
++		return nil, err
++	}
++
++	req.Header.Set("Authorization", "Bearer "+i.token)
++
++	var users []struct {
++		Attributes map[string][]string `json:"attributes"`
++	}
++
++	err = doJSON(req, &users)
++	if err != nil {
++		i.tokenExpires = time.Time{}
++		return nil, err
++	}
++
++	if len(users) != 1 {
++		return nil, nil
++	}
++
++	return users[0].Attributes, nil
++}
++
++func (i *identities) refreshToken(ctx context.Context) error {
++	form := url.Values{
++		"grant_type": {"client_credentials"}, "client_id": {i.clientID}, "client_secret": {i.clientSecret},
++	}
++
++	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
++		i.url+"/realms/"+i.realm+"/protocol/openid-connect/token", strings.NewReader(form.Encode()))
++	if err != nil {
++		return err
++	}
++
++	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
++
++	var token struct {
++		AccessToken string `json:"access_token"`
++		ExpiresIn   int    `json:"expires_in"`
++	}
++
++	err = doJSON(req, &token)
++	if err != nil {
++		return err
++	}
++
++	i.token = token.AccessToken
++	i.tokenExpires = time.Now().Add(time.Duration(token.ExpiresIn)*time.Second - tokenMargin)
++
++	return nil
++}
++
++func doJSON(req *http.Request, result any) error {
++	resp, err := http.DefaultClient.Do(req)
++	if err != nil {
++		return err
++	}
++	defer resp.Body.Close()
++
++	if resp.StatusCode != http.StatusOK {
++		return fmt.Errorf("%w: %s returned %s", errKeycloakRequest, req.URL.Path, resp.Status)
++	}
++
++	return json.NewDecoder(resp.Body).Decode(result)
++}
+diff --git a/gateway/mentions.go b/gateway/mentions.go
+new file mode 100644
+index 0000000..c509c43
+--- /dev/null
++++ b/gateway/mentions.go
+@@ -0,0 +1,84 @@
++package gateway
++
++import (
++	"context"
++	"maps"
++
++	"github.com/matterbridge-org/matterbridge/bridge"
++	"github.com/matterbridge-org/matterbridge/bridge/config"
++)
++
++func (gw *Gateway) replaceMentions(msg *config.Message, dest *bridge.Bridge) {
++	ctx, cancel := context.WithTimeout(context.Background(), identityTimeout)
++	defer cancel()
++
++	gw.replaceUsers(ctx, msg, dest)
++
++	if msg.Extra[config.ExtraMentionTeam] == nil {
++		return
++	}
++
++	origin, ok := gw.Channels[getChannelID(msg)]
++	if !ok {
++		return
++	}
++
++	var members []string
++
++	for _, username := range origin.Options.MentionMembers {
++		if ctx.Err() != nil {
++			break
++		}
++
++		if id := gw.Router.identities.byUsername(ctx, username, dest.Protocol); id != "" {
++			members = append(members, id)
++		}
++	}
++
++	msg.Extra = maps.Clone(msg.Extra)
++	msg.Extra[config.ExtraTeamMembers] = []any{members}
++}
++
++func (gw *Gateway) replaceUsers(ctx context.Context, msg *config.Message, dest *bridge.Bridge) {
++	var names map[string]string
++
++	for _, extra := range msg.Extra[config.ExtraUserNames] {
++		names, _ = extra.(map[string]string)
++	}
++
++	if len(names) == 0 {
++		return
++	}
++
++	var mentioned []string
++
++	replacements := make(map[string]string)
++
++	for id, name := range names {
++		replacements[id] = name
++
++		if linked := gw.Router.identities.byAccount(ctx, getProtocol(msg), id, dest.Protocol); linked != "" {
++			replacements[id] = "<@" + linked + ">"
++			mentioned = append(mentioned, linked)
++		}
++	}
++
++	gw.replaceText(msg, func(text string) string {
++		return config.ReplaceUsers(text, func(id string) string { return replacements[id] })
++	})
++	msg.Extra[config.ExtraMentionUsers] = []any{mentioned}
++}
++
++func (gw *Gateway) replaceText(msg *config.Message, replace func(text string) string) {
++	msg.Text = replace(msg.Text)
++
++	// msg.Extra is shared between destinations.
++	files := make([]any, 0, len(msg.Extra["file"]))
++	for _, fi := range *msg.GetFileInfos(gw.logger) {
++		fi.Comment = replace(fi.Comment)
++		files = append(files, *fi)
++	}
++
++	msg.Extra = maps.Clone(msg.Extra)
++	msg.Extra["file"] = files
++}
+diff --git a/gateway/mentions_test.go b/gateway/mentions_test.go
+new file mode 100644
+index 0000000..35ca73c
+--- /dev/null
++++ b/gateway/mentions_test.go
+@@ -0,0 +1,112 @@
++package gateway
++
++import (
++	"io"
++	"net/http"
++	"net/http/httptest"
++	"testing"
++
++	"github.com/matterbridge-org/matterbridge/bridge"
++	"github.com/matterbridge-org/matterbridge/bridge/config"
++	"github.com/sirupsen/logrus"
++	"github.com/stretchr/testify/assert"
++)
++
++func newKeycloakServer(t *testing.T, requests *int) *httptest.Server {
++	t.Helper()
++
++	users := map[string]string{
++		"exact=true&username=ann":       `[{"attributes":{"slack_id":["UANN"],"discord_id":["1"]}}]`,
++		"idpAlias=discord&idpUserId=1":  `[{"attributes":{"slack_id":["UANN"],"discord_id":["1"]}}]`,
++		"idpAlias=slack&idpUserId=UANN": `[{"attributes":{"slack_id":["UANN"],"discord_id":["1"]}}]`,
++		"idpAlias=discord&idpUserId=2":  `[{"attributes":{"discord_id":["2"]}}]`,
++	}
++
++	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if r.URL.Path == "/realms/test/protocol/openid-connect/token" {
++			_, secret := r.FormValue("client_id"), r.FormValue("client_secret")
++			assert.Equal(t, "hunter2", secret)
++			_, _ = io.WriteString(w, `{"access_token":"token","expires_in":300}`)
++
++			return
++		}
++
++		*requests++
++
++		assert.Equal(t, "Bearer token", r.Header.Get("Authorization"))
++
++		body, ok := users[r.URL.Query().Encode()]
++		if !ok {
++			body = "[]"
++		}
++
++		_, _ = io.WriteString(w, body)
++	}))
++	t.Cleanup(server.Close)
++
++	return server
++}
++
++func newMentionGateway(t *testing.T, requests *int) *Gateway {
++	t.Helper()
++	t.Setenv("MATTERBRIDGE_GENERAL_KEYCLOAKCLIENTSECRET", "hunter2")
++
++	logger := logrus.New()
++	logger.SetOutput(io.Discard)
++
++	url := newKeycloakServer(t, requests).URL
++	cfg := config.NewConfigFromString(logger, []byte("[general]\nKeycloakURL=\""+url+"\"\nKeycloakRealm=\"test\"\nKeycloakClientID=\"bridge\"\n"))
++
++	var channel config.ChannelInfo
++
++	channel.Options.MentionRole, channel.Options.MentionMembers = "Team", []string{"ann", "nobody"}
++
++	return &Gateway{
++		Router:   &Router{identities: newIdentities(cfg, logrus.NewEntry(logger))},
++		Channels: map[string]*config.ChannelInfo{"general" + testDiscordAccount: &channel},
++		logger:   logrus.NewEntry(logger),
++	}
++}
++
++func TestReplaceMentions(t *testing.T) {
++	var requests int
++
++	gw := newMentionGateway(t, &requests)
++	names := map[string]string{"1": "@Ann", "2": "@Bob", "3": "@Cat"}
++	original := config.Message{
++		Account: testDiscordAccount, Channel: "general", Text: "<@1> <@!2> <@3> <@4>",
++		Extra: map[string][]any{
++			config.ExtraUserNames: {names}, config.ExtraMentionTeam: {true},
++			"file": {config.FileInfo{Comment: "<@1> <@!2> <@3> <@4>"}},
++		},
++	}
++
++	for range 2 {
++		msg := original
++		gw.replaceMentions(&msg, &bridge.Bridge{Protocol: testSlack})
++
++		assert.Equal(t, "<@UANN> @Bob @Cat <@4>", msg.Text)
++		assert.Equal(t, msg.Text, (*msg.GetFileInfos(gw.logger))[0].Comment)
++		assert.Equal(t, []string{"UANN"}, msg.MentionedUsers())
++		assert.Equal(t, []string{"UANN"}, msg.MentionedTeam())
++	}
++
++	assert.Equal(t, 5, requests, "lookups are cached")
++	assert.Nil(t, original.Extra[config.ExtraMentionUsers], "the original message is shared")
++}
++
++func TestReplaceMentionsWithoutKeycloak(t *testing.T) {
++	var requests int
++
++	gw := newMentionGateway(t, &requests)
++	gw.Router.identities.url = "http://127.0.0.1:1"
++
++	msg := config.Message{
++		Account: testSlackAccount, Text: "hi <@UANN>",
++		Extra: map[string][]any{config.ExtraUserNames: {map[string]string{"UANN": "@Ann"}}},
++	}
++	gw.replaceMentions(&msg, &bridge.Bridge{Protocol: testDiscord})
++
++	assert.Equal(t, "hi @Ann", msg.Text)
++	assert.Empty(t, msg.MentionedUsers())
++}
+diff --git a/gateway/router.go b/gateway/router.go
+index f7f7074..fa6ee77 100644
+--- a/gateway/router.go
++++ b/gateway/router.go
+@@ -20,8 +20,9 @@ type Router struct {
+ 	Message          chan config.Message
+ 	MattermostPlugin chan config.Message
+ 
+-	logger *logrus.Entry
+-	store  *messageStore
++	logger     *logrus.Entry
++	store      *messageStore
++	identities *identities
+ }
+ 
+ // NewRouter initializes a new Matterbridge router for the specified configuration and
+@@ -36,6 +37,7 @@ func NewRouter(rootLogger *logrus.Logger, cfg config.Config, bridgeMap map[strin
+ 		MattermostPlugin: make(chan config.Message),
+ 		Gateways:         make(map[string]*Gateway),
+ 		logger:           logger,
++		identities:       newIdentities(cfg, logger),
+ 	}
+ 
+ 	if path := cfg.BridgeValues().General.MessageStore; path != "" {
