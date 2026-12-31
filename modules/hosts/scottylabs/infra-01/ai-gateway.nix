@@ -59,7 +59,13 @@
         uid = "infra-cliproxyapi-refresh-token-rejected";
         title = "CLIProxyAPI refresh token rejected";
         datasource = grafana.lokiDs;
-        expr = ''sum(count_over_time({unit="cliproxyapi.service"} |= "invalid_grant" [1h]))'';
+        # Claude token refreshes are at most 8h apart
+        expr = ''
+          sum(
+            count_over_time({unit="cliproxyapi.service"} |= "invalid_grant" [9h])
+            or absent_over_time({unit="cliproxyapi.service"} |= "auth file changed" |= "claude-" [9h])
+          )
+        '';
         threshold = 0;
         severity = "warning";
         summary = "cli-proxy-api on infra-01 had a refresh token rejected and needs a re-login";
@@ -68,7 +74,7 @@
           (`-codex-login` for Codex, `-xai-login` for xAI).
         '';
         duration = "0s";
-        from = 3600;
+        from = 9 * 60 * 60;
         noData = "OK";
       };
     }
